@@ -1,5 +1,6 @@
 import type { UpdateState } from '@meld/shared';
 import { router } from 'expo-router';
+import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
@@ -28,11 +29,13 @@ export function UpdatePill({ compact }: { compact: boolean }) {
   const theme = useTheme();
   const accent = useAccents().blue;
   const state = useUpdateState();
+  const [tipVisible, setTipVisible] = useState(false);
   const version = pendingVersion(state);
   if (!state || !version) return null;
 
   const ready = state.status === 'ready';
   const downloading = state.status === 'downloading';
+  const error = state.status === 'error';
   const percent = downloading ? state.percent : 0;
   const label = ready
     ? compact
@@ -42,35 +45,69 @@ export function UpdatePill({ compact }: { compact: boolean }) {
       ? compact
         ? `${percent}%`
         : `Downloading… ${percent}%`
-      : state.status === 'error'
+      : error
         ? 'Retry update'
         : compact
           ? 'Update'
           : 'Update available';
   const a11y = ready
-    ? `Restart Meld to update to ${version}`
+    ? `Restart Meld to update to ${version}. Your linked accounts, transactions, and settings stay intact.`
     : downloading
       ? `Downloading Meld ${version}, ${percent} percent`
-      : `Meld ${version} is available. Download and install it`;
+      : `Meld ${version} is available. Download and install it. Your linked accounts, transactions, and settings stay intact.`;
+  const tipTitle = ready
+    ? `Restart to install Meld ${version}`
+    : downloading
+      ? `Downloading Meld ${version} (${percent}%)`
+      : error
+        ? `Meld ${version} update failed`
+        : `Update to Meld ${version}`;
+  const tipBody = ready
+    ? 'Takes a few seconds—your linked accounts, transactions, and settings stay intact. No need to re-link anything.'
+    : downloading
+      ? 'Click to see what’s new. Keep using Meld meanwhile.'
+      : error
+        ? 'Click to try downloading again.'
+        : 'Downloads in the background. Your linked accounts, transactions, and settings stay intact.';
 
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={a11y}
-      onPress={() => act(state)}
-      style={({ hovered, pressed }) => [
-        styles.pill,
-        ready
-          ? { backgroundColor: theme.tint, borderColor: theme.tint }
-          : { backgroundColor: accent.bg, borderColor: hovered ? accent.fg : accent.bg },
-        pressed && styles.pressed,
-      ]}>
-      {downloading && <View style={[styles.progress, { width: `${percent}%`, backgroundColor: accent.fg }]} />}
-      <Icon name={ready ? 'restart' : 'download'} size={16} strokeWidth={2} color={ready ? '#ffffff' : accent.fg} />
-      <ThemedText type="smallBold" style={[styles.pillText, { color: ready ? '#ffffff' : accent.fg }]}>
-        {label}
-      </ThemedText>
-    </Pressable>
+    <View style={styles.pillWrap}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={a11y}
+        onPress={() => act(state)}
+        onHoverIn={() => setTipVisible(true)}
+        onHoverOut={() => setTipVisible(false)}
+        onFocus={() => setTipVisible(true)}
+        onBlur={() => setTipVisible(false)}
+        style={({ hovered, pressed }) => [
+          styles.pill,
+          ready
+            ? { backgroundColor: theme.tint, borderColor: theme.tint }
+            : { backgroundColor: accent.bg, borderColor: hovered ? accent.fg : accent.bg },
+          pressed && styles.pressed,
+        ]}>
+        {downloading && <View style={[styles.progress, { width: `${percent}%`, backgroundColor: accent.fg }]} />}
+        <Icon name={ready ? 'restart' : 'download'} size={16} strokeWidth={2} color={ready ? '#ffffff' : accent.fg} />
+        <ThemedText type="smallBold" style={[styles.pillText, { color: ready ? '#ffffff' : accent.fg }]}>
+          {label}
+        </ThemedText>
+      </Pressable>
+      {tipVisible && (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.tooltip,
+            compact && styles.tooltipCompact,
+            { backgroundColor: theme.backgroundElement, borderColor: theme.border },
+          ]}>
+          <ThemedText type="smallBold">{tipTitle}</ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            {tipBody}
+          </ThemedText>
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -137,10 +174,10 @@ export function UpdateCard() {
               </ThemedText>
               <ThemedText type="small" themeColor="textSecondary">
                 {ready
-                  ? 'Restarting takes a few seconds; your data stays as it is. It also installs the next time you quit.'
+                  ? 'Restarting takes a few seconds. Your linked accounts, transactions, and settings stay intact—no need to re-link anything. It also installs the next time you quit.'
                   : downloading
                     ? 'Downloading in the background. Keep using Meld meanwhile.'
-                    : 'See what’s in it below.'}
+                    : 'See what’s in it below. Updating keeps your linked accounts, transactions, and settings intact.'}
               </ThemedText>
             </View>
             {ready ? (
@@ -166,6 +203,7 @@ export function UpdateCard() {
 }
 
 const styles = StyleSheet.create({
+  pillWrap: { position: 'relative' },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -177,6 +215,24 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   pillText: { fontVariant: ['tabular-nums'] },
+  tooltip: {
+    position: 'absolute',
+    top: '100%',
+    right: 0,
+    marginTop: Spacing.one,
+    width: 272,
+    gap: Spacing.half,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+    borderWidth: 1,
+    borderRadius: Spacing.two,
+    shadowColor: '#000',
+    shadowOpacity: 0.12,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
+  },
+  tooltipCompact: { right: -136, width: 248 },
   progress: { position: 'absolute', left: 0, top: 0, bottom: 0, opacity: 0.14 },
   pressed: { opacity: 0.7 },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three, flexWrap: 'wrap' },
