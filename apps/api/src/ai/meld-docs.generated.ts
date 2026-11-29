@@ -725,7 +725,7 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "doc": "install",
     "docTitle": "Install",
     "heading": "Updates",
-    "content": "Meld checks GitHub for a new version shortly after it opens and every 4 hours. When one is out, it shows **Update available** at the top of the window and in the menu bar or notification-area menu. One click downloads it in the background; **Restart to update** installs it, or it installs the next time Meld quits. Updating replaces only the app—your linked accounts, transactions, settings, and encrypted keys stay untouched, so you don't need to re-link anything."
+    "content": "Meld checks GitHub for a new version shortly after it opens and every 4 hours. When one is out, it shows **Update available** at the top of the window (and on your phone or browser if you have [phone access](phone-access.md) enabled) and in the menu bar or notification-area menu. One click downloads it in the background; **Restart to update** installs it, or it installs the next time Meld quits. Starting an update from your phone or browser asks to confirm before restarting Meld on your computer and reloads automatically once it comes back online. Updating replaces only the app—your linked accounts, transactions, settings, and encrypted keys stay untouched, so you don't need to re-link anything."
   },
   {
     "id": "install#back-up",
@@ -809,7 +809,7 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "doc": "phone-access",
     "docTitle": "Phone Access (Tailscale)",
     "heading": "Keeping it reachable",
-    "content": "Your phone can reach Meld whenever your computer is awake and Meld is running. Closing Meld's window keeps it running in the menu bar or notification area.\n\nFor 24/7 access, run the app on a computer that stays on (a Mac mini or desktop PC is ideal): turn on **Open at Login** from Meld's menu bar or notification-area icon and stop the computer from sleeping. [Keep it running](install.md#keep-it-running) has the exact settings. A laptop that sleeps when you close it takes Meld offline until you open it again.\n\nOn Linux or a NAS, or if Meld must start after a reboot without anyone logging in, use [Docker](docker.md) instead."
+    "content": "Your phone can reach Meld whenever your computer is awake and Meld is running. Closing Meld's window keeps it running in the menu bar or notification area.\n\nFor 24/7 access, run the app on a computer that stays on (a Mac mini or desktop PC is ideal): turn on **Open at Login** from Meld's menu bar or notification-area icon and stop the computer from sleeping. [Keep it running](install.md#keep-it-running) has the exact settings. A laptop that sleeps when you close it takes Meld offline until you open it again.\n\nYou can also check for, download, and install desktop app updates right from your phone (from the top bar or **Account menu → What's new**). Restarting to install takes Meld offline for a few seconds on your computer and reloads the page on your phone once it's back.\n\nOn Linux or a NAS, or if Meld must start after a reboot without anyone logging in, use [Docker](docker.md) instead."
   },
   {
     "id": "phone-access#troubleshooting",

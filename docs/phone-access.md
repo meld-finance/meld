@@ -28,6 +28,8 @@ Your phone can reach Meld whenever your computer is awake and Meld is running. C
 
 For 24/7 access, run the app on a computer that stays on (a Mac mini or desktop PC is ideal): turn on **Open at Login** from Meld's menu bar or notification-area icon and stop the computer from sleeping. [Keep it running](install.md#keep-it-running) has the exact settings. A laptop that sleeps when you close it takes Meld offline until you open it again.
 
+You can also check for, download, and install desktop app updates right from your phone (from the top bar or **Account menu → What's new**). Restarting to install takes Meld offline for a few seconds on your computer and reloads the page on your phone once it's back.
+
 On Linux or a NAS, or if Meld must start after a reboot without anyone logging in, use [Docker](docker.md) instead.
 
 ## Troubleshooting

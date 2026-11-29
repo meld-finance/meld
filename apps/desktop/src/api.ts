@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, type Serializable } from 'node:child_process';
 import { utilityProcess } from 'electron';
 import { log } from './log';
 import { isDev, paths } from './paths';
@@ -8,11 +8,18 @@ const RESTART_EXIT_CODE = 75;
 const HEALTH_TIMEOUT_MS = 60_000;
 const HEALTH_POLL_MS = 250;
 
-export type ApiOptions = { env: Record<string, string>; port: number; onCrash: (code: number) => void };
+export type ApiOptions = {
+  env: Record<string, string>;
+  port: number;
+  onCrash: (code: number) => void;
+  /** Messages sent from the API child process over parent-child IPC. */
+  onMessage?: (msg: unknown) => void;
+};
 
 type SpawnedProcess = {
   kill: () => void;
   onceExit: (cb: () => void) => void;
+  send: (msg: Serializable) => void;
 };
 
 /** Runs the Meld API in an Electron utility process (or Node-mode Electron with tsx in dev). */
@@ -61,11 +68,18 @@ export class ApiProcess {
       const proc = spawn(process.execPath, ['--import', 'tsx', paths.apiEntry()], {
         cwd: paths.apiDir(),
         env: { ...this.options.env, ELECTRON_RUN_AS_NODE: '1' },
-        stdio: ['ignore', 'pipe', 'pipe'],
+        stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
       });
-      handle = { kill: () => void proc.kill(), onceExit: (cb) => void proc.once('exit', cb) };
+      handle = {
+        kill: () => void proc.kill(),
+        onceExit: (cb) => void proc.once('exit', cb),
+        send: (msg) => {
+          if (proc.connected) proc.send(msg);
+        },
+      };
       logStream(proc.stdout);
       logStream(proc.stderr);
+      proc.on('message', (msg) => this.options.onMessage?.(msg));
       proc.on('exit', onExit);
     } else {
       const proc = utilityProcess.fork(paths.apiEntry(), [], {
@@ -74,12 +88,25 @@ export class ApiProcess {
         stdio: 'pipe',
         serviceName: 'Meld API',
       });
-      handle = { kill: () => void proc.kill(), onceExit: (cb) => void proc.once('exit', cb) };
+      handle = {
+        kill: () => void proc.kill(),
+        onceExit: (cb) => void proc.once('exit', cb),
+        send: (msg) => proc.postMessage(msg),
+      };
       logStream(proc.stdout);
       logStream(proc.stderr);
+      proc.on('message', (msg) => this.options.onMessage?.(msg));
       proc.on('exit', onExit);
     }
     this.child = handle;
+  }
+
+  send(msg: Serializable) {
+    try {
+      this.child?.send(msg);
+    } catch {
+      // Child exited before delivery; the next child fetches current state on demand.
+    }
   }
 
   private async waitUntilHealthy() {

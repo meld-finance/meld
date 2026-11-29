@@ -17,6 +17,7 @@ import { buildServer, buildSetupServer } from './server';
 import { evaluateAlerts } from './services/alerts';
 import { recordSnapshot } from './services/overview';
 import { PhoneAccessService } from './services/tailscale';
+import { createIpcUpdater } from './services/updater';
 import { createStorage } from './storage';
 
 const SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -61,6 +62,7 @@ async function startMeld() {
   const mcp = createMcpConfig(env);
   const storage = createStorage(env);
   const phoneAccess = env.TAILSCALE_CONTROL ? new PhoneAccessService(`http://127.0.0.1:${env.API_PORT}`) : null;
+  const updater = env.DESKTOP_UPDATES ? createIpcUpdater() : null;
   const runtime = createDemoModeController({
     env,
     initialDb,
@@ -84,7 +86,7 @@ async function startMeld() {
   const refreshDemo = (db = runtime.getDb()) => ensureDemoData(db, { fetchCloses: fetchYahooCloses });
   // A failed rebuild leaves the last demo data in place rather than stopping Meld from starting.
   if (demo) await refreshDemo().catch((err) => console.error('Building demo data failed', err));
-  app = await buildServer({ env, db: initialDb, plaid, sync, ai, chatgpt, mcp, storage, settings, phoneAccess, runtime });
+  app = await buildServer({ env, db: initialDb, plaid, sync, ai, chatgpt, mcp, storage, settings, phoneAccess, updater, runtime });
   app.addHook('onClose', async () => runtime.close?.());
   if (!ai) app.log.warn('No AI provider configured (ANTHROPIC_API_KEY and OPENROUTER_API_KEY are empty); AI features are disabled.');
 

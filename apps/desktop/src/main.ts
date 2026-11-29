@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
+import type { DesktopUpdateIpcMessage } from '@meld/shared';
 import { BrowserWindow, Menu, app, dialog, ipcMain, shell, type MenuItemConstructorOptions } from 'electron';
 import { ApiProcess } from './api';
 import { systemEnv } from './env';
@@ -49,7 +50,14 @@ function isTrustedUrl(url: string) {
   }
 }
 
-const updater = new Updater({ isTrustedUrl, showReleases: () => showWindow('/releases'), onChange: () => refreshTray() });
+const updater = new Updater({
+  isTrustedUrl,
+  showReleases: () => showWindow('/releases'),
+  onChange: () => {
+    refreshTray();
+    api?.send({ type: 'update-state', state: updater.current } satisfies DesktopUpdateIpcMessage);
+  },
+});
 
 if (transferDirection) runTransfer(transferDirection);
 else runApp();
@@ -149,13 +157,20 @@ async function start() {
     MIGRATE_ON_START: '1',
     MIGRATIONS_DIR: paths.migrations(),
     TAILSCALE_CONTROL: '1',
+    DESKTOP_UPDATES: updater.enabled ? '1' : '',
     MELD_VERSION: app.getVersion(),
   };
   if (isDev) env.CORS_ORIGINS = new URL(DEV_WEB_URL).origin;
   else env.WEB_DIR = paths.web();
 
-  api = new ApiProcess({ env, port, onCrash: (code) => showError(new Error(`Meld’s server stopped unexpectedly (${code}).`)) });
+  api = new ApiProcess({
+    env,
+    port,
+    onCrash: (code) => showError(new Error(`Meld’s server stopped unexpectedly (${code}).`)),
+    onMessage: (msg) => updater.handleApiMessage(msg, (reply) => api?.send(reply)),
+  });
   await api.start();
+  api.send({ type: 'update-state', state: updater.current } satisfies DesktopUpdateIpcMessage);
   appUrl = isDev ? DEV_WEB_URL : api.baseUrl;
   log('app', `Meld is running at ${api.baseUrl}`);
   void window?.loadURL(appUrl);

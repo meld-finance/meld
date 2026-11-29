@@ -1,4 +1,3 @@
-import type { UpdateState } from '@meld/shared';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
@@ -10,26 +9,49 @@ import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useAccents } from '@/hooks/use-accents';
 import { useTheme } from '@/hooks/use-theme';
-import { desktop, pendingVersion, useUpdateState } from '@/lib/desktop';
-
-/** One click does the next thing: download a found update, or restart into a downloaded one. */
-function act(state: UpdateState) {
-  const bridge = desktop();
-  if (!bridge) return;
-  if (state.status === 'ready') void bridge.installUpdate();
-  else if (state.status === 'available' || state.status === 'error') void bridge.downloadUpdate();
-  else if (state.status === 'downloading') router.push('/releases');
-}
+import { pendingVersion, useUpdates } from '@/lib/desktop';
 
 /**
- * The top bar's update button, shown in the Mac app once there's a new version:
- * "Update" downloads it in place, showing progress, then "Restart to update" installs it.
+ * The top bar's update button, shown once there's a new version (in the desktop app and on
+ * browsers/phones connected to it): "Update" downloads it in place, showing progress, then
+ * "Restart to update" installs it.
  */
 export function UpdatePill({ compact }: { compact: boolean }) {
   const theme = useTheme();
   const accent = useAccents().blue;
-  const state = useUpdateState();
+  const { state, restart, download, install } = useUpdates();
   const [tipVisible, setTipVisible] = useState(false);
+
+  if (restart) {
+    const restarting = restart.status === 'restarting';
+    const label = restarting
+      ? 'Restarting…'
+      : restart.status === 'timeout'
+        ? 'Reload'
+        : compact
+          ? 'Retry'
+          : 'Retry update';
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={restarting ? `Restarting Meld to install ${restart.version}` : restart.message}
+        onPress={() => router.push('/releases')}
+        style={({ hovered, pressed }) => [
+          styles.pill,
+          { backgroundColor: accent.bg, borderColor: hovered ? accent.fg : accent.bg },
+          pressed && styles.pressed,
+        ]}>
+        {restarting ? (
+          <ActivityIndicator size="small" color={accent.fg} />
+        ) : (
+          <Icon name="restart" size={16} strokeWidth={2} color={accent.fg} />
+        )}
+        <ThemedText type="smallBold" style={[styles.pillText, { color: accent.fg }]}>
+          {label}
+        </ThemedText>
+      </Pressable>
+    );
+  }
   const version = pendingVersion(state);
   if (!state || !version) return null;
 
@@ -46,7 +68,9 @@ export function UpdatePill({ compact }: { compact: boolean }) {
         ? `${percent}%`
         : `Downloading… ${percent}%`
       : error
-        ? 'Retry update'
+        ? compact
+          ? 'Retry'
+          : 'Retry update'
         : compact
           ? 'Update'
           : 'Update available';
@@ -70,12 +94,19 @@ export function UpdatePill({ compact }: { compact: boolean }) {
         ? 'Click to try downloading again.'
         : 'Downloads in the background. Your linked accounts, transactions, and settings stay intact.';
 
+  function handlePress() {
+    if (!state) return;
+    if (state.status === 'ready') void install(state.version);
+    else if (state.status === 'available' || state.status === 'error') void download();
+    else if (state.status === 'downloading') router.push('/releases');
+  }
+
   return (
     <View style={styles.pillWrap}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={a11y}
-        onPress={() => act(state)}
+        onPress={handlePress}
         onHoverIn={() => setTipVisible(true)}
         onHoverOut={() => setTipVisible(false)}
         onFocus={() => setTipVisible(true)}
@@ -111,14 +142,54 @@ export function UpdatePill({ compact }: { compact: boolean }) {
   );
 }
 
-/** The release notes page's update card (Mac app only): where updates stand and the button for the next step. */
+/** The release notes page's update card: where updates stand and the button for the next step. */
 export function UpdateCard() {
   const theme = useTheme();
-  const state = useUpdateState();
-  const bridge = desktop();
-  if (!state || !bridge) return null;
+  const { state, restart, isRemote, check, download, install, reload } = useUpdates();
 
-  const check = <Button label="Check for updates" variant="secondary" size="small" onPress={() => void bridge.checkForUpdates()} />;
+  if (restart) {
+    if (restart.status === 'restarting') {
+      return (
+        <Card style={{ borderColor: theme.tint }}>
+          <View style={styles.row}>
+            <ActivityIndicator color={theme.tint} />
+            <View style={styles.rowText}>
+              <ThemedText type="cardTitle">Restarting Meld to install {restart.version}…</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                Waiting for Meld to come back online. This page will reload automatically.
+              </ThemedText>
+            </View>
+          </View>
+        </Card>
+      );
+    }
+    if (restart.status === 'timeout') {
+      return (
+        <Card>
+          <View style={styles.row}>
+            <ThemedText themeColor="negative" style={styles.rowText}>
+              {restart.message}
+            </ThemedText>
+            <Button label="Reload" size="small" onPress={reload} />
+          </View>
+        </Card>
+      );
+    }
+    return (
+      <Card>
+        <View style={styles.row}>
+          <ThemedText themeColor="negative" style={styles.rowText}>
+            {restart.message}
+          </ThemedText>
+          <Button label="Try again" size="small" onPress={() => void install(restart.version)} />
+        </View>
+      </Card>
+    );
+  }
+
+  if (!state) return null;
+
+  const checkButton = <Button label="Check for updates" variant="secondary" size="small" onPress={() => void check()} />;
 
   switch (state.status) {
     case 'idle':
@@ -132,7 +203,7 @@ export function UpdateCard() {
                 Meld checks for new versions on its own while it’s open.
               </ThemedText>
             </View>
-            {check}
+            {checkButton}
           </View>
         </Card>
       );
@@ -152,7 +223,7 @@ export function UpdateCard() {
             <ThemedText themeColor="negative" style={styles.rowText}>
               {state.message}
             </ThemedText>
-            {state.version ? <Button label="Try again" size="small" onPress={() => act(state)} /> : check}
+            {state.version ? <Button label="Try again" size="small" onPress={() => void download()} /> : checkButton}
           </View>
         </Card>
       );
@@ -174,16 +245,18 @@ export function UpdateCard() {
               </ThemedText>
               <ThemedText type="small" themeColor="textSecondary">
                 {ready
-                  ? 'Restarting takes a few seconds. Your linked accounts, transactions, and settings stay intact—no need to re-link anything. It also installs the next time you quit.'
+                  ? isRemote
+                    ? 'Restarting installs the update on your computer and takes Meld offline for a few seconds. Your linked accounts, transactions, and settings stay intact—no need to re-link anything. It also installs the next time Meld quits.'
+                    : 'Restarting takes a few seconds. Your linked accounts, transactions, and settings stay intact—no need to re-link anything. It also installs the next time you quit.'
                   : downloading
                     ? 'Downloading in the background. Keep using Meld meanwhile.'
                     : 'See what’s in it below. Updating keeps your linked accounts, transactions, and settings intact.'}
               </ThemedText>
             </View>
             {ready ? (
-              <Button label="Restart to update" size="small" onPress={() => act(state)} />
+              <Button label="Restart to update" size="small" onPress={() => void install(state.version)} />
             ) : downloading ? null : (
-              <Button label="Download and install" size="small" onPress={() => act(state)} />
+              <Button label="Download and install" size="small" onPress={() => void download()} />
             )}
           </View>
           {downloading && (

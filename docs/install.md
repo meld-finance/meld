@@ -49,7 +49,7 @@ Meld starts when you sign in, not when the computer boots, so after a power cut 
 
 ## Updates
 
-Meld checks GitHub for a new version shortly after it opens and every 4 hours. When one is out, it shows **Update available** at the top of the window and in the menu bar or notification-area menu. One click downloads it in the background; **Restart to update** installs it, or it installs the next time Meld quits. Updating replaces only the app—your linked accounts, transactions, settings, and encrypted keys stay untouched, so you don't need to re-link anything.
+Meld checks GitHub for a new version shortly after it opens and every 4 hours. When one is out, it shows **Update available** at the top of the window (and on your phone or browser if you have [phone access](phone-access.md) enabled) and in the menu bar or notification-area menu. One click downloads it in the background; **Restart to update** installs it, or it installs the next time Meld quits. Starting an update from your phone or browser asks to confirm before restarting Meld on your computer and reloads automatically once it comes back online. Updating replaces only the app—your linked accounts, transactions, settings, and encrypted keys stay untouched, so you don't need to re-link anything.
 
 ## Back up
 

@@ -19,4 +19,6 @@ export type AppFeatures = {
   cloudAIProvider: 'anthropic' | 'openrouter' | null;
   /** The version running, when known (the Mac app passes it; Docker and dev read apps/desktop/package.json). */
   version: string | null;
+  /** This install can check for, download and install app updates over the API (packaged desktop app). */
+  updates: boolean;
 };

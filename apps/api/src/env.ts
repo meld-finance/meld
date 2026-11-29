@@ -127,6 +127,8 @@ const EnvSchema = z
     MELD_CONFIG_FILE: z.string().default(''),
     /** The desktop app: the API may run the Tailscale CLI to turn phone access on and off. */
     TAILSCALE_CONTROL: flag,
+    /** The desktop app: updates are enabled and controlled over parent-child IPC. */
+    DESKTOP_UPDATES: flag,
     /** Phone access over Tailscale was turned on (re-applied at start). */
     PHONE_ACCESS: flag,
     /** The version running, shown in the app; the Mac app sets it. Empty reads apps/desktop/package.json. */

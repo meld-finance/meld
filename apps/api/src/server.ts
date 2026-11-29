@@ -34,9 +34,11 @@ import { registerReleaseRoutes } from './routes/releases';
 import { registerRetirementRoutes } from './routes/retirement';
 import { registerTaxRoutes } from './routes/tax';
 import { registerTransactionRoutes } from './routes/transactions';
+import { registerUpdateRoutes } from './routes/updates';
 import { registerSetupRoutes, type SettingsDeps } from './routes/setup';
 import { ReleaseNotes, appVersion } from './services/releases';
 import type { PhoneAccessService } from './services/tailscale';
+import type { DesktopUpdater } from './services/updater';
 import type { DocumentStorage } from './storage';
 import { API_PREFIX, registerWebApp } from './web';
 
@@ -56,6 +58,8 @@ export type AppDeps = {
   settings?: SettingsDeps;
   /** Phone access over Tailscale; only the desktop app has it. */
   phoneAccess?: PhoneAccessService | null;
+  /** Desktop app updates over parent-child IPC; only the packaged desktop app has it. */
+  updater?: DesktopUpdater | null;
   /** Release notes from GitHub; tests can pass their own. */
   releases?: ReleaseNotes;
   /** Runtime demo/real DB mode controller; defaults to static `deps.db` and `env.MELD_DEMO`. */
@@ -163,6 +167,7 @@ async function registerApi(app: FastifyInstance, deps: AppDeps) {
   app.get('/me', async () => ({ user: 'owner' }));
   await registerSetupRoutes(app, env, deps.settings ?? NO_SETTINGS, true, runtime);
   if (deps.phoneAccess) await registerPhoneAccessRoutes(app, env, deps.phoneAccess);
+  if (deps.updater) await registerUpdateRoutes(app, deps.updater);
   if (deps.chatgpt) await registerChatGPTRoutes(app, deps.chatgpt);
   const version = appVersion(env);
   app.get(
@@ -171,6 +176,7 @@ async function registerApi(app: FastifyInstance, deps: AppDeps) {
       cloudAI: deps.ai !== null,
       cloudAIProvider: deps.ai?.name === 'anthropic' || deps.ai?.name === 'openrouter' ? deps.ai.name : null,
       version,
+      updates: !!deps.updater,
     }),
   );
   await registerReleaseRoutes(app, deps.releases ?? new ReleaseNotes());

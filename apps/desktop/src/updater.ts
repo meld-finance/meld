@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Notification, app, ipcMain, webContents, type IpcMainInvokeEvent } from 'electron';
 import { autoUpdater } from 'electron-updater';
-import type { UpdateState } from '@meld/shared';
+import type { DesktopUpdateIpcMessage, DesktopUpdateIpcRequest, UpdateState } from '@meld/shared';
 import { log } from './log';
 import { paths } from './paths';
 
@@ -56,13 +56,17 @@ export class Updater {
     // Already found, downloading or downloaded: nothing new to learn.
     if (['available', 'downloading', 'ready', 'checking'].includes(this.state.status)) return;
     this.userCheck = user;
+    this.set({ status: 'checking' });
     if (this.fake) {
-      this.set({ status: 'checking' });
       setTimeout(() => this.found(this.fake!), 600);
       return;
     }
-    // Failures arrive as the 'error' event too, handled there.
-    await autoUpdater.checkForUpdates().catch(() => {});
+    // Failures arrive as the 'error' event too, handled there; catch covers rejections before that.
+    await autoUpdater.checkForUpdates().catch(() => {
+      if (this.state.status !== 'checking') return;
+      if (this.userCheck) this.set({ status: 'error', message: 'Couldn’t check for updates. Check your connection and try again.' });
+      else this.set({ status: 'idle' });
+    });
   }
 
   async download() {
@@ -81,7 +85,11 @@ export class Updater {
       }, 300);
       return;
     }
-    await autoUpdater.downloadUpdate().catch(() => {});
+    await autoUpdater.downloadUpdate().catch(() => {
+      if (this.state.status === 'downloading') {
+        this.set({ status: 'error', version, message: 'The download didn’t finish. Try again.' });
+      }
+    });
   }
 
   install() {
@@ -94,6 +102,28 @@ export class Updater {
     autoUpdater.quitAndInstall();
   }
 
+  /** Handles parent-child IPC messages from the bundled API process (for browser/phone updates). */
+  handleApiMessage(msg: unknown, reply: (msg: DesktopUpdateIpcMessage) => void) {
+    if (!msg || typeof msg !== 'object' || !('type' in msg)) return;
+    const req = msg as DesktopUpdateIpcRequest;
+    switch (req.type) {
+      case 'update-state':
+        reply({ type: 'update-reply', id: req.id, state: this.state });
+        return;
+      case 'update-check':
+        void this.check(true);
+        reply({ type: 'update-reply', id: req.id, state: this.state });
+        return;
+      case 'update-download':
+        void this.download();
+        reply({ type: 'update-reply', id: req.id, state: this.state });
+        return;
+      case 'update-install':
+        this.install();
+        return;
+    }
+  }
+
   private wireAutoUpdater() {
     autoUpdater.autoDownload = false;
     autoUpdater.autoInstallOnAppQuit = true;
@@ -103,7 +133,9 @@ export class Updater {
       error: (m: unknown) => log('updater', String(m)),
       debug: () => {},
     };
-    autoUpdater.on('checking-for-update', () => this.set({ status: 'checking' }));
+    autoUpdater.on('checking-for-update', () => {
+      if (this.state.status !== 'checking') this.set({ status: 'checking' });
+    });
     autoUpdater.on('update-available', (info) => this.found(info.version));
     autoUpdater.on('update-not-available', () => this.set({ status: 'current' }));
     autoUpdater.on('download-progress', (p) => {
