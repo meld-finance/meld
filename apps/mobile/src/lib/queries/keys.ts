@@ -6,6 +6,7 @@ export const PAGE_SIZE = 100;
 export const keys = {
   features: ['features'] as const,
   releases: ['releases'] as const,
+  updates: ['updates'] as const,
   accounts: ['accounts'] as const,
   items: ['items'] as const,
   transactions: (q: Omit<TransactionQuery, 'limit' | 'offset'>) => ['transactions', q] as const,

@@ -15,7 +15,7 @@ import { useFeatures, useReleases } from '@/lib/queries';
 
 const RELEASES_URL = 'https://github.com/meld-finance/meld/releases';
 
-/** What's new: every Meld release's notes, newest first, with updating in the Mac app. */
+/** What's new: every Meld release's notes, newest first, with update controls for the desktop app. */
 export default function ReleasesScreen() {
   const releases = useReleases();
   const features = useFeatures();

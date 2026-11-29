@@ -16,7 +16,7 @@ export type ReleaseList = {
   releases: Release[];
 };
 
-/** Where the desktop app is with updates, as the page sees it through the desktop bridge. */
+/** Where the desktop app is with updates, as the page sees it through the desktop bridge or the API. */
 export type UpdateState =
   /** Not checked yet. */
   | { status: 'idle' }
@@ -29,6 +29,24 @@ export type UpdateState =
   | { status: 'ready'; version: string }
   /** `version` is set when the failure was while downloading it. */
   | { status: 'error'; message: string; version?: string };
+
+/** Returned by POST /updates/install once the desktop app has been scheduled to restart and install. */
+export type UpdateInstallResponse = {
+  ok: true;
+  version: string;
+};
+
+/** Messages sent from the API child process to the Electron main process over parent-child IPC. */
+export type DesktopUpdateIpcRequest =
+  | { type: 'update-state'; id: number }
+  | { type: 'update-check'; id: number }
+  | { type: 'update-download'; id: number }
+  | { type: 'update-install' };
+
+/** Messages sent from the Electron main process to the API child process over parent-child IPC. */
+export type DesktopUpdateIpcMessage =
+  | { type: 'update-state'; state: UpdateState }
+  | { type: 'update-reply'; id: number; state: UpdateState };
 
 /** What the Mac app's window exposes to the page as `window.meldDesktop`. Absent in a browser. */
 export type DesktopBridge = {
