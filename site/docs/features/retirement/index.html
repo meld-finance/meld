@@ -99,7 +99,7 @@
         <h1>Retirement</h1>
         <p class="doc-summary">Today’s-dollar projections, Social Security, property sales, and the savings gap.</p>
         <div class="doc-meta">
-          <span class="doc-meta-pill">9 min read</span>
+          <span class="doc-meta-pill">10 min read</span>
           <a class="edit-link" href="https://github.com/meld-finance/meld/blob/main/docs/features/retirement.md">View docs/features/retirement.md on GitHub ↗</a>
         </div>
       </div>
@@ -107,7 +107,7 @@
         <summary>On this page</summary>
         <nav aria-label="On this page">
           <a class="depth-2" href="#where-to-find-it">Where to find it</a>
-          <a class="depth-2" href="#the-projection">The projection</a>
+          <a class="depth-2" href="#the-projection--live-studio-workspace">The projection &amp; Live Studio workspace</a>
           <a class="depth-2" href="#partners-and-staggered-retirement">Partners and staggered retirement</a>
           <a class="depth-2" href="#ways-to-adjust-your-plan">Ways to adjust your plan</a>
           <a class="depth-2" href="#social-security">Social Security</a>
@@ -135,9 +135,17 @@
 <li>Opt a home into the plan from the Accounts tab</li>
 </ul>
 
-<h2 id="the-projection">The projection<a class="heading-anchor" href="#the-projection" aria-label="Link to The projection">#</a></h2>
+<h2 id="the-projection--live-studio-workspace">The projection &amp; Live Studio workspace<a class="heading-anchor" href="#the-projection--live-studio-workspace" aria-label="Link to The projection &amp; Live Studio workspace">#</a></h2>
 
 <p><strong>Plan → Retirement</strong> projects your savings to retirement age, compares that with what you'll need for your money to last to the age you plan for, and shows the gap and the extra monthly saving that closes it. The main chart toggles between <strong>Balance</strong>, <strong>Cash flow</strong>, and <strong>Stress test</strong> (Monte Carlo), synced with the <strong>Chance of success</strong> tile and the interactive life-event timeline.</p>
+
+<p>On desktop, Meld shows a <strong>side-by-side Live Studio</strong> workspace (stacking vertically on smaller screens):</p>
+
+<ul>
+<li><strong>Top control bar:</strong> Switch, copy, rename, or <strong>Compare</strong> saved scenarios on the left, and jump to <strong>Ask Meld</strong> or toggle <strong>Simple | Detailed</strong> mode on the right.</li>
+<li><strong>Forecast (left):</strong> Headline tiles (<strong>Projected</strong>, <strong>Needed</strong>, <strong>Status</strong>, <strong>Chance of success</strong>, plus an <strong>Estimated lifetime tax</strong> banner in Detailed mode), followed by the interactive chart card (<strong>Balance</strong> | <strong>Cash flow</strong> | <strong>Stress test</strong> + <strong>Timeline</strong>), a collapsible <strong>Ways to adjust / Room to spare</strong> bar, and one dismissible <strong>contextual tip</strong> at a time.</li>
+<li><strong>Plan inputs (right):</strong> A tinted inputs panel with five tabs that feed the forecast live as you edit: <strong>Core plan</strong>, <strong>Taxes &amp; withdrawals</strong>, <strong>Life events</strong>, <strong>Accounts</strong>, and <strong>Properties</strong>.</li>
+</ul>
 
 <p>Everything is in <strong>today's dollars</strong>: the return is after inflation (5% by default), and spending, contributions, Social Security and pensions are today's amounts.</p>
 
@@ -153,7 +161,7 @@
 
 <h2 id="ways-to-adjust-your-plan">Ways to adjust your plan<a class="heading-anchor" href="#ways-to-adjust-your-plan" aria-label="Link to Ways to adjust your plan">#</a></h2>
 
-<p>Below the chart, Meld shows single-change options toward a goal—either <strong>Base</strong> (steady expected return) or a Monte Carlo confidence target (<strong>80%</strong>, <strong>85%</strong>, <strong>90%</strong>, or <strong>95%</strong>) lasting to any <strong>Last to age</strong> you choose:</p>
+<p>Below the chart, Meld shows a compact summary bar for single-change options toward a goal (expand <strong>Explore levers</strong> to pick <strong>Base</strong> or a Monte Carlo confidence target—<strong>80%</strong>, <strong>85%</strong>, <strong>90%</strong>, or <strong>95%</strong>—lasting to any <strong>Last to age</strong> you choose):</p>
 
 <ul>
 <li><strong>When you're short of the target:</strong> see how much more to save per month, how many extra years to work, how much less to spend per month in retirement, or (when delaying to 70 is enough on its own) claiming Social Security later.</li>
@@ -175,14 +183,14 @@
 
 <h2 id="simple-vs-detailed-mode">Simple vs. Detailed mode<a class="heading-anchor" href="#simple-vs-detailed-mode" aria-label="Link to Simple vs. Detailed mode">#</a></h2>
 
-<p>Meld supports two retirement planning modes—switch between them at the top of <strong>Plan → Retirement</strong> at any time:</p>
+<p>Meld supports two retirement planning modes—switch between them in the top control bar of <strong>Plan → Retirement</strong> (or tap <strong>Taxes &amp; withdrawals</strong> in <strong>Plan inputs</strong>) at any time:</p>
 
 <ul>
 <li><strong>Simple mode (default):</strong> Treats all included accounts as one combined pool with no retirement income-tax modeling. Ideal if you're decades away from retiring or want a fast, low-friction check on savings rate and retirement age.</li>
-<li><strong>Detailed mode (tax-aware):</strong> Splits your accounts into <strong>three tax buckets</strong> (Pre-tax, Tax-free Roth, and Taxable brokerage) and models federal &amp; state income taxes, long-term capital gains, Social Security taxability, Required Minimum Distributions (RMDs), optional Roth conversions, early-withdrawal rules before age 59½, and IRS catch-up contributions.</li>
+<li><strong>Detailed mode (tax-aware):</strong> Splits your accounts into <strong>three tax buckets</strong> (Pre-tax, Tax-free Roth, and Taxable brokerage) and models federal &amp; state income taxes, long-term capital gains, Social Security taxability, Required Minimum Distributions (RMDs), optional Roth conversions, early-withdrawal rules before age 59½, and IRS catch-up contributions. Switching to <strong>Detailed</strong> immediately opens <strong>Taxes &amp; withdrawals</strong> beside the forecast and surfaces an <strong>Estimated lifetime tax</strong> summary banner under your KPIs.</li>
 </ul>
 
-<p>As your plan gets closer to retirement—or when taxes and withdrawal rules start to have a meaningful impact—Meld shows friendly, dismissible <strong>contextual tips</strong> with plain-English explanations (&quot;What does this mean?&quot;) so you can understand why a setting matters before turning it on.</p>
+<p>As your plan gets closer to retirement—or when taxes and withdrawal rules start to have a meaningful impact—Meld shows a dismissible <strong>contextual tip</strong> with plain-English explanations (&quot;What does this mean?&quot;) so you can understand why a setting matters before turning it on.</p>
 
 <h2 id="how-retirement-drawdowns-work-across-account-types">How retirement drawdowns work across account types<a class="heading-anchor" href="#how-retirement-drawdowns-work-across-account-types" aria-label="Link to How retirement drawdowns work across account types">#</a></h2>
 
@@ -237,8 +245,8 @@
 <ul>
 <li><strong>Taxable brokerage</strong> is always tapped first before age 60 when available (0% early penalty).</li>
 <li><strong>Governmental 457(b)</strong> balances are automatically exempt from the 10% early penalty once you separate from your employer.</li>
-<li><strong>Original Roth contributions</strong> (entered as <strong>Past Roth contributions</strong> in <strong>Taxes &amp; withdrawals</strong>) come out tax- and penalty-free before Roth earnings are touched.</li>
-<li><strong>Rule of 55 / 72(t) SEPP / Roth conversion ladder:</strong> If you plan to use one of these IRS penalty-free early-access strategies, flip on <strong>Penalty-free early access</strong> in <strong>Taxes &amp; withdrawals</strong> to waive the 10% penalty before age 60.</li>
+<li><strong>Original Roth contributions</strong> (entered under <strong>Advanced overrides</strong> in <strong>Taxes &amp; withdrawals</strong>) come out tax- and penalty-free before Roth earnings are touched.</li>
+<li><strong>Rule of 55 / 72(t) SEPP / Roth conversion ladder:</strong> If you plan to use one of these IRS penalty-free early-access strategies, expand <strong>Advanced overrides</strong> in <strong>Taxes &amp; withdrawals</strong> and flip on <strong>Penalty-free pre-tax access before 59½</strong> to waive the 10% penalty before age 60.</li>
 </ul>
 
 <h3 id="retirement-tax-state-social-security-tax-and-catch-ups">Retirement tax state, Social Security tax, and catch-ups<a class="heading-anchor" href="#retirement-tax-state-social-security-tax-and-catch-ups" aria-label="Link to Retirement tax state, Social Security tax, and catch-ups">#</a></h3>
@@ -253,7 +261,7 @@
 
 <p>Every visible investment account counts at your ownership share, except 529, Coverdell, UTMA/UGMA and other education or custodial accounts. Turn off any account you're saving for something else (a down payment, say), and add cash set aside for retirement as <strong>Other savings</strong>.</p>
 
-<p>Empty fields use suggestions: age from your profile's birth year, retirement at 65, planning to 95, and spending from your last 12 full months of cash flow. Edits update the projection as you type; <strong>Save assumptions</strong> keeps them.</p>
+<p>Empty fields use suggestions: age from your profile's birth year, retirement at 65, planning to 95, and spending from your last 12 full months of cash flow. Edits update the projection as you type; <strong>Save changes</strong> keeps them.</p>
 
 <h2 id="properties">Properties<a class="heading-anchor" href="#properties" aria-label="Link to Properties">#</a></h2>
 
@@ -277,7 +285,7 @@
     <div class="toc-title">On this page</div>
     <ul class="toc-list">
       <li><a class="toc-link depth-2" href="#where-to-find-it">Where to find it</a></li>
-          <li><a class="toc-link depth-2" href="#the-projection">The projection</a></li>
+          <li><a class="toc-link depth-2" href="#the-projection--live-studio-workspace">The projection &amp; Live Studio workspace</a></li>
           <li><a class="toc-link depth-2" href="#partners-and-staggered-retirement">Partners and staggered retirement</a></li>
           <li><a class="toc-link depth-2" href="#ways-to-adjust-your-plan">Ways to adjust your plan</a></li>
           <li><a class="toc-link depth-2" href="#social-security">Social Security</a></li>

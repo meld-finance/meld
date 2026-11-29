@@ -18,6 +18,7 @@ import { TIPS } from '@/components/plan/retirement-tips';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
+import { useAccents } from '@/hooks/use-accents';
 import { useTheme } from '@/hooks/use-theme';
 import { formatCompactCurrency, formatWholeCurrency } from '@/lib/format';
 
@@ -149,6 +150,12 @@ export function SpendingPath({ inputs }: { inputs: RetirementInputs }) {
   );
 }
 
+export type DetailedSummaryMeta = {
+  withdrawalOrderLabel: string;
+  rothConversionBracket: number | null;
+  stateLabel: string;
+};
+
 export function Summary({
   inputs,
   projection: p,
@@ -156,6 +163,10 @@ export function Summary({
   trials = SIMULATION_DEFAULTS.trials,
   stressActive = false,
   onPressStress,
+  compactGrid = false,
+  studio = false,
+  onPressTax,
+  detailedMeta,
 }: {
   inputs: RetirementInputs;
   projection: Projection;
@@ -163,7 +174,14 @@ export function Summary({
   trials?: number;
   stressActive?: boolean;
   onPressStress: () => void;
+  compactGrid?: boolean;
+  studio?: boolean;
+  onPressTax?: () => void;
+  detailedMeta?: DetailedSummaryMeta | null;
 }) {
+  const theme = useTheme();
+  const accents = useAccents();
+  const tileStyle = compactGrid ? styles.studioTile : undefined;
   const firstRetire = firstRetireAge(inputs);
   const staggered = !!inputs.partner && inputs.retirementAge !== inputs.partner.retirementAgeInYours;
   const retired = firstRetire <= inputs.currentAge;
@@ -185,83 +203,135 @@ export function Summary({
       : `To your ${yourEnd} & ${inputs.partner.name}’s ${inputs.partner.lifeExpectancy}`
     : `To age ${inputs.lifeExpectancy}`;
 
-  const tileCount = 3 + (successPct !== null ? 1 : 0) + (p.taxSummary ? 1 : 0) + (p.sales.length > 0 ? 1 : 0);
+  const taxDetails = [
+    p.taxSummary ? `~${Math.round(p.taxSummary.effectiveTaxRate * 100)}% effective rate` : null,
+    detailedMeta?.withdrawalOrderLabel ?? null,
+    detailedMeta?.rothConversionBracket ? `Roth up to ${detailedMeta.rothConversionBracket}%` : null,
+    detailedMeta?.stateLabel ?? null,
+    p.taxSummary && p.taxSummary.lifetimeEarlyPenalty > 0
+      ? `Includes ${formatCompactCurrency(p.taxSummary.lifetimeEarlyPenalty)} early penalty`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
-    <TileRow minTileWidth={tileCount >= 5 ? 325 : undefined}>
-      <StatTile
-        label={retired ? 'Saved today' : `Projected at ${firstRetire}`}
-        tip={TIPS.projected}
-        value={p.atRetirement}
-        caption={projectedCaption}
-      />
-      <StatTile
-        label={`Needed at ${firstRetire}`}
-        tip={TIPS.needed}
-        value={p.needed}
-        caption={neededCaption}
-      />
-      {p.gap <= 0 ? (
+    <View style={styles.summaryWrap}>
+      <TileRow>
         <StatTile
-          label="Status"
-          tip={TIPS.status}
-          tone="positive"
-          value="On track"
-          caption={[
-            `${formatWholeCurrency(-p.gap)} to spare`,
-            p.depletionAge === null ? `lasts past ${inputs.lifeExpectancy}` : `runs short at ${p.depletionAge} before a later sale`,
-          ].join(' · ')}
+          style={tileStyle}
+          label={retired ? 'Saved today' : `Projected at ${firstRetire}`}
+          tip={TIPS.projected}
+          value={p.atRetirement}
+          caption={projectedCaption}
         />
-      ) : (
         <StatTile
-          label="Status"
-          tip={TIPS.status}
-          tone="negative"
-          value={`Short ${formatCompactCurrency(p.gap)}`}
-          caption={[
-            p.depletionAge !== null && `Runs out at ${p.depletionAge}`,
-            p.extraMonthly !== null ? `save ${formatWholeCurrency(p.extraMonthly)}/mo more to close it` : 'spend less or work longer',
-          ]
-            .filter(Boolean)
-            .join(' · ')
-            .replace(/^./, (c) => c.toUpperCase())}
+          style={tileStyle}
+          label={`Needed at ${firstRetire}`}
+          tip={TIPS.needed}
+          value={p.needed}
+          caption={neededCaption}
         />
-      )}
-      {successPct !== null && (
-        <StatTile
-          label="Chance of success"
-          tip={TIPS.monteCarlo}
-          tone={successTone}
-          value={`${successPct}%`}
-          caption={
-            stressActive
-              ? `Showing below · ${trials.toLocaleString()} runs`
-              : `Of ${trials.toLocaleString()} market runs · Stress test →`
-          }
-          onPress={onPressStress}
-        />
-      )}
+        {p.gap <= 0 ? (
+          <StatTile
+            style={tileStyle}
+            label="Status"
+            tip={TIPS.status}
+            tone="positive"
+            value="On track"
+            caption={[
+              `${formatWholeCurrency(-p.gap)} to spare`,
+              p.depletionAge === null ? `lasts past ${inputs.lifeExpectancy}` : `runs short at ${p.depletionAge} before a later sale`,
+            ].join(' · ')}
+          />
+        ) : (
+          <StatTile
+            style={tileStyle}
+            label="Status"
+            tip={TIPS.status}
+            tone="negative"
+            value={`Short ${formatCompactCurrency(p.gap)}`}
+            caption={[
+              p.depletionAge !== null && `Runs out at ${p.depletionAge}`,
+              p.extraMonthly !== null ? `save ${formatWholeCurrency(p.extraMonthly)}/mo more to close it` : 'spend less or work longer',
+            ]
+              .filter(Boolean)
+              .join(' · ')
+              .replace(/^./, (c) => c.toUpperCase())}
+          />
+        )}
+        {successPct !== null && (
+          <StatTile
+            style={tileStyle}
+            label="Chance of success"
+            tip={TIPS.monteCarlo}
+            tone={successTone}
+            value={`${successPct}%`}
+            caption={
+              stressActive
+                ? `Showing below · ${trials.toLocaleString()} runs`
+                : `Of ${trials.toLocaleString()} market runs · Stress test →`
+            }
+            onPress={onPressStress}
+          />
+        )}
+      </TileRow>
       {p.taxSummary && (
-        <StatTile
-          label="Est. lifetime tax"
-          tip={TIPS.estimatedTaxes}
-          tone={p.taxSummary.lifetimeEarlyPenalty > 0 ? 'warning' : undefined}
-          value={p.taxSummary.lifetimeTax}
-          caption={
-            p.taxSummary.lifetimeEarlyPenalty > 0
-              ? `~${Math.round(p.taxSummary.effectiveTaxRate * 100)}% rate · Includes ${formatCompactCurrency(p.taxSummary.lifetimeEarlyPenalty)} early penalty`
-              : `~${Math.round(p.taxSummary.effectiveTaxRate * 100)}% effective rate in retirement`
-          }
-        />
+        <View
+          style={[
+            styles.taxBanner,
+            { backgroundColor: accents.purple.bg, borderColor: theme.detailedBorder },
+          ]}>
+          <View style={styles.taxBannerLeft}>
+            <View style={styles.taxBannerTop}>
+              <WithTip tip={TIPS.estimatedTaxes}>
+                <ThemedText type="smallBold" style={{ color: accents.purple.fg }}>
+                  Estimated lifetime tax · Detailed
+                </ThemedText>
+              </WithTip>
+              <ThemedText
+                style={[
+                  styles.taxBannerValue,
+                  { color: p.taxSummary.lifetimeEarlyPenalty > 0 ? theme.warning : accents.purple.fg },
+                ]}>
+                {formatWholeCurrency(p.taxSummary.lifetimeTax)}
+              </ThemedText>
+            </View>
+            <ThemedText type="small" themeColor="textSecondary">
+              {taxDetails}
+            </ThemedText>
+          </View>
+          {onPressTax && (
+            <Pressable
+              onPress={onPressTax}
+              accessibilityRole="button"
+              style={({ hovered, pressed }) => [
+                styles.taxBannerPill,
+                {
+                  backgroundColor: theme.backgroundElement,
+                  borderColor: hovered ? accents.purple.fg : theme.detailedBorder,
+                },
+                pressed && styles.pressed,
+              ]}>
+              <ThemedText type="smallBold" style={{ color: accents.purple.fg }}>
+                {studio ? 'Adjust on right →' : 'Edit tax rules ↓'}
+              </ThemedText>
+            </Pressable>
+          )}
+        </View>
       )}
+
       {p.sales.length > 0 && (
-        <StatTile
-          label="Property sales"
-          value={saleTotal}
-          caption={p.sales.map((s) => `${s.name} at ${s.age}`).join(' · ')}
-        />
+        <View style={[styles.salesStrip, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+          <ThemedText type="small" themeColor="textSecondary">
+            Property sales included:{' '}
+            <ThemedText type="smallBold">{p.sales.map((s) => `${s.name} at ${s.age}`).join(' · ')}</ThemedText>
+            {' · '}
+            <ThemedText type="smallBold">+{formatWholeCurrency(saleTotal)}</ThemedText>
+          </ThemedText>
+        </View>
       )}
-    </TileRow>
+    </View>
   );
 }
 
@@ -395,6 +465,34 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.two,
   },
   shrinkText: { flexShrink: 1 },
+  summaryWrap: { gap: Spacing.two },
+  studioTile: { flexBasis: '46%', minWidth: 200, padding: Spacing.three },
+  taxBanner: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+    borderWidth: 1,
+    borderRadius: Spacing.three + Spacing.one,
+    paddingVertical: Spacing.two + Spacing.half,
+    paddingHorizontal: Spacing.three,
+  },
+  taxBannerLeft: { flexGrow: 1, flexShrink: 1, minWidth: 220, gap: 2 },
+  taxBannerTop: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: Spacing.two },
+  taxBannerValue: { fontSize: 22, lineHeight: 28, fontWeight: '700', letterSpacing: -0.3, fontVariant: ['tabular-nums'] },
+  taxBannerPill: {
+    borderWidth: 1,
+    borderRadius: Spacing.five,
+    paddingVertical: Spacing.one + Spacing.half,
+    paddingHorizontal: Spacing.three,
+  },
+  salesStrip: {
+    borderWidth: 1,
+    borderRadius: Spacing.three,
+    paddingVertical: Spacing.two,
+    paddingHorizontal: Spacing.three,
+  },
   // Wide enough that on a phone the buttons wrap below rather than squeezing it.
   saveMessage: { flexGrow: 1, flexShrink: 1, flexBasis: 240 },
   saveBar: {

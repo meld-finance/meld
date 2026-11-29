@@ -4,7 +4,17 @@ import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
-export function Chip({ label, selected, onPress }: { label: string; selected?: boolean; onPress: () => void }) {
+export function Chip({
+  label,
+  selected,
+  accentColor,
+  onPress,
+}: {
+  label: string;
+  selected?: boolean;
+  accentColor?: string;
+  onPress: () => void;
+}) {
   const theme = useTheme();
   return (
     <Pressable
@@ -14,7 +24,7 @@ export function Chip({ label, selected, onPress }: { label: string; selected?: b
       style={({ pressed }) => [
         styles.chip,
         {
-          backgroundColor: selected ? theme.tint : theme.backgroundSelected,
+          backgroundColor: selected ? (accentColor ?? theme.tint) : theme.backgroundSelected,
           opacity: pressed ? 0.7 : 1,
         },
       ]}>

@@ -8,7 +8,7 @@ import {
   type RetirementPlan,
   type RetirementSummary,
 } from '@meld/shared';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
@@ -38,11 +38,19 @@ export function ScenarioBar({
   summary,
   dirty,
   onSelect,
+  compareCount,
+  compareOpen,
+  onToggleCompare,
+  rightSlot,
 }: {
   summary: RetirementSummary;
   dirty: boolean;
   /** null selects the active scenario. */
   onSelect: (id: string | null) => void;
+  compareCount?: number;
+  compareOpen?: boolean;
+  onToggleCompare?: () => void;
+  rightSlot?: ReactNode;
 }) {
   const theme = useTheme();
   const create = useCreateScenario();
@@ -123,10 +131,19 @@ export function ScenarioBar({
                 onPress={() => update.mutate({ id: scenario.id, active: true })}
               />
             )}
+            {compareCount !== undefined && compareCount > 1 && onToggleCompare && (
+              <Button
+                label={`Compare (${compareCount})`}
+                variant={compareOpen ? 'primary' : 'secondary'}
+                size="small"
+                onPress={onToggleCompare}
+              />
+            )}
             {scenarios.length > 1 && (
               <Button label="Delete" variant="secondary" size="small" loading={remove.isPending} onPress={deleteScenario} />
             )}
           </View>
+          {rightSlot && <View style={styles.rightSlot}>{rightSlot}</View>}
         </View>
       )}
       {error && <ThemedText type="small" themeColor="negative">{error.message}</ThemedText>}
@@ -152,11 +169,13 @@ export function ScenarioCompare({
   draft,
   dirty,
   onSelect,
+  onClose,
 }: {
   summary: RetirementSummary;
   draft: RetirementPlan;
   dirty: boolean;
   onSelect: (id: string) => void;
+  onClose?: () => void;
 }) {
   const theme = useTheme();
   const draftKey = useDebouncedValue(JSON.stringify(draft), 250);
@@ -201,7 +220,8 @@ export function ScenarioCompare({
   return (
     <Card
       title="Compare scenarios"
-      subtitle={`Spending is in the first year of retirement. “Lasts” is the share of ${COMPARE_TRIALS} random-return runs where the money lasts.`}>
+      subtitle={`Spending is in the first year of retirement. “Lasts” is the share of ${COMPARE_TRIALS} random-return runs where the money lasts.`}
+      action={onClose ? <Button label="Close" variant="secondary" size="small" onPress={onClose} /> : undefined}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
         <View>
           <View style={[styles.tableRow, { borderColor: theme.border }]}>
@@ -263,7 +283,7 @@ export function ScenarioCompare({
 
 const styles = StyleSheet.create({
   toolbar: {
-    zIndex: 10,
+    zIndex: 20,
     borderWidth: 1,
     borderRadius: Spacing.three + Spacing.one,
     paddingVertical: Spacing.two + Spacing.half,
@@ -272,9 +292,18 @@ const styles = StyleSheet.create({
   },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
   labelGroup: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
-  picker: { flexGrow: 1, flexBasis: 200 },
+  picker: { flexGrow: 1, flexBasis: 170, maxWidth: 260 },
   grow: { flexGrow: 1, flexBasis: 220 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
+  rightSlot: {
+    marginLeft: 'auto',
+    maxWidth: '100%',
+    flexShrink: 1,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
   tableRow: {
     flexDirection: 'row',
     alignItems: 'center',

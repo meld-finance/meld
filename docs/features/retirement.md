@@ -12,9 +12,15 @@ Project savings to retirement age, compare with what you'll need, and see the mo
 - Profile birth year, optional partner (name, birth year, W-2 and self-employment income), and your W-2 and self-employment income under **Plan → Profile** feed age, bridge-year pay, and Social Security estimates
 - Opt a home into the plan from the Accounts tab
 
-## The projection
+## The projection & Live Studio workspace
 
 **Plan → Retirement** projects your savings to retirement age, compares that with what you'll need for your money to last to the age you plan for, and shows the gap and the extra monthly saving that closes it. The main chart toggles between **Balance**, **Cash flow**, and **Stress test** (Monte Carlo), synced with the **Chance of success** tile and the interactive life-event timeline.
+
+On desktop, Meld shows a **side-by-side Live Studio** workspace (stacking vertically on smaller screens):
+
+- **Top control bar:** Switch, copy, rename, or **Compare** saved scenarios on the left, and jump to **Ask Meld** or toggle **Simple | Detailed** mode on the right.
+- **Forecast (left):** Headline tiles (**Projected**, **Needed**, **Status**, **Chance of success**, plus an **Estimated lifetime tax** banner in Detailed mode), followed by the interactive chart card (**Balance** | **Cash flow** | **Stress test** + **Timeline**), a collapsible **Ways to adjust / Room to spare** bar, and one dismissible **contextual tip** at a time.
+- **Plan inputs (right):** A tinted inputs panel with five tabs that feed the forecast live as you edit: **Core plan**, **Taxes & withdrawals**, **Life events**, **Accounts**, and **Properties**.
 
 Everything is in **today's dollars**: the return is after inflation (5% by default), and spending, contributions, Social Security and pensions are today's amounts.
 
@@ -28,7 +34,7 @@ Add an optional **Partner** (name and birth year, plus their W-2 cash pay and se
 
 ## Ways to adjust your plan
 
-Below the chart, Meld shows single-change options toward a goal—either **Base** (steady expected return) or a Monte Carlo confidence target (**80%**, **85%**, **90%**, or **95%**) lasting to any **Last to age** you choose:
+Below the chart, Meld shows a compact summary bar for single-change options toward a goal (expand **Explore levers** to pick **Base** or a Monte Carlo confidence target—**80%**, **85%**, **90%**, or **95%**—lasting to any **Last to age** you choose):
 
 - **When you're short of the target:** see how much more to save per month, how many extra years to work, how much less to spend per month in retirement, or (when delaying to 70 is enough on its own) claiming Social Security later.
 - **When you have room to spare:** see how much **more** you can afford to spend per month, how many years **earlier** you can retire, how much **less** you need to save now (down to $0/yr if current savings already cover the goal), and how old your savings still last (**Lasts longer**).
@@ -46,12 +52,12 @@ Meld adjusts the benefit for the age you claim: less before full retirement age,
 
 ## Simple vs. Detailed mode
 
-Meld supports two retirement planning modes—switch between them at the top of **Plan → Retirement** at any time:
+Meld supports two retirement planning modes—switch between them in the top control bar of **Plan → Retirement** (or tap **Taxes & withdrawals** in **Plan inputs**) at any time:
 
 - **Simple mode (default):** Treats all included accounts as one combined pool with no retirement income-tax modeling. Ideal if you're decades away from retiring or want a fast, low-friction check on savings rate and retirement age.
-- **Detailed mode (tax-aware):** Splits your accounts into **three tax buckets** (Pre-tax, Tax-free Roth, and Taxable brokerage) and models federal & state income taxes, long-term capital gains, Social Security taxability, Required Minimum Distributions (RMDs), optional Roth conversions, early-withdrawal rules before age 59½, and IRS catch-up contributions.
+- **Detailed mode (tax-aware):** Splits your accounts into **three tax buckets** (Pre-tax, Tax-free Roth, and Taxable brokerage) and models federal & state income taxes, long-term capital gains, Social Security taxability, Required Minimum Distributions (RMDs), optional Roth conversions, early-withdrawal rules before age 59½, and IRS catch-up contributions. Switching to **Detailed** immediately opens **Taxes & withdrawals** beside the forecast and surfaces an **Estimated lifetime tax** summary banner under your KPIs.
 
-As your plan gets closer to retirement—or when taxes and withdrawal rules start to have a meaningful impact—Meld shows friendly, dismissible **contextual tips** with plain-English explanations ("What does this mean?") so you can understand why a setting matters before turning it on.
+As your plan gets closer to retirement—or when taxes and withdrawal rules start to have a meaningful impact—Meld shows a dismissible **contextual tip** with plain-English explanations ("What does this mean?") so you can understand why a setting matters before turning it on.
 
 ## How retirement drawdowns work across account types
 
@@ -96,8 +102,8 @@ Normally, withdrawing from a 401(k), 403(b), or Traditional IRA before age 59½ 
 
 - **Taxable brokerage** is always tapped first before age 60 when available (0% early penalty).
 - **Governmental 457(b)** balances are automatically exempt from the 10% early penalty once you separate from your employer.
-- **Original Roth contributions** (entered as **Past Roth contributions** in **Taxes & withdrawals**) come out tax- and penalty-free before Roth earnings are touched.
-- **Rule of 55 / 72(t) SEPP / Roth conversion ladder:** If you plan to use one of these IRS penalty-free early-access strategies, flip on **Penalty-free early access** in **Taxes & withdrawals** to waive the 10% penalty before age 60.
+- **Original Roth contributions** (entered under **Advanced overrides** in **Taxes & withdrawals**) come out tax- and penalty-free before Roth earnings are touched.
+- **Rule of 55 / 72(t) SEPP / Roth conversion ladder:** If you plan to use one of these IRS penalty-free early-access strategies, expand **Advanced overrides** in **Taxes & withdrawals** and flip on **Penalty-free pre-tax access before 59½** to waive the 10% penalty before age 60.
 
 ### Retirement tax state, Social Security tax, and catch-ups
 
@@ -109,7 +115,7 @@ Normally, withdrawing from a 401(k), 403(b), or Traditional IRA before age 59½ 
 
 Every visible investment account counts at your ownership share, except 529, Coverdell, UTMA/UGMA and other education or custodial accounts. Turn off any account you're saving for something else (a down payment, say), and add cash set aside for retirement as **Other savings**.
 
-Empty fields use suggestions: age from your profile's birth year, retirement at 65, planning to 95, and spending from your last 12 full months of cash flow. Edits update the projection as you type; **Save assumptions** keeps them.
+Empty fields use suggestions: age from your profile's birth year, retirement at 65, planning to 95, and spending from your last 12 full months of cash flow. Edits update the projection as you type; **Save changes** keeps them.
 
 ## Properties
 

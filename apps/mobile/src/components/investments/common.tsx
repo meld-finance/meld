@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
 import { Icon, type IconName } from '@/components/icon';
 import { WithTip, type Tip } from '@/components/info-tip';
@@ -47,6 +47,7 @@ export function StatTile({
   tip,
   tone,
   onPress,
+  style,
 }: {
   label: string;
   /** A number is shown as whole dollars. */
@@ -59,6 +60,7 @@ export function StatTile({
   tone?: 'positive' | 'negative' | 'warning';
   /** Makes the tile body tappable (kept separate from `WithTip` so buttons never nest). */
   onPress?: () => void;
+  style?: ViewStyle;
 }) {
   const theme = useTheme();
   const { minTileWidth } = useContext(TileRowContext);
@@ -90,7 +92,7 @@ export function StatTile({
     </>
   );
   return (
-    <View style={[styles.tile, { flexBasis: minTileWidth, backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+    <View style={[styles.tile, { flexBasis: minTileWidth, backgroundColor: theme.backgroundElement, borderColor: theme.border }, style]}>
       <WithTip tip={tip}>
         <ThemedText type="small" themeColor="textSecondary">
           {label}
