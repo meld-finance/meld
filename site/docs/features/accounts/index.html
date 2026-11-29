@@ -99,7 +99,7 @@
         <h1>Linking accounts</h1>
         <p class="doc-summary">Link banks with Plaid, sync balances and history, reconnect when needed, and use Sandbox.</p>
         <div class="doc-meta">
-          <span class="doc-meta-pill">1 min read</span>
+          <span class="doc-meta-pill">2 min read</span>
           <a class="edit-link" href="https://github.com/meld-finance/meld/blob/main/docs/features/accounts.md">View docs/features/accounts.md on GitHub ↗</a>
         </div>
       </div>
@@ -108,6 +108,7 @@
         <nav aria-label="On this page">
           <a class="depth-2" href="#where-to-find-it">Where to find it</a>
           <a class="depth-2" href="#syncing">Syncing</a>
+          <a class="depth-3" href="#account-types--overrides">Account types &amp; overrides</a>
           <a class="depth-2" href="#keys-and-environments">Keys and environments</a>
           <a class="depth-2" href="#reconnect-and-mobile">Reconnect and mobile</a>
           <a class="depth-2" href="#related">Related</a>
@@ -129,6 +130,12 @@
 <h2 id="syncing">Syncing<a class="heading-anchor" href="#syncing" aria-label="Link to Syncing">#</a></h2>
 
 <p>Use <strong>Accounts → Link account</strong>. Accounts and balances sync immediately; transaction history (up to 2 years) arrives over the next minute or so and is fetched automatically. Every linked connection also re-syncs every 6 hours while the API is running, or on demand with <strong>Refresh</strong>.</p>
+
+<h3 id="account-types--overrides">Account types &amp; overrides<a class="heading-anchor" href="#account-types--overrides" aria-label="Link to Account types &amp; overrides">#</a></h3>
+
+<p>For investment accounts, Meld uses Plaid's reported account subtype—such as 401(k), 403(b), 457(b), Roth 401(k), Traditional/Roth IRA, HSA, 529, or brokerage—to sort accounts in Retirement, Tax, and Estate.</p>
+
+<p>If a bank reports an investment account without a clear subtype (<code>other</code>, blank, or generic <code>retirement</code>) or misclassifies a plan (for example, a Roth 403(b) reported as a plain <code>403b</code>), open the account's page and pick the exact type under <strong>Account type</strong>. Meld also surfaces a confirmation nudge when an imported investment account needs a clearer type. Saved overrides stay put across Plaid syncs, and you can click <strong>Reset to bank default</strong> at any time.</p>
 
 <h2 id="keys-and-environments">Keys and environments<a class="heading-anchor" href="#keys-and-environments" aria-label="Link to Keys and environments">#</a></h2>
 
@@ -169,6 +176,7 @@
     <ul class="toc-list">
       <li><a class="toc-link depth-2" href="#where-to-find-it">Where to find it</a></li>
           <li><a class="toc-link depth-2" href="#syncing">Syncing</a></li>
+          <li><a class="toc-link depth-3" href="#account-types--overrides">Account types &amp; overrides</a></li>
           <li><a class="toc-link depth-2" href="#keys-and-environments">Keys and environments</a></li>
           <li><a class="toc-link depth-2" href="#reconnect-and-mobile">Reconnect and mobile</a></li>
           <li><a class="toc-link depth-2" href="#related">Related</a></li>

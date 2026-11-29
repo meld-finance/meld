@@ -109,6 +109,8 @@ export const accounts = pgTable(
     mask: text('mask'),
     type: accountType('type').notNull(),
     subtype: text('subtype'),
+    /** User override of Plaid's subtype (e.g. '401k', '403b', '457b', 'roth 401k'); null uses Plaid's subtype. Never written by sync. */
+    subtypeOverride: text('subtype_override'),
     currentBalance: money('current_balance'),
     availableBalance: money('available_balance'),
     creditLimit: money('credit_limit'),

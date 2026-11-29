@@ -1,5 +1,6 @@
 import {
   isLiabilityType,
+  needsAccountSubtypeReview,
   netCashValue,
   ownedBalance,
   ownedValue,
@@ -70,6 +71,7 @@ type Row = {
   currency?: string;
   percent: number | null;
   liability?: boolean;
+  needsReview?: boolean;
   onPress: () => void;
   hint: string;
   /** A manual asset, edited in place instead of opening a page. */
@@ -235,6 +237,7 @@ function AllAccounts({
       currency: a.currency,
       percent: a.hidden ? null : percentChange(ownedBalance(a), before(a.id)),
       liability: isLiabilityType(a.type),
+      needsReview: !a.hidden && needsAccountSubtypeReview(a),
       onPress: () => router.push({ pathname: '/account/[id]', params: { id: a.id } }),
       hint: 'Show account details',
     };
@@ -301,6 +304,7 @@ function AllAccounts({
 
   const attention = items.filter((i) => i.status !== 'active');
   const connectionsOpen = showConnections ?? attention.length > 0;
+  const needsReview = accounts.filter((a) => !a.hidden && needsAccountSubtypeReview(a));
 
   const menu = [
     {
@@ -331,6 +335,8 @@ function AllAccounts({
           <OverflowMenu open={menuOpen} onOpenChange={setMenuOpen} items={menu} />
         </View>
       </View>
+
+      {needsReview.length > 0 && <SubtypeReviewBanner accounts={needsReview} />}
 
       {visible.map(({ section, rows }) => (
         <Section
@@ -449,6 +455,9 @@ function Section({
 
 function AccountRow({ row }: { row: Row }) {
   const theme = useTheme();
+  const accent = useAccents().orange;
+  const contentWidth = useContentWidth();
+  const showReviewPill = row.needsReview && contentWidth >= 480;
   return (
     <Pressable
       onPress={row.onPress}
@@ -468,11 +477,50 @@ function AccountRow({ row }: { row: Row }) {
             {row.detail}
           </ThemedText>
         )}
+        {showReviewPill && (
+          <View style={[styles.reviewPill, { backgroundColor: accent.bg }]}>
+            <ThemedText type="small" numberOfLines={1} style={[styles.reviewPillText, { color: accent.fg }]}>
+              Confirm type
+            </ThemedText>
+          </View>
+        )}
       </View>
       <ThemedText style={styles.tabular}>{formatCurrency(row.value, row.currency)}</ThemedText>
       <Change percent={row.percent} liability={row.liability} style={styles.change} />
       <Icon name="chevronRight" size={16} themeColor="textSecondary" />
     </Pressable>
+  );
+}
+
+function SubtypeReviewBanner({ accounts }: { accounts: Account[] }) {
+  const accent = useAccents().orange;
+  const first = accounts[0]!;
+  const title =
+    accounts.length === 1
+      ? `Confirm account type for ${first.name}`
+      : `Confirm account types for ${accounts.length} investment accounts`;
+  const body =
+    accounts.length === 1
+      ? 'Plaid didn’t report a specific plan type. Pick 401(k), 403(b), 457(b), IRA, Roth, or brokerage so retirement and tax estimates are accurate.'
+      : `${accounts.map((a) => a.name).join(', ')} don’t have a specific plan type from Plaid. Confirm them so retirement and tax estimates match.`;
+  return (
+    <View style={[styles.banner, { backgroundColor: accent.bg }]}>
+      <Icon name="info" size={18} color={accent.fg} />
+      <View style={styles.bannerText}>
+        <ThemedText type="smallBold" style={{ color: accent.fg }}>
+          {title}
+        </ThemedText>
+        <ThemedText type="small" themeColor="textSecondary" style={styles.bannerBody}>
+          {body}
+        </ThemedText>
+      </View>
+      <Button
+        label={accounts.length === 1 ? 'Set account type' : 'Review first'}
+        variant="secondary"
+        size="small"
+        onPress={() => router.push({ pathname: '/account/[id]', params: { id: first.id } })}
+      />
+    </View>
   );
 }
 
@@ -662,6 +710,16 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
   },
   grow: { flex: 1, minWidth: 0 },
+  reviewPill: {
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    overflow: 'hidden',
+    marginTop: 3,
+    borderRadius: 999,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: 1,
+  },
+  reviewPillText: { fontSize: 11, lineHeight: 15, fontWeight: 600 },
   tabular: { fontVariant: ['tabular-nums'], textAlign: 'right' },
   change: { width: 52 },
   form: { padding: Spacing.three },
@@ -691,6 +749,7 @@ const styles = StyleSheet.create({
     padding: Spacing.three,
     borderRadius: Spacing.three,
   },
+  bannerText: { flex: 1, minWidth: 200 },
   bannerBody: { fontSize: 13 },
   connection: {
     flexDirection: 'row',

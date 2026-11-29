@@ -69,7 +69,9 @@ When you retire, a dollar in one account does not buy the same amount of spendin
 | **Taxable brokerage** | Individual or joint brokerage accounts, savings / cash set aside for retirement | **Only the gains are taxed**, at lower **long-term capital gains rates** (0%, 15%, or 20% federal, plus 3.8% NIIT for high incomes and applicable state tax). Your original deposit (**cost basis**) comes out tax-free. | **No RMDs** and **no early-withdrawal penalty** at any age—making taxable accounts the easiest bridge for early retirees. |
 | **Tax-free (Roth / HSA)** | Roth IRA, Roth 401(k), Roth 403(b), Roth 457(b), Roth TSP, Roth Solo 401(k), HSA | **$0 tax** on qualified withdrawals—every dollar withdrawn is a full dollar of spending, and it doesn't push you into a higher tax bracket or make more of your Social Security taxable. | **No RMDs** during your lifetime. Your **original Roth contributions** can be withdrawn tax- and penalty-free at any age; investment earnings are penalty-free after 59½ (and the 5-year rule). |
 
-In Detailed mode, Meld automatically sorts your included accounts into these three buckets (and estimates your taxable brokerage cost-basis percentage from your tracked holdings' cost basis—which you can override in **Taxes & withdrawals**).
+In Detailed mode, Meld automatically sorts your included accounts into these three buckets using Plaid's reported account subtype or any manual **Account type** override you set (and estimates your taxable brokerage cost-basis percentage from your tracked holdings' cost basis—which you can override in **Taxes & withdrawals**).
+
+If Plaid imports an investment account without a clear plan type (`other`, blank, or generic `retirement`), Meld flags it with a confirmation nudge so you can pick the exact plan type right in **Plan → Retirement → Accounts** or on the account's page. Saved overrides survive Plaid syncs.
 
 ### Withdrawal order strategies
 
@@ -113,7 +115,7 @@ Normally, withdrawing from a 401(k), 403(b), or Traditional IRA before age 59½ 
 
 ## Which accounts count
 
-Every visible investment account counts at your ownership share, except 529, Coverdell, UTMA/UGMA and other education or custodial accounts. Turn off any account you're saving for something else (a down payment, say), and add cash set aside for retirement as **Other savings**.
+Every visible investment account counts at your ownership share, except 529, Coverdell, UTMA/UGMA and other education or custodial accounts (based on Plaid's subtype or your **Account type** override). Turn off any account you're saving for something else (a down payment, say), and add cash set aside for retirement as **Other savings**.
 
 Empty fields use suggestions: age from your profile's birth year, retirement at 65, planning to 95, and spending from your last 12 full months of cash flow. Edits update the projection as you type; **Save changes** keeps them.
 

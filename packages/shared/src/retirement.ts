@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { is457bSubtype, TaxTreatment } from './investments';
+import { is457bSubtype, TaxTreatment } from './account-subtypes';
 import { remainingLoanBalance } from './liabilities';
 import { Child, FilingStatus, partnerName } from './profile';
 import {
@@ -179,6 +179,8 @@ export const RetirementAccount = z.object({
   name: z.string(),
   institutionName: z.string().nullable(),
   subtype: z.string().nullable(),
+  plaidSubtype: z.string().nullable().default(null),
+  subtypeOverride: z.string().nullable().default(null),
   taxTreatment: TaxTreatment,
   /** Your share of the balance. */
   value: z.number(),

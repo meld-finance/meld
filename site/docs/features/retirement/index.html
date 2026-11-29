@@ -207,7 +207,9 @@
 </table>
 </div>
 
-<p>In Detailed mode, Meld automatically sorts your included accounts into these three buckets (and estimates your taxable brokerage cost-basis percentage from your tracked holdings' cost basis—which you can override in <strong>Taxes &amp; withdrawals</strong>).</p>
+<p>In Detailed mode, Meld automatically sorts your included accounts into these three buckets using Plaid's reported account subtype or any manual <strong>Account type</strong> override you set (and estimates your taxable brokerage cost-basis percentage from your tracked holdings' cost basis—which you can override in <strong>Taxes &amp; withdrawals</strong>).</p>
+
+<p>If Plaid imports an investment account without a clear plan type (<code>other</code>, blank, or generic <code>retirement</code>), Meld flags it with a confirmation nudge so you can pick the exact plan type right in <strong>Plan → Retirement → Accounts</strong> or on the account's page. Saved overrides survive Plaid syncs.</p>
 
 <h3 id="withdrawal-order-strategies">Withdrawal order strategies<a class="heading-anchor" href="#withdrawal-order-strategies" aria-label="Link to Withdrawal order strategies">#</a></h3>
 
@@ -259,7 +261,7 @@
 
 <h2 id="which-accounts-count">Which accounts count<a class="heading-anchor" href="#which-accounts-count" aria-label="Link to Which accounts count">#</a></h2>
 
-<p>Every visible investment account counts at your ownership share, except 529, Coverdell, UTMA/UGMA and other education or custodial accounts. Turn off any account you're saving for something else (a down payment, say), and add cash set aside for retirement as <strong>Other savings</strong>.</p>
+<p>Every visible investment account counts at your ownership share, except 529, Coverdell, UTMA/UGMA and other education or custodial accounts (based on Plaid's subtype or your <strong>Account type</strong> override). Turn off any account you're saving for something else (a down payment, say), and add cash set aside for retirement as <strong>Other savings</strong>.</p>
 
 <p>Empty fields use suggestions: age from your profile's birth year, retirement at 65, planning to 95, and spending from your last 12 full months of cash flow. Edits update the projection as you type; <strong>Save changes</strong> keeps them.</p>
 

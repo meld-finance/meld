@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { InvestmentSubtypeOverride, needsInvestmentSubtypeReview } from './account-subtypes';
 
 export const AccountType = z.enum([
   'depository',
@@ -22,7 +23,12 @@ export const Account = z.object({
   officialName: z.string().nullable(),
   mask: z.string().nullable(),
   type: AccountType,
+  /** Effective subtype (`subtypeOverride ?? plaidSubtype`). */
   subtype: z.string().nullable(),
+  /** Raw subtype reported by Plaid (or initial manual subtype). */
+  plaidSubtype: z.string().nullable(),
+  /** User-specified subtype override; null falls back to Plaid's subtype. */
+  subtypeOverride: z.string().nullable(),
   currentBalance: z.number().nullable(),
   availableBalance: z.number().nullable(),
   creditLimit: z.number().nullable(),
@@ -39,8 +45,19 @@ export const AccountUpdate = z.object({
   hidden: z.boolean().optional(),
   /** Scales the balance and the account's transactions in every total; null resets to 100%. */
   ownershipPercent: z.number().gt(0).max(100).nullable().optional(),
+  /** User-selected investment subtype override; null resets to Plaid's reported subtype. */
+  subtypeOverride: InvestmentSubtypeOverride.nullable().optional(),
 });
 export type AccountUpdate = z.infer<typeof AccountUpdate>;
+
+/** True when a visible/active investment account has an unclear Plaid subtype and no user override. */
+export function needsAccountSubtypeReview(account: {
+  type: AccountType;
+  subtype: string | null;
+  subtypeOverride?: string | null;
+}): boolean {
+  return account.type === 'investment' && needsInvestmentSubtypeReview(account.subtype, account.subtypeOverride);
+}
 
 /** The part of an account's balance that's yours. */
 export function ownedBalance(account: { currentBalance: number | null; ownershipPercent?: number | null }): number {

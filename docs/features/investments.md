@@ -35,7 +35,7 @@ All count only your ownership share of joint accounts.
 
 ## Loans, cards, and hiding accounts
 
-Tap any account for details. Loans and cards show a payoff estimate at the current payment.
+Tap any account for details. Investment accounts let you set or override the **Account type** (e.g. 401(k), 403(b), 457(b), Roth, IRA, brokerage) when Plaid doesn't report a specific plan type, and loans and cards show a payoff estimate at the current payment.
 
 **Hide from totals** on an account's page excludes it from net worth, cash flow, budgets and lists (e.g. a closed or duplicate account). Hidden accounts are listed at the bottom of the Accounts tab.
 

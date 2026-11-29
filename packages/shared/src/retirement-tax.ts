@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { is457bSubtype } from './investments';
+import { is457bSubtype, needsInvestmentSubtypeReview } from './account-subtypes';
 import type { FilingStatus } from './profile';
 import { calculateRmd, rmdStartAge } from './rmd';
 import {
@@ -610,6 +610,7 @@ export type RetirementNudgeAction =
   | { kind: 'enable_detailed'; label: string }
   | { kind: 'open_profile'; label: string }
   | { kind: 'open_detailed_settings'; label: string }
+  | { kind: 'open_accounts'; label: string }
   | { kind: 'ask_meld'; label: string; question: string };
 
 export type RetirementNudge = {
@@ -631,7 +632,14 @@ export type RetirementNudgeContext = {
   filingStatus: FilingStatus | null;
   state: string | null;
   retirementState: string | null;
-  accounts: { subtype: string | null; taxTreatment: 'taxable' | 'tax_deferred' | 'tax_free' | 'unknown'; value: number; included: boolean }[];
+  accounts: {
+    name?: string;
+    subtype: string | null;
+    subtypeOverride?: string | null;
+    taxTreatment: 'taxable' | 'tax_deferred' | 'tax_free' | 'unknown';
+    value: number;
+    included: boolean;
+  }[];
   otherSavings: number;
   projectedAtRetirement: number;
   withdrawalOrder: WithdrawalOrder;
@@ -647,6 +655,24 @@ export type RetirementNudgeContext = {
 export function buildRetirementNudges(ctx: RetirementNudgeContext): RetirementNudge[] {
   const nudges: RetirementNudge[] = [];
   const included = ctx.accounts.filter((a) => a.included);
+  const unclearAccounts = included.filter((a) => needsInvestmentSubtypeReview(a.subtype, a.subtypeOverride ?? null));
+  if (unclearAccounts.length > 0) {
+    const hasUnknown = unclearAccounts.some((a) => a.taxTreatment === 'unknown');
+    const singleNamed = unclearAccounts.length === 1 && unclearAccounts[0]!.name;
+    nudges.push({
+      id: 'unclear-account-subtypes',
+      tone: 'warning',
+      title: singleNamed
+        ? `Confirm account type for ${singleNamed}`
+        : `Confirm account ${unclearAccounts.length === 1 ? 'type for 1 investment account' : `types for ${unclearAccounts.length} investment accounts`}`,
+      summary: hasUnknown
+        ? 'Plaid didn’t report a specific plan type for this account, so Detailed mode treats it like a taxable brokerage until you confirm whether it’s a 401(k), 403(b), 457(b), IRA, Roth, or brokerage.'
+        : 'Plaid imported this as a generic retirement account. Confirming whether it’s a 401(k), 403(b), 457(b), IRA, or Roth ensures withdrawal rules, RMDs, and tax limits match.',
+      explainer:
+        'Traditional 401(k), 403(b), and IRA withdrawals are taxed as ordinary income and face RMDs and a 10% penalty before age 59½, while governmental 457(b) plans are penalty-free after leaving work, Roth withdrawals are tax-free, and taxable brokerages pay capital gains tax. Picking the right plan type updates Retirement, Tax, and Estate together and won’t be overwritten when Plaid syncs.',
+      action: { kind: 'open_accounts', label: 'Review account types' },
+    });
+  }
   const pretax = included.filter((a) => a.taxTreatment === 'tax_deferred').reduce((s, a) => s + a.value, 0);
   const roth = included.filter((a) => a.taxTreatment === 'tax_free').reduce((s, a) => s + a.value, 0);
   const taxable =

@@ -231,6 +231,8 @@ export const TaxPlan = z.object({
     profileWages: z.number().nullable(),
     profileSelfEmployment: z.number().nullable(),
   }),
+  /** Visible investment accounts whose Plaid subtype is unclear and not yet overridden. */
+  unclearAccounts: z.array(z.object({ id: z.string().uuid(), name: z.string() })).default([]),
   income: TaxIncome.nullable(),
   federal: FederalTax.nullable(),
   state: StateTax.nullable(),

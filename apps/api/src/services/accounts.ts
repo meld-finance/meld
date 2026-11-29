@@ -3,6 +3,9 @@ import { and, asc, desc, eq, isNotNull, sql, type SQL } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { accounts, holdings, institutions, liabilities, securities } from '../db/schema';
 
+/** Effective account subtype: user override wins over Plaid's reported subtype. */
+export const effectiveAccountSubtype = sql<string | null>`coalesce(${accounts.subtypeOverride}, ${accounts.subtype})`;
+
 const accountColumns = {
   id: accounts.id,
   source: accounts.source,
@@ -12,7 +15,9 @@ const accountColumns = {
   officialName: accounts.officialName,
   mask: accounts.mask,
   type: accounts.type,
-  subtype: accounts.subtype,
+  subtype: effectiveAccountSubtype,
+  plaidSubtype: accounts.subtype,
+  subtypeOverride: accounts.subtypeOverride,
   currentBalance: accounts.currentBalance,
   availableBalance: accounts.availableBalance,
   creditLimit: accounts.creditLimit,
@@ -39,7 +44,7 @@ export async function listHoldings(db: Db, where: SQL): Promise<Holding[]> {
       accountId: holdings.accountId,
       securityId: holdings.securityId,
       accountName: accounts.name,
-      accountSubtype: accounts.subtype,
+      accountSubtype: effectiveAccountSubtype,
       ticker: securities.tickerSymbol,
       name: securities.name,
       securityType: securities.type,
@@ -93,7 +98,7 @@ export async function unvestedAmountsByAccount(db: Db): Promise<Map<string, numb
   const rows = await db
     .select({
       accountId: holdings.accountId,
-      accountSubtype: accounts.subtype,
+      accountSubtype: effectiveAccountSubtype,
       quantity: holdings.quantity,
       value: holdings.institutionValue,
       vestedQuantity: holdings.vestedQuantity,

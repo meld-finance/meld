@@ -171,6 +171,8 @@ export async function getRetirement(db: Db, today = localDate(), scenarioId?: st
         name: a.name,
         institutionName: a.institutionName,
         subtype: a.subtype,
+        plaidSubtype: a.plaidSubtype,
+        subtypeOverride: a.subtypeOverride,
         taxTreatment: taxTreatment(a.subtype),
         value: ownedBalance(a),
         included: excludedReason === null,

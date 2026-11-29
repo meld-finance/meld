@@ -19,11 +19,13 @@ export function RetirementNudges({
   onEnableDetailed,
   onOpenProfile,
   onOpenDetailedSettings,
+  onOpenAccounts,
 }: {
   nudges: RetirementNudge[];
   onEnableDetailed: () => void;
   onOpenProfile: () => void;
   onOpenDetailedSettings: () => void;
+  onOpenAccounts: () => void;
 }) {
   const theme = useTheme();
   const accents = useAccents();
@@ -46,6 +48,7 @@ export function RetirementNudges({
     if (action.kind === 'enable_detailed') onEnableDetailed();
     else if (action.kind === 'open_profile') onOpenProfile();
     else if (action.kind === 'open_detailed_settings') onOpenDetailedSettings();
+    else if (action.kind === 'open_accounts') onOpenAccounts();
     else if (action.kind === 'ask_meld') startChat.start(action.question);
   }
 

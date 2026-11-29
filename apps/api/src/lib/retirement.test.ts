@@ -460,6 +460,8 @@ describe('withPlan', () => {
     name: id,
     institutionName: null,
     subtype: excludedReason === 'education' ? '529' : '401k',
+    plaidSubtype: null,
+    subtypeOverride: null,
     taxTreatment: 'unknown',
     value: 1000,
     included: excludedReason === null,
@@ -657,6 +659,8 @@ describe('staggered partner retirement', () => {
         name: '401k',
         institutionName: null,
         subtype: '401k',
+        plaidSubtype: null,
+        subtypeOverride: null,
         taxTreatment: 'tax_deferred',
         value: 200_000,
         included: true,
@@ -1113,6 +1117,8 @@ describe('retirementLevers', () => {
           name: '401k',
           institutionName: null,
           subtype: '401k',
+          plaidSubtype: null,
+          subtypeOverride: null,
           taxTreatment: 'tax_deferred' as const,
           value: 200_000,
           included: true,
@@ -1213,6 +1219,8 @@ describe('Detailed mode (3-bucket tax-aware retirement engine)', () => {
     name: subtype,
     institutionName: 'Vanguard',
     subtype,
+    plaidSubtype: null,
+    subtypeOverride: null,
     taxTreatment: taxTreatment(subtype),
     value,
     included: true,
@@ -1425,6 +1433,76 @@ describe('Detailed mode (3-bucket tax-aware retirement engine)', () => {
     for (const n of nudges) {
       expect(n.explainer.length).toBeGreaterThan(60);
     }
+  });
+
+  it('nudges to confirm unclear investment account subtypes and clears once overridden', () => {
+    const baseCtx = {
+      planningMode: 'detailed' as const,
+      currentAge: 42,
+      birthYear: 1984,
+      retirementAge: 65,
+      firstRetireAge: 65,
+      filingStatus: 'single' as const,
+      state: 'TX',
+      retirementState: null,
+      otherSavings: 0,
+      projectedAtRetirement: 500_000,
+      withdrawalOrder: 'taxable_first' as const,
+      rothConversionBracket: null,
+      penaltyFreeEarlyAccess: false,
+      rothContributionBasis: null,
+    };
+
+    for (const rawSubtype of ['other', null, 'retirement']) {
+      const nudges = buildRetirementNudges({
+        ...baseCtx,
+        accounts: [
+          {
+            name: 'District Plan',
+            subtype: rawSubtype,
+            subtypeOverride: null,
+            taxTreatment: taxTreatment(rawSubtype),
+            value: 120_000,
+            included: true,
+          },
+        ],
+      });
+      const nudge = nudges.find((n) => n.id === 'unclear-account-subtypes');
+      expect(nudge).toBeDefined();
+      expect(nudge!.tone).toBe('warning');
+      expect(nudge!.action.kind).toBe('open_accounts');
+      expect(nudge!.explainer.length).toBeGreaterThan(60);
+    }
+
+    const withOverride = buildRetirementNudges({
+      ...baseCtx,
+      accounts: [
+        {
+          name: 'District Plan',
+          subtype: '457b',
+          subtypeOverride: '457b',
+          taxTreatment: 'tax_deferred',
+          value: 120_000,
+          included: true,
+        },
+      ],
+    });
+    expect(withOverride.some((n) => n.id === 'unclear-account-subtypes')).toBe(false);
+
+    const confirmedOther = buildRetirementNudges({
+      ...baseCtx,
+      accounts: [
+        {
+          name: 'Alternative Fund',
+          subtype: 'other',
+          subtypeOverride: 'other',
+          taxTreatment: 'unknown',
+          value: 50_000,
+          included: true,
+        },
+      ],
+    });
+    expect(confirmedOther.some((n) => n.id === 'unclear-account-subtypes')).toBe(false);
   });
 
   it('compares withdrawal orders and Roth conversions in Detailed mode and handles ties/penalties/depletion', () => {

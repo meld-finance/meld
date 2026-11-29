@@ -5,6 +5,7 @@ import {
   fullRetireAge,
   inYourAges,
   mortgagePayoffAge,
+  needsInvestmentSubtypeReview,
   partnerName,
   projectRetirement,
   PropertySale,
@@ -449,6 +450,15 @@ function RetirementPlanner({
     }
   }
 
+  function openAccountsTab(scrollOnMobile = true) {
+    setSection('accounts');
+    setPanelHighlight(true);
+    if (scrollOnMobile && !isStudio && Platform.OS === 'web') {
+      const node = inputsRef.current as unknown as { scrollIntoView?: (opts?: ScrollIntoViewOptions) => void } | null;
+      node?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+    }
+  }
+
   function submit() {
     if (!valid) return;
     setSaved(false);
@@ -583,6 +593,7 @@ function RetirementPlanner({
 
   const toggleableAccounts = summary.accounts.filter((a) => a.excludedReason !== 'education');
   const includedAccounts = toggleableAccounts.filter((a) => a.included).length;
+  const unclearAccountsCount = toggleableAccounts.filter((a) => needsInvestmentSubtypeReview(a.subtype, a.subtypeOverride)).length;
 
   const sectionOptions: {
     id: WorkspaceSection;
@@ -592,6 +603,7 @@ function RetirementPlanner({
     badge?: string;
     teaser?: string;
     hasError?: boolean;
+    hasNotice?: boolean;
   }[] = [
     { id: 'core', label: 'Core plan', dotColor: theme.tint, activeColor: theme.tint, hasError: assumptionsError },
     {
@@ -617,6 +629,7 @@ function RetirementPlanner({
       activeColor: accents.green.fg,
       badge: toggleableAccounts.length ? `${includedAccounts}/${toggleableAccounts.length}` : undefined,
       hasError: accountsError,
+      hasNotice: unclearAccountsCount > 0,
     },
     ...(summary.properties.length > 0
       ? [
@@ -794,11 +807,11 @@ function RetirementPlanner({
                   </ThemedText>
                 </View>
               )}
-              {opt.hasError && (
+              {(opt.hasError || opt.hasNotice) && (
                 <View
                   style={[
                     styles.errorDot,
-                    { backgroundColor: selected ? '#ffffff' : theme.negative },
+                    { backgroundColor: selected ? '#ffffff' : opt.hasError ? theme.negative : theme.warning },
                   ]}
                 />
               )}
@@ -1559,6 +1572,7 @@ function RetirementPlanner({
                 onEnableDetailed={() => openDetailedTab(true)}
                 onOpenProfile={onShowProfile}
                 onOpenDetailedSettings={() => openDetailedTab(true)}
+                onOpenAccounts={() => openAccountsTab(true)}
               />
             )}
           </View>

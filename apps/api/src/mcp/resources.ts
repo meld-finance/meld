@@ -56,6 +56,7 @@ const STATIC_RESOURCES: Record<string, { mimeType: string; text: string }> = {
 - **Transaction signs**: Positive = money out (purchases, payments, fees). Negative = money in (income, refunds).
 - **Debt balances**: Credit card, loan, and mortgage balances are positive amounts owed.
 - **Joint ownership**: \`get_accounts\` returns full account \`currentBalance\` plus \`ownershipPercent\` (null = 100%). Net worth, cash flow, spending, budgets, holdings, performance, cash plan, and taxes count only the user's ownership share.
+- **Investment account subtypes**: Investment account \`subtype\` reflects any user override set in the Meld app (which survives Plaid syncs). Accounts with \`needsSubtypeReview: true\` were imported by Plaid without a clear plan type (e.g. \`other\`, blank, or generic \`retirement\`) and have not yet been confirmed by the user.
 - **Cash flow & spending**: Count checking/savings/card accounts only and exclude transfers between the user's own accounts and credit card payments.
 - **Insurance**: Life policy coverage is the death benefit; disability coverage is the monthly benefit. Permanent life policies count toward net worth at cash surrender value (policy loans already netted out).
 - **RSUs & vesting**: Unvested RSUs are excluded from net worth and portfolio totals until vested; use \`get_equity_grants\` for vesting schedules and estimated gross/net values.
