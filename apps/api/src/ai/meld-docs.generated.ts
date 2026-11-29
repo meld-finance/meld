@@ -725,7 +725,7 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "doc": "install",
     "docTitle": "Install",
     "heading": "Updates",
-    "content": "Meld checks GitHub for a new version shortly after it opens and every 4 hours. When one is out, it shows **Update available** at the top of the window and in the menu bar or notification-area menu. One click downloads it in the background; **Restart to update** installs it, or it installs the next time Meld quits."
+    "content": "Meld checks GitHub for a new version shortly after it opens and every 4 hours. When one is out, it shows **Update available** at the top of the window and in the menu bar or notification-area menu. One click downloads it in the background; **Restart to update** installs it, or it installs the next time Meld quits. Updating replaces only the app—your linked accounts, transactions, settings, and encrypted keys stay untouched, so you don't need to re-link anything."
   },
   {
     "id": "install#back-up",
@@ -837,7 +837,7 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "doc": "docker",
     "docTitle": "Self-Hosting with Docker",
     "heading": "Update",
-    "content": "```sh\ngit pull && docker compose up -d --build --remove-orphans\n```\n\nDatabase migrations run automatically when the container starts."
+    "content": "```sh\ngit pull && docker compose up -d --build --remove-orphans\n```\n\nDatabase migrations run automatically when the container starts. Your linked accounts, transactions, documents, and settings stay intact in the Docker volumes."
   },
   {
     "id": "docker#stop",

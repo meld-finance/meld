@@ -31,7 +31,7 @@ Demo data lives in its own `meld_demo` database, which Meld creates on the same 
 git pull && docker compose up -d --build --remove-orphans
 ```
 
-Database migrations run automatically when the container starts.
+Database migrations run automatically when the container starts. Your linked accounts, transactions, documents, and settings stay intact in the Docker volumes.
 
 ## Stop
 
