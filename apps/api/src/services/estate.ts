@@ -4,7 +4,7 @@ import {
   assetEstateCategory,
   EMPTY_ESTATE_SETTINGS,
   EstateSettings,
-  formatInvestmentSubtype,
+  formatAccountSubtype,
   isLapsed,
   isLifePolicy,
   isTrust,
@@ -249,29 +249,33 @@ async function loadTargets(db: Db, today: string): Promise<TargetDraft[]> {
   });
 
   return [
-    ...accountList.map(
-      (a): TargetDraft => {
-        const subtypeLabel = a.type === 'investment' ? formatInvestmentSubtype(a.subtype) : a.subtype;
-        return {
-          kind: 'account',
-          id: a.id,
-          name: a.name,
-          detail: [a.institutionName, subtypeLabel, a.mask && `••${a.mask}`].filter(Boolean).join(' · '),
-          category: accountEstateCategory(a.type, a.subtype),
-          value: a.currentBalance === null ? null : ownedBalance(a),
-          ...fromDesignation(byAccount.get(a.id)),
-          href: `/estate/account/${a.id}`,
-          numberFromBank: a.source === 'plaid' && a.type === 'depository',
-          createdAt: createdAt.get(a.id),
-        };
-      },
-    ),
+    ...accountList.map((a): TargetDraft => {
+      const subtype = formatAccountSubtype(a.subtype);
+      return {
+        kind: 'account',
+        id: a.id,
+        name: a.name,
+        detail: [a.institutionName, subtype, a.mask && `••${a.mask}`].filter(Boolean).join(' · '),
+        institution: a.institutionName ?? null,
+        subtype,
+        mask: a.mask ?? null,
+        category: accountEstateCategory(a.type, a.subtype),
+        value: a.currentBalance === null ? null : ownedBalance(a),
+        ...fromDesignation(byAccount.get(a.id)),
+        href: `/estate/account/${a.id}`,
+        numberFromBank: a.source === 'plaid' && a.type === 'depository',
+        createdAt: createdAt.get(a.id),
+      };
+    }),
     ...assets.map(
       (m): TargetDraft => ({
         kind: 'asset',
         id: m.id,
         name: m.name,
         detail: [m.address, m.ownershipPercent !== null && `${m.ownershipPercent}% yours`].filter(Boolean).join(' · '),
+        institution: null,
+        subtype: null,
+        mask: null,
         category: assetEstateCategory(m.kind),
         value: Math.round(m.value * (m.ownershipPercent ?? 100)) / 100,
         ...fromDesignation(byAsset.get(m.id)),
@@ -289,6 +293,9 @@ async function loadTargets(db: Db, today: string): Promise<TargetDraft[]> {
           detail: [p.employerProvided && 'Through work', p.insuredName, p.policyNumberMask && `••${p.policyNumberMask}`]
             .filter(Boolean)
             .join(' · '),
+          institution: p.carrier,
+          subtype: LIFE_LABELS[p.type] ?? 'Life insurance',
+          mask: p.policyNumberMask ?? null,
           category: 'life',
           value: p.coverageAmount,
           method: policyMethod(p.beneficiaries),
