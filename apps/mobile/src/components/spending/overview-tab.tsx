@@ -147,7 +147,7 @@ export function OverviewTab({ header }: { header: ReactNode }) {
       </View>
 
       <ThemedText type="small" themeColor="textSecondary">
-        Cash and credit card accounts only; transfers and card payments are excluded.
+        Cash and credit card accounts only; transfers and card payments are excluded. Income reflects net deposits hitting your accounts (after taxes and payroll deductions).
       </ThemedText>
     </>
   );

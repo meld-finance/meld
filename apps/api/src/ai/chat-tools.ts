@@ -362,7 +362,7 @@ export function createChatTools(db: Db): ChatTool[] {
     }),
     tool({
       name: 'get_cashflow',
-      description: 'Monthly income, spending, and net cash flow for recent months (excludes transfers and card payments).',
+      description: 'Monthly net deposits (income), spending, and cash flow (excludes transfers and card payments).',
       input: z.object({ months: z.number().int().min(1).max(24).default(6) }),
       label: ({ months }) => `Checked cash flow for ${months} months`,
       run: ({ months }) => getCashflow(db, months),
@@ -447,7 +447,7 @@ export function createChatTools(db: Db): ChatTool[] {
     }),
     tool({
       name: 'get_profile',
-      description: 'User profile: birth year, partner, filing status, state, dependents, children, income, occupation, employer benefits, and goals.',
+      description: 'User profile: birth year, partner, filing status, state, dependents, children, W-2/SE income, benefits, goals.',
       input: z.object({}),
       label: () => 'Checked your profile',
       run: () => getProfile(db),
@@ -551,7 +551,7 @@ export function createChatTools(db: Db): ChatTool[] {
     tool({
       name: 'get_tax_plan',
       description:
-        'Estimated federal/state income tax, brackets, marginal rate, detected YTD income/gains, tax-loss harvest candidates, and year-end checklist.',
+        'Estimated federal/state tax, brackets, marginal rate, additive income (W-2/RSUs/SE), YTD detections, harvesting, checklist.',
       deferLoading: true,
       input: z.object({
         year: z.number().int().min(2000).max(2100).optional().describe('Tax year; current year if omitted'),

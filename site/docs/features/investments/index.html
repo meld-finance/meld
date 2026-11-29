@@ -138,7 +138,7 @@
 <li><strong>Overview</strong>: totals, asset allocation and accounts.</li>
 <li><strong>Performance</strong>: gains over 1M/3M/YTD/1Y/all and each calendar year, kept separate from deposits and withdrawals, with time-weighted growth rates (annualized past a year), in total and by account. History before Meld's first daily snapshot is estimated by replaying investment transactions backward from today's holdings against daily closes from Yahoo Finance (only tickers are sent; cached in <code>price_history</code>). Holdings without a public ticker (e.g. 401(k) pooled funds) are priced from their own transactions instead, and accounts with little transaction history are flagged.</li>
 <li><strong>Exposure</strong>: sector, region and bond-type breakdowns plus your largest positions, with an <strong>Include unvested RSUs</strong> toggle on Concentration to see combined single-stock risk.</li>
-<li><strong>Income</strong>: dividends, interest and reinvestment from investment transactions, with yield.</li>
+<li><strong>Income</strong>: dividends, interest and reinvestment from investment transactions across all investment accounts (taxable and retirement), with yield. (By contrast, <strong>Plan → Tax</strong> counts taxable-account dividends and interest only.)</li>
 <li><strong>Holdings</strong>: every position, filterable by account or search.</li>
 <li><strong>Equity</strong>: track RSU grants and vesting schedules (with standard schedule presets, AI PDF/table extraction, and historical vest-date pricing from Yahoo Finance or manual prices for private companies). Unvested RSUs are excluded from net worth and portfolio totals until vested (including Plaid stock-plan holdings reporting unvested shares).</li>
 </ul>

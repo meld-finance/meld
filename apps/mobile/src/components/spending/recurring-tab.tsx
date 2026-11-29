@@ -67,7 +67,7 @@ function RecurringView({ data }: { data: RecurringSummary }) {
         />
         <StatTile label="Bills" value={`${formatWholeCurrency(totals.billsMonthly)}/mo`} caption={`${count('bill')} active`} />
         <StatTile label="Due in the next 30 days" value={totals.dueNext30} caption="Bills, subscriptions and autopay" />
-        <StatTile label="Recurring income" value={`${formatWholeCurrency(totals.incomeMonthly)}/mo`} caption={`${count('income')} deposits`} />
+        <StatTile label="Recurring income" value={`${formatWholeCurrency(totals.incomeMonthly)}/mo`} caption={`${count('income')} deposits · take-home`} />
       </TileRow>
 
       <AutopayCard data={data} />
@@ -86,7 +86,7 @@ function RecurringView({ data }: { data: RecurringSummary }) {
       />
       <SeriesCard
         title="Income"
-        subtitle="Paychecks and other deposits that arrive on a schedule."
+        subtitle="Paychecks and other net deposits that arrive on a schedule (after withholding)."
         series={active.filter((s) => s.kind === 'income')}
         empty="No recurring deposits found yet."
       />

@@ -48,12 +48,10 @@ export type TaxInputs = {
   state: string | null;
   childrenUnder17: number;
   dependents: number;
-  /** Household gross income, self-employment included. */
-  grossIncome: number;
+  /** Gross W-2 cash wages (salary & bonus, before 401(k)/HSA, excluding RSUs and self-employment). */
+  wagesGross: number;
   /** Ordinary W-2 income from RSU vests (vested YTD + remaining scheduled). */
   rsuVesting?: number;
-  /** True when `grossIncome` already includes `rsuVesting`. */
-  profileIncludesRsus?: boolean;
   selfEmployment: number;
   otherIncome: number;
   pretax401k: number;
@@ -99,32 +97,49 @@ function netCapital(st: number, lt: number, lossLimit: number) {
   return { st, lt, preferential: Math.max(0, lt), ordinary: Math.max(0, st) + Math.max(loss, -lossLimit) };
 }
 
-function stateTax(inputs: TaxInputs, federalAgi: number): StateTax | null {
-  if (!inputs.state) return null;
-  const state = inputs.state.trim().toUpperCase();
-  const { year } = inputs;
-  const status = tableStatus(inputs.filingStatus);
-  if (inputs.stateFlatRate !== null) {
-    const rate = inputs.stateFlatRate / 100;
+function computeStateTax({
+  year,
+  filingStatus,
+  state,
+  stateFlatRate,
+  federalAgi,
+  hsa,
+  itemizedNonSalt,
+  dependents,
+}: {
+  year: number;
+  filingStatus: FilingStatus;
+  state: string | null;
+  stateFlatRate: number | null;
+  federalAgi: number;
+  hsa: number;
+  itemizedNonSalt: number;
+  dependents: number;
+}): StateTax | null {
+  if (!state) return null;
+  const code = state.trim().toUpperCase();
+  const status = tableStatus(filingStatus);
+  if (stateFlatRate !== null) {
+    const rate = stateFlatRate / 100;
     const taxable = Math.max(0, federalAgi);
-    return { state, method: 'flat', tablesYear: null, taxableIncome: round2(taxable), total: round2(taxable * rate), bracketRate: rate };
+    return { state: code, method: 'flat', tablesYear: null, taxableIncome: round2(taxable), total: round2(taxable * rate), bracketRate: rate };
   }
-  if (NO_INCOME_TAX_STATES.has(state)) {
-    return { state, method: 'none', tablesYear: null, taxableIncome: 0, total: 0, bracketRate: 0 };
+  if (NO_INCOME_TAX_STATES.has(code)) {
+    return { state: code, method: 'none', tablesYear: null, taxableIncome: 0, total: 0, bracketRate: 0 };
   }
-  const t = stateTables(state, year);
+  const t = stateTables(code, year);
   if (!t) return null;
   const res = calculateStateTax({
     table: t,
     year,
     status,
     federalAgi,
-    hsa: inputs.hsa,
-    itemizedNonSalt: inputs.propertyTax + inputs.otherItemized,
-    dependents: inputs.dependents,
+    hsa,
+    itemizedNonSalt,
+    dependents,
   });
   return {
-    state,
+    state: code,
     method: 'tables',
     tablesYear: t.year === year ? null : t.year,
     taxableIncome: round2(res.taxableIncome),
@@ -133,15 +148,82 @@ function stateTax(inputs: TaxInputs, federalAgi: number): StateTax | null {
   };
 }
 
+/** Projects a YTD deposit total to a full year, clamping early-year elapsed shares to one month. */
+export function annualizeYtd(ytd: number, elapsed: number): number {
+  if (ytd <= 0) return 0;
+  if (elapsed >= 1) return round2(ytd);
+  return round2(ytd / Math.max(elapsed, 1 / 12));
+}
+
+/**
+ * Estimates annual gross W-2 wages from annualized take-home paychecks, accounting for federal/state
+ * income taxes, FICA, and detected pre-tax 401(k) and HSA payroll deductions.
+ */
+export function estimateGrossFromTakeHome({
+  annualTakeHome,
+  year,
+  filingStatus,
+  state,
+  stateFlatRate,
+  dependents,
+  pretax401k,
+  hsa,
+  afterTaxPayroll = 0,
+}: {
+  annualTakeHome: number;
+  year: number;
+  filingStatus: FilingStatus;
+  state: string | null;
+  stateFlatRate: number | null;
+  dependents: number;
+  pretax401k: number;
+  hsa: number;
+  afterTaxPayroll?: number;
+}): number {
+  if (annualTakeHome <= 0) return 0;
+  const fed = federalTables(year);
+  const status = tableStatus(filingStatus);
+  const netFromGross = (g: number) => {
+    const taxableWages = Math.max(0, g - pretax401k);
+    const fedAgi = Math.max(0, taxableWages - hsa);
+    const fedTaxable = Math.max(0, fedAgi - fed.standardDeduction[status]);
+    const fedTax = bracketTax(fed.brackets[status], fedTaxable);
+    const fica =
+      0.062 * Math.min(g, fed.socialSecurityWageBase) +
+      0.0145 * g +
+      0.009 * Math.max(0, g - fed.additionalMedicareThreshold[status]);
+    const stTax =
+      computeStateTax({
+        year,
+        filingStatus,
+        state,
+        stateFlatRate,
+        federalAgi: fedAgi,
+        hsa,
+        itemizedNonSalt: 0,
+        dependents,
+      })?.total ?? 0;
+    return g - pretax401k - hsa - afterTaxPayroll - fedTax - stTax - fica;
+  };
+  let lo = annualTakeHome + pretax401k + hsa + afterTaxPayroll;
+  let hi = Math.max(lo * 2, 100_000);
+  while (netFromGross(hi) < annualTakeHome && hi < 50_000_000) hi *= 2;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (netFromGross(mid) < annualTakeHome) lo = mid;
+    else hi = mid;
+  }
+  const raw = (lo + hi) / 2;
+  return raw >= 1_000 ? Math.round(raw / 100) * 100 : Math.round(raw);
+}
+
 /** Federal and state income tax for a full year. */
 export function estimateTax(inputs: TaxInputs): TaxEstimate {
   const t = federalTables(inputs.year);
   const status = tableStatus(inputs.filingStatus);
   const rsuVesting = inputs.rsuVesting ?? 0;
-  const profileIncludesRsus = inputs.profileIncludesRsus ?? false;
-  const totalGross = profileIncludesRsus ? inputs.grossIncome : inputs.grossIncome + rsuVesting;
-  const cashGross = profileIncludesRsus ? Math.max(0, inputs.grossIncome - rsuVesting) : inputs.grossIncome;
-  const wages = Math.max(0, cashGross - inputs.selfEmployment - inputs.pretax401k);
+  const totalW2Gross = inputs.wagesGross + rsuVesting;
+  const wages = Math.max(0, inputs.wagesGross - inputs.pretax401k);
 
   // Self-employment tax on 92.35% of profit; half of it comes off income.
   const seEarnings = inputs.selfEmployment * 0.9235;
@@ -163,7 +245,16 @@ export function estimateTax(inputs: TaxInputs): TaxEstimate {
     inputs.hsa -
     inputs.iraDeduction;
 
-  const state = stateTax(inputs, agi);
+  const state = computeStateTax({
+    year: inputs.year,
+    filingStatus: inputs.filingStatus,
+    state: inputs.state,
+    stateFlatRate: inputs.stateFlatRate,
+    federalAgi: agi,
+    hsa: inputs.hsa,
+    itemizedNonSalt: inputs.propertyTax + inputs.otherItemized,
+    dependents: inputs.dependents,
+  });
   const salt = t.salt[status];
   const saltCap = Math.max(salt.floor, salt.cap - 0.3 * Math.max(0, agi - salt.phaseDownFrom));
   const itemized = Math.min(saltCap, (state?.total ?? 0) + inputs.propertyTax) + inputs.otherItemized;
@@ -183,7 +274,7 @@ export function estimateTax(inputs: TaxInputs): TaxEstimate {
   const investmentIncome =
     inputs.interest + inputs.ordinaryDividends + inputs.qualifiedDividends + Math.max(0, capital.st + capital.lt);
   const netInvestmentIncomeTax = 0.038 * Math.min(investmentIncome, Math.max(0, agi - t.niitThreshold[status]));
-  const medicareWages = Math.max(0, totalGross - inputs.selfEmployment);
+  const medicareWages = totalW2Gross;
   const additionalMedicareTax = 0.009 * Math.max(0, medicareWages + seEarnings - t.additionalMedicareThreshold[status]);
 
   const ctc = t.childTaxCredit;
@@ -232,7 +323,8 @@ export function estimateTax(inputs: TaxInputs): TaxEstimate {
   };
   const grandTotal = total + (state?.total ?? 0);
   const gross =
-    totalGross +
+    totalW2Gross +
+    inputs.selfEmployment +
     inputs.interest +
     inputs.ordinaryDividends +
     inputs.qualifiedDividends +

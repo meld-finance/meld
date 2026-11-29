@@ -9,7 +9,7 @@ Project savings to retirement age, compare with what you'll need, and see the mo
 ## Where to find it
 
 - **Plan → Retirement**
-- Profile birth year, optional partner (name, birth year, income), and income under **Plan → Profile** feed age, bridge-year pay, and Social Security estimates
+- Profile birth year, optional partner (name, birth year, W-2 and self-employment income), and your W-2 and self-employment income under **Plan → Profile** feed age, bridge-year pay, and Social Security estimates
 - Opt a home into the plan from the Accounts tab
 
 ## The projection
@@ -20,7 +20,7 @@ Everything is in **today's dollars**: the return is after inflation (5% by defau
 
 ## Partners and staggered retirement
 
-Add an optional **Partner** (name, birth year and annual gross income) under **Plan → Profile** to give them their own retirement age, plan-to age, yearly savings, Social Security and pension:
+Add an optional **Partner** (name and birth year, plus their W-2 cash pay and self-employment profit in **Income**) under **Plan → Profile** to give them their own retirement age, plan-to age, yearly savings, Social Security and pension:
 
 - **Joint planning horizon:** Meld projects until whichever partner's plan-to age reaches furthest into the future.
 - **Bridge years:** When you and your partner retire at different ages, the years in between are **bridge years**. Meld estimates the still-working partner's after-tax pay (with any active Social Security, pension or net rent) to cover household spending first, draws only any shortfall from savings, and caps bridge saving at the working partner's planned contribution when income covers spending.

@@ -421,7 +421,7 @@
     "group": "Features & Guide",
     "heading": "Cash flow",
     "url": "features/home-and-spending/#cash-flow",
-    "text": "Cash flow counts cash and credit card accounts only. Transfers between your accounts and credit card payments are excluded, so card purchases aren't double counted. Income is anything categorized INCOME; spending is everything else, net of refunds. Recategorize a transaction to change where it counts."
+    "text": "Cash flow counts cash and credit card accounts only. Transfers between your accounts and credit card payments are excluded, so card purchases aren't double counted. Income (Net) reflects money hitting your accounts categorized INCOME (net take-home pay after taxes and payroll deductions); spending is everything else, net of refunds. Recategorize a transaction (or edit its subcategory, such as INCOME_CONTRACTOR vs. INCOME_SALARY) to change where it counts."
   },
   {
     "isPage": false,
@@ -477,7 +477,7 @@
     "group": "Features & Guide",
     "heading": "Recurring series",
     "url": "features/recurring-and-alerts/#recurring-series",
-    "text": "Spending → Recurring finds charges and deposits that repeat on a schedule (weekly to yearly) in up to two years of card and bank transactions: subscriptions, bills (utilities, insurance, loans, and anything whose amount varies) and income. A merchant with more than one subscription (an app store) or a membership among other purchases is split by amount. Each series shows its cadence, expected amount, monthly cost, next date, and a badge when a steady price changes. Series that stopped charging are listed separately, since they may have been canceled. Tap one to change its kind, rename it, see its charges, or mark it Not recurring. Corrections are kept in recurring_overrides; the series are worked out from transactions each time. Transfers and card payments aren't counted, as in cash flow."
+    "text": "Spending → Recurring finds charges and deposits that repeat on a schedule (weekly to yearly) in up to two years of card and bank transactions: subscriptions, bills (utilities, insurance, loans, and anything whose amount varies) and recurring income (net take-home deposits arriving on a schedule). A merchant with more than one subscription (an app store) or a membership among other purchases is split by amount. Each series shows its cadence, expected amount, monthly cost, next date, and a badge when a steady price changes. Series that stopped charging are listed separately, since they may have been canceled. Tap one to change its kind, rename it, see its charges, or mark it Not recurring. Corrections are kept in recurring_overrides; the series are worked out from transactions each time. Transfers and card payments aren't counted, as in cash flow."
   },
   {
     "isPage": false,
@@ -589,7 +589,7 @@
     "group": "Features & Guide",
     "heading": "Investment views",
     "url": "features/investments/#investment-views",
-    "text": "Accounts → Investments has six views: Overview: totals, asset allocation and accounts. Performance: gains over 1M/3M/YTD/1Y/all and each calendar year, kept separate from deposits and withdrawals, with time-weighted growth rates (annualized past a year), in total and by account. History before Meld's first daily snapshot is estimated by replaying investment transactions backward from today's holdings against daily closes from Yahoo Finance (only tickers are sent; cached in price_history). Holdings without a public ticker (e.g. 401(k) pooled funds) are priced from their own transactions instead, and accounts with little transaction history are flagged. Exposure: sector, region and bond-type breakdowns plus your largest positions, with an Include unvested RSUs toggle on Concentration to see combined single-stock risk. Income: dividends, interest and reinvestment from investment transactions, with yield. Holdings: every position, filterable by account or search. Equity: track RSU grants and vesting schedules (with standard schedule presets, AI PDF/table extraction, and historical vest-date pricing from Yahoo Finance or manual prices for private companies). Unvested RSUs are excluded from net worth and portfolio totals until vested (including Plaid stock-plan holdings reporting unvested shares). All count only your ownership share of joint accounts."
+    "text": "Accounts → Investments has six views: Overview: totals, asset allocation and accounts. Performance: gains over 1M/3M/YTD/1Y/all and each calendar year, kept separate from deposits and withdrawals, with time-weighted growth rates (annualized past a year), in total and by account. History before Meld's first daily snapshot is estimated by replaying investment transactions backward from today's holdings against daily closes from Yahoo Finance (only tickers are sent; cached in price_history). Holdings without a public ticker (e.g. 401(k) pooled funds) are priced from their own transactions instead, and accounts with little transaction history are flagged. Exposure: sector, region and bond-type breakdowns plus your largest positions, with an Include unvested RSUs toggle on Concentration to see combined single-stock risk. Income: dividends, interest and reinvestment from investment transactions across all investment accounts (taxable and retirement), with yield. (By contrast, Plan → Tax counts taxable-account dividends and interest only.) Holdings: every position, filterable by account or search. Equity: track RSU grants and vesting schedules (with standard schedule presets, AI PDF/table extraction, and historical vest-date pricing from Yahoo Finance or manual prices for private companies). Unvested RSUs are excluded from net worth and portfolio totals until vested (including Plaid stock-plan holdings reporting unvested shares). All count only your ownership share of joint accounts."
   },
   {
     "isPage": false,
@@ -621,7 +621,7 @@
     "group": "Features & Guide",
     "heading": "Where to find it",
     "url": "features/retirement/#where-to-find-it",
-    "text": "Plan → Retirement Profile birth year, optional partner (name, birth year, income), and income under Plan → Profile feed age, bridge-year pay, and Social Security estimates Opt a home into the plan from the Accounts tab"
+    "text": "Plan → Retirement Profile birth year, optional partner (name, birth year, W-2 and self-employment income), and your W-2 and self-employment income under Plan → Profile feed age, bridge-year pay, and Social Security estimates Opt a home into the plan from the Accounts tab"
   },
   {
     "isPage": false,
@@ -637,7 +637,7 @@
     "group": "Features & Guide",
     "heading": "Partners and staggered retirement",
     "url": "features/retirement/#partners-and-staggered-retirement",
-    "text": "Add an optional Partner (name, birth year and annual gross income) under Plan → Profile to give them their own retirement age, plan-to age, yearly savings, Social Security and pension: Joint planning horizon: Meld projects until whichever partner's plan-to age reaches furthest into the future. Bridge years: When you and your partner retire at different ages, the years in between are bridge years. Meld estimates the still-working partner's after-tax pay (with any active Social Security, pension or net rent) to cover household spending first, draws only any shortfall from savings, and caps bridge saving at the working partner's planned contribution when income covers spending. Life events: Time spending, saving, income or one-time life events by your age, your partner's age, or a child's age from your profile."
+    "text": "Add an optional Partner (name and birth year, plus their W-2 cash pay and self-employment profit in Income) under Plan → Profile to give them their own retirement age, plan-to age, yearly savings, Social Security and pension: Joint planning horizon: Meld projects until whichever partner's plan-to age reaches furthest into the future. Bridge years: When you and your partner retire at different ages, the years in between are bridge years. Meld estimates the still-working partner's after-tax pay (with any active Social Security, pension or net rent) to cover household spending first, draws only any shortfall from savings, and caps bridge saving at the working partner's planned contribution when income covers spending. Life events: Time spending, saving, income or one-time life events by your age, your partner's age, or a child's age from your profile."
   },
   {
     "isPage": false,
@@ -741,7 +741,7 @@
     "group": "Features & Guide",
     "heading": "Where to find it",
     "url": "features/tax/#where-to-find-it",
-    "text": "Plan → Tax Household income, filing status, and optional US state under Plan → Profile Per-year overrides in Tax inputs on the Tax page"
+    "text": "Plan → Tax Baseline W-2 cash pay, self-employment profit, filing status, and optional US state under Plan → Profile Per-year overrides and deductions in Tax inputs on the Tax page"
   },
   {
     "isPage": false,
@@ -757,7 +757,7 @@
     "group": "Features & Guide",
     "heading": "Income and gains",
     "url": "features/tax/#income-and-gains",
-    "text": "Income starts from your profile's household gross income (yours plus your partner's when filing jointly, or your own when filing separately) and filing status. Tracked RSU vests for the year (vested YTD plus remaining scheduled tranches) are added as their own RSU vesting line item, with a toggle in Tax inputs if your Profile figure already includes RSUs. Pre-tax 401(k) deferrals and HSA contributions are projected from what your 401(k) and HSA accounts report. Dividends, interest and fund distributions come from taxable accounts and bank interest. The year is projected as this year so far plus whatever came in over the rest of last year, so December distributions count. A dividend's qualified share comes from what the fund holds: its stocks, apart from REITs. Realized gains are rebuilt from buys and sells with average cost, because Plaid reports one cost basis per holding and no lots. Holding periods follow shares in the order they were bought. Enter your broker's figures to replace the estimate."
+    "text": "Income is strictly additive across your sources: W-2 cash pay: Uses your per-year W-2 cash pay override in Tax inputs if set, else your Profile W-2 cash pay. If both are blank and paycheck deposits are synced, Meld automatically estimates your annual gross W-2 pay from your net take-home paychecks (grossing up for estimated federal/state/FICA taxes plus detected 401(k) and HSA deferrals). If your entered W-2 gross is lower than detected take-home paychecks, Meld highlights the mismatch with a 1-click button to apply the gross estimate. RSU vesting: Tracked RSU vests for the year from Accounts → Investments → Equity (vested YTD plus remaining scheduled tranches) are always added as their own RSU vesting line item. Self-employment profit: Uses your per-year Self-employment profit override in Tax inputs if set, else your Profile self-employment profit, added on top of W-2 pay (never subtracted). When contractor deposits (INCOME_CONTRACTOR) are detected in synced bank accounts, Meld does not add them automatically (since business expenses aren't visible) and shows a 1-click Use detected button to apply the annualized total or pre-fill it for editing. Pre-tax savings & investment income: Pre-tax 401(k) deferrals and HSA contributions are projected from what your 401(k) and HSA accounts report. Dividends, interest and fund distributions come from taxable accounts and bank interest. The year is projected as this year so far plus whatever came in over the rest of last year, so December distributions count. A dividend's qualified share comes from what the fund holds: its stocks, apart from REITs. Realized gains are rebuilt from buys and sells with average cost, because Plaid reports one cost basis per holding and no lots. Holding periods follow shares in the order they were bought. Enter your broker's figures to replace the estimate."
   },
   {
     "isPage": false,
@@ -765,7 +765,7 @@
     "group": "Features & Guide",
     "heading": "Tax inputs",
     "url": "features/tax/#tax-inputs",
-    "text": "Tax inputs (per year, in tax_settings) cover what Meld can't see: self-employment profit other income withholding and estimated payments property tax and other itemized deductions HSA coverage whether you have a workplace plan a custom state & local rate (%) override (for example, to include NYC, county, or municipal income taxes on top of your state rate)"
+    "text": "Tax inputs (per year, in tax_settings) let you override Profile baselines for one year and enter what Meld can't see: W-2 cash pay override for that year self-employment profit for that year (with a Fill detected button when contractor deposits are seen) other income pre-tax 401(k) and HSA contribution overrides withholding and estimated payments property tax and other itemized deductions HSA coverage whether you have a workplace plan a custom state & local rate (%) override (for example, to include NYC, county, or municipal income taxes on top of your state rate)"
   },
   {
     "isPage": false,

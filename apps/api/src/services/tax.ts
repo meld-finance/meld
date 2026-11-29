@@ -1,22 +1,27 @@
 import {
   EMPTY_TAX_SETTINGS,
   federalTables,
-  householdGrossIncome,
+  householdSelfEmploymentIncome,
+  householdW2Income,
   stateName,
   stateTables,
   taxTreatment,
   TaxSettings,
   type HarvestCandidate,
+  type SelfEmploymentSource,
   type TaxPlan,
+  type WagesSource,
 } from '@meld/shared';
 import { and, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { accounts, holdings, investmentTransactions, securities, taxSettings, transactions } from '../db/schema';
 import { localDate } from '../lib/networth';
 import {
+  annualizeYtd,
   buildChecklist,
   buildSuggestions,
   checklistWithoutEstimate,
+  estimateGrossFromTakeHome,
   estimateTax,
   marginalRate,
   projectYear,
@@ -30,6 +35,7 @@ import { getRsuVestEventsForWashSale, getTaxYearEquity } from './equity';
 import { shiftYears } from './overview';
 import { daysBetween, EARNINGS, isCash } from './performance';
 import { getProfile } from './profile';
+import { effectiveSubcategory } from './transactions';
 
 export * from '../lib/tax';
 
@@ -164,7 +170,7 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
       .select({
         accountId: transactions.accountId,
         date: transactions.date,
-        detailed: transactions.plaidCategoryDetailed,
+        detailed: effectiveSubcategory,
         amount: transactions.amount,
       })
       .from(transactions)
@@ -176,7 +182,7 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
           eq(transactions.pending, false),
           gte(transactions.date, lastYearStart),
           lte(transactions.date, end),
-          inArray(transactions.plaidCategoryDetailed, [...PAYCHECK, ...CONTRACTOR, INTEREST]),
+          inArray(effectiveSubcategory, [...PAYCHECK, ...CONTRACTOR, INTEREST]),
           // A transaction the user moved out of income doesn't count.
           or(isNull(transactions.category), eq(transactions.category, 'INCOME')),
         ),
@@ -344,9 +350,41 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
     })
     .sort((a, b) => a.gain - b.gain);
 
+  const fed = federalTables(year);
+  const k401Accounts = subtypes.filter((a) => K401_PRETAX_SUBTYPES.has(a.subtype) || K401_ROTH_SUBTYPES.has(a.subtype)).length;
+  const k457bAccounts = subtypes.filter((a) => K457B_SUBTYPES.has(a.subtype)).length;
+  const pace = elapsed >= 1 ? 1 : Math.max(elapsed, 1 / 12);
+  const k401Cap = fed.limits.k401 * Math.max(1, k401Accounts) + fed.limits.k401CatchUp60to63;
+  const k401Projected = Math.min(k401Contributions / pace, k401Cap);
+  const roth401kProjected = Math.min(roth401kContributions / pace, Math.max(0, k401Cap - k401Projected));
+  const k457bCap = fed.limits.k401 * Math.max(1, k457bAccounts) + fed.limits.k401CatchUp60to63;
+  const k457bProjected = k457bAccounts > 0 ? Math.min(k457bContributions / pace, k457bCap) : 0;
+
+  const projectedPaychecks = annualizeYtd(Math.max(0, paychecks), elapsed);
+  const projectedContractorDeposits = annualizeYtd(Math.max(0, contractorDeposits), elapsed);
+  const effectivePretax401k = settings.pretax401k ?? k401Projected;
+  const effectiveHsa = settings.hsaContributions ?? hsaContributions;
+  const estimatedGrossWages =
+    projectedPaychecks > 0
+      ? estimateGrossFromTakeHome({
+          annualTakeHome: projectedPaychecks,
+          year,
+          filingStatus: profile.filingStatus ?? 'single',
+          state: profile.state,
+          stateFlatRate: settings.stateFlatRate,
+          dependents: profile.dependents ?? profile.children.length,
+          pretax401k: effectivePretax401k,
+          hsa: effectiveHsa,
+          afterTaxPayroll: roth401kProjected + k457bProjected,
+        })
+      : 0;
+
   const detected: TaxPlan['detected'] = {
     paychecks: round2(paychecks),
+    projectedPaychecks,
+    estimatedGrossWages,
     contractorDeposits: round2(contractorDeposits),
+    projectedContractorDeposits,
     interest: round2(buckets.interest[0]!),
     ordinaryDividends: round2(buckets.ordinary[0]!),
     qualifiedDividends: round2(buckets.qualified[0]!),
@@ -356,10 +394,10 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
     realizedRough,
     sales,
     k401Contributions: round2(k401Contributions),
-    k401Accounts: subtypes.filter((a) => K401_PRETAX_SUBTYPES.has(a.subtype) || K401_ROTH_SUBTYPES.has(a.subtype)).length,
+    k401Accounts,
     roth401kContributions: round2(roth401kContributions),
     k457bContributions: round2(k457bContributions),
-    k457bAccounts: subtypes.filter((a) => K457B_SUBTYPES.has(a.subtype)).length,
+    k457bAccounts,
     hsaContributions: round2(hsaContributions),
     hsaAccount: subtypes.some((a) => a.subtype === 'hsa'),
     iraContributions: round2(iraContributions),
@@ -375,11 +413,59 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
     rsuZeroBasisTickers,
   };
 
-  const profileIncome = profile.filingStatus === 'married_separate' ? profile.annualGrossIncome : householdGrossIncome(profile);
+  const profileWages = profile.filingStatus === 'married_separate' ? profile.annualGrossIncome : householdW2Income(profile);
+  const profileSelfEmployment =
+    profile.filingStatus === 'married_separate'
+      ? (profile.annualSelfEmploymentIncome ?? null)
+      : householdSelfEmploymentIncome(profile);
+
+  const wagesSource: WagesSource =
+    settings.wagesOverride !== null
+      ? 'override'
+      : profileWages !== null
+        ? 'profile'
+        : estimatedGrossWages > 0
+          ? 'estimated'
+          : 'none';
+  const resolvedWagesGross =
+    wagesSource === 'override'
+      ? settings.wagesOverride!
+      : wagesSource === 'profile'
+        ? profileWages!
+        : wagesSource === 'estimated'
+          ? estimatedGrossWages
+          : 0;
+
+  const selfEmploymentSource: SelfEmploymentSource =
+    settings.selfEmploymentIncome !== null
+      ? 'override'
+      : profileSelfEmployment !== null
+        ? 'profile'
+        : 'none';
+  const resolvedSelfEmployment =
+    selfEmploymentSource === 'override'
+      ? settings.selfEmploymentIncome!
+      : selfEmploymentSource === 'profile'
+        ? profileSelfEmployment!
+        : 0;
+
+  const rsuTotal = round2(equity.vestedYtd + equity.scheduledRemaining);
+  const hasIncome =
+    wagesSource !== 'none' ||
+    selfEmploymentSource !== 'none' ||
+    rsuTotal > 0 ||
+    (settings.otherIncome ?? 0) > 0;
   const missing: TaxPlan['missing'] = [];
   if (!profile.filingStatus) missing.push('filingStatus');
-  if (profileIncome === null) missing.push('income');
-  const fed = federalTables(year);
+  if (!hasIncome) missing.push('income');
+
+  const incomeSources: TaxPlan['incomeSources'] = {
+    wages: wagesSource,
+    selfEmployment: selfEmploymentSource,
+    profileWages,
+    profileSelfEmployment,
+  };
+
   const plan: TaxPlan = {
     year,
     asOf: today,
@@ -389,6 +475,7 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
     missing,
     settings,
     detected,
+    incomeSources,
     income: null,
     federal: null,
     state: null,
@@ -402,7 +489,7 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
     notes: [],
   };
   const ageAtYearEnd = profile.birthYear ? year - profile.birthYear : null;
-  if (!profile.filingStatus || profileIncome === null) {
+  if (!profile.filingStatus || !hasIncome) {
     return {
       ...plan,
       checklist: checklistWithoutEstimate(
@@ -417,24 +504,18 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
     };
   }
 
-  const k401Projected = Math.min(
-    elapsed > 0 ? k401Contributions / elapsed : 0,
-    fed.limits.k401 * Math.max(1, detected.k401Accounts) + fed.limits.k401CatchUp60to63,
-  );
-  const rsuTotal = round2(equity.vestedYtd + equity.scheduledRemaining);
   const inputs: TaxInputs = {
     year,
     filingStatus: profile.filingStatus,
     state: profile.state,
     childrenUnder17: profile.children.filter((c) => year - c.birthYear < 17).length,
     dependents: profile.dependents ?? profile.children.length,
-    grossIncome: profileIncome,
+    wagesGross: resolvedWagesGross,
     rsuVesting: rsuTotal,
-    profileIncludesRsus: settings.profileIncludesRsus,
-    selfEmployment: settings.selfEmploymentIncome ?? 0,
+    selfEmployment: resolvedSelfEmployment,
     otherIncome: settings.otherIncome ?? 0,
-    pretax401k: settings.pretax401k ?? k401Projected,
-    hsa: settings.hsaContributions ?? hsaContributions,
+    pretax401k: effectivePretax401k,
+    hsa: effectiveHsa,
     iraDeduction: 0,
     selfEmployedRetirement: 0,
     interest: project(buckets.interest),
@@ -452,9 +533,7 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
   if (rsuTotal > 0) {
     const taxWithoutRsus = estimateTax({
       ...inputs,
-      grossIncome: settings.profileIncludesRsus ? Math.max(0, inputs.grossIncome - rsuTotal) : inputs.grossIncome,
       rsuVesting: 0,
-      profileIncludesRsus: false,
     }).total;
     const rsuTaxOwed = Math.max(0, base.total - taxWithoutRsus);
     const rsuWithheldTotal = equity.withheldIncomeTaxYtd + equity.projectedIncomeTaxWithholdingRemaining;
@@ -493,11 +572,23 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
       notes.push(`${stateName(profile.state) ?? profile.state} does not deduct HSA contributions, so they are added back to state taxable income.`);
     }
   }
-  if (rsuTotal > 0) {
+  if (wagesSource === 'estimated') {
     notes.push(
-      settings.profileIncludesRsus
-        ? `RSU vesting (${money(rsuTotal)}) is carved out of your Profile gross income rather than added on top.`
-        : `RSU vesting (${money(rsuTotal)}) is added on top of your Profile gross income. If your Profile figure already includes RSUs, toggle that in Tax inputs.`,
+      `W-2 wages (${money(resolvedWagesGross)}) are estimated from ${money(detected.paychecks)} in net paycheck deposits so far${
+        elapsed < 1 ? ` (${money(detected.projectedPaychecks)}/yr pace)` : ''
+      }, plus estimated taxes${inputs.pretax401k > 0 ? ', 401(k)' : ''}${
+        inputs.hsa > 0 ? ', HSA' : ''
+      } — health premiums and other payroll deductions aren't visible, so enter your gross pay in Profile or Tax inputs for an exact figure.`,
+    );
+  }
+  if (rsuTotal > 0) {
+    notes.push(`RSU vesting (${money(rsuTotal)}) from Equity is added on top of your W-2 cash pay.`);
+  }
+  if (detected.contractorDeposits > 0 && resolvedSelfEmployment === 0) {
+    notes.push(
+      `${money(detected.contractorDeposits)} in contractor deposits (${money(
+        detected.projectedContractorDeposits,
+      )}/yr pace) weren't added automatically because Schedule C business expenses aren't visible — click "Use detected" or enter net profit in Profile or Tax inputs.`,
     );
   }
   if (elapsed < 1) notes.push('Dividends, interest and fund distributions are this year so far plus what came in over the rest of last year.');

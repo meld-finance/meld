@@ -1,6 +1,6 @@
 import { EMPTY_TAX_SETTINGS, type FederalTax, type HarvestCandidate, type TaxPlan, type TaxSettings, type TaxSuggestion } from '@meld/shared';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
@@ -49,14 +49,42 @@ export function TaxTab({ onShowProfile }: { onShowProfile: () => void }) {
 
 function TaxPlanView({ plan, onShowProfile }: { plan: TaxPlan; onShowProfile: () => void }) {
   const { federal, state } = plan;
+  const save = useSaveTaxSettings(plan.year);
+  const [inputsOpen, setInputsOpen] = useState(() => JSON.stringify(plan.settings) === JSON.stringify(EMPTY_TAX_SETTINGS));
+  const [inputsSaved, setInputsSaved] = useState(false);
+  const contractorProjected = Math.round(plan.detected.projectedContractorDeposits);
+  const showUseContractor = plan.missing.includes('income') && contractorProjected > 0;
+  const missingSubtitle =
+    plan.missing.length === 1 && plan.missing[0] === 'filingStatus'
+      ? 'The estimate needs your filing status from your profile.'
+      : plan.missing.includes('filingStatus')
+        ? 'The estimate needs your filing status and earned income from your profile (W-2 pay is auto-estimated when paychecks are detected).'
+        : 'Add your W-2 cash pay or self-employment profit in Profile (or enter them in Tax inputs below).';
+
   return (
     <>
       {plan.missing.length > 0 && showsChecklist(plan) && <TaxChecklist plan={plan} onShowProfile={onShowProfile} />}
 
       {plan.missing.length > 0 && !showsChecklist(plan) && (
-        <Card title="A couple of details first" subtitle="The estimate needs your filing status and household gross income from your profile.">
+        <Card title="A couple of details first" subtitle={missingSubtitle}>
+          {showUseContractor && (
+            <ThemedText type="small" themeColor="textSecondary">
+              Detected {formatWholeCurrency(plan.detected.contractorDeposits)} in contractor deposits
+              {plan.elapsed < 1 ? ` (~${formatWholeCurrency(contractorProjected)}/yr pace)` : ''} before business expenses.
+            </ThemedText>
+          )}
+          {save.isError && <ThemedText themeColor="negative">{save.error.message}</ThemedText>}
           <View style={styles.buttons}>
             <Button label="Open profile" size="small" onPress={onShowProfile} />
+            {showUseContractor && (
+              <Button
+                label={`Use detected (${formatWholeCurrency(contractorProjected)})`}
+                variant="secondary"
+                size="small"
+                loading={save.isPending}
+                onPress={() => save.mutate({ ...plan.settings, selfEmploymentIncome: contractorProjected })}
+              />
+            )}
           </View>
         </Card>
       )}
@@ -97,7 +125,7 @@ function TaxPlanView({ plan, onShowProfile }: { plan: TaxPlan; onShowProfile: ()
           <Suggestions suggestions={plan.suggestions} />
 
           <View style={styles.columns}>
-            <IncomeCard plan={plan} style={styles.half} />
+            <IncomeCard plan={plan} onShowProfile={onShowProfile} style={styles.half} />
             <TaxCard plan={plan} style={styles.half} />
           </View>
 
@@ -107,7 +135,14 @@ function TaxPlanView({ plan, onShowProfile }: { plan: TaxPlan; onShowProfile: ()
 
       {plan.harvest.length > 0 && <HarvestCard candidates={plan.harvest} />}
 
-      <TaxInputs plan={plan} />
+      <TaxInputs
+        key={JSON.stringify(plan.settings)}
+        plan={plan}
+        open={inputsOpen}
+        onToggle={() => setInputsOpen((o) => !o)}
+        saved={inputsSaved}
+        onSaved={setInputsSaved}
+      />
 
       <LimitationsCard />
 
@@ -150,24 +185,49 @@ function Suggestions({ suggestions }: { suggestions: TaxSuggestion[] }) {
   );
 }
 
-function IncomeCard({ plan, style }: { plan: TaxPlan; style?: object }) {
+function IncomeCard({ plan, onShowProfile, style }: { plan: TaxPlan; onShowProfile: () => void; style?: object }) {
+  const theme = useTheme();
+  const save = useSaveTaxSettings(plan.year);
   const income = plan.income!;
   const d = plan.detected;
   const projected = plan.elapsed < 1;
-  const rows: [string, number, string?][] = [
-    [
-      'Wages',
-      income.wages,
-      plan.settings.profileIncludesRsus && income.rsuVesting > 0
-        ? `Cash pay (Profile gross less RSU vests and ${formatWholeCurrency(income.pretax401k)} pre-tax 401(k))`
-        : `Gross income from your profile, less ${formatWholeCurrency(income.pretax401k)} pre-tax 401(k)`,
-    ],
+  const contractorProjected = Math.round(d.projectedContractorDeposits);
+  const enteredGross =
+    plan.incomeSources.wages === 'override'
+      ? (plan.settings.wagesOverride ?? 0)
+      : plan.incomeSources.wages === 'profile'
+        ? (plan.incomeSources.profileWages ?? 0)
+        : 0;
+  const showContractorStrip = d.contractorDeposits > 0 && income.selfEmployment === 0;
+  const showPaycheckMismatchStrip =
+    d.paychecks > 0 &&
+    plan.incomeSources.wages !== 'estimated' &&
+    enteredGross < d.projectedPaychecks &&
+    d.estimatedGrossWages > 0;
+
+  const k401Note = income.pretax401k > 0 ? `, less ${formatWholeCurrency(income.pretax401k)} pre-tax 401(k)` : '';
+  const wagesNote =
+    plan.incomeSources.wages === 'estimated'
+      ? `Auto-estimated (~${formatWholeCurrency(d.estimatedGrossWages)} gross from ${formatWholeCurrency(d.paychecks)} net paychecks${k401Note})`
+      : plan.incomeSources.wages === 'override'
+        ? `${plan.year} override (${formatWholeCurrency(plan.settings.wagesOverride ?? 0)} gross${k401Note})`
+        : plan.incomeSources.wages === 'profile'
+          ? `From profile (${formatWholeCurrency(plan.incomeSources.profileWages ?? 0)} gross${k401Note})`
+          : undefined;
+  const showWagesRow = income.wages !== 0 || d.paychecks > 0 || plan.incomeSources.wages !== 'none';
+
+  const rows: [string, number, string?, boolean?][] = [
+    ['Wages', income.wages, wagesNote, showWagesRow],
     [
       'RSU vesting',
       income.rsuVesting,
-      `${formatWholeCurrency(d.rsuVestedYtd)} vested so far, ${formatWholeCurrency(d.rsuScheduledRemaining)} scheduled`,
+      `${formatWholeCurrency(d.rsuVestedYtd)} vested so far, ${formatWholeCurrency(d.rsuScheduledRemaining)} scheduled · from Equity`,
     ],
-    ['Self-employment', income.selfEmployment],
+    [
+      'Self-employment',
+      income.selfEmployment,
+      plan.incomeSources.selfEmployment === 'override' ? `${plan.year} override` : 'From profile',
+    ],
     ['Interest', income.interest, `${formatWholeCurrency(d.interest)} so far`],
     ['Qualified dividends', income.qualifiedDividends, `${formatWholeCurrency(d.qualifiedDividends)} so far, taxable accounts`],
     ['Ordinary dividends', income.ordinaryDividends, `${formatWholeCurrency(d.ordinaryDividends)} so far`],
@@ -186,21 +246,62 @@ function IncomeCard({ plan, style }: { plan: TaxPlan; style?: object }) {
     ['Other income', income.other],
     ['HSA (deducted)', -income.hsa],
   ];
+
+  const comparisonParts = [
+    !showPaycheckMismatchStrip && d.paychecks > 0 ? `${formatWholeCurrency(d.paychecks)} of paychecks` : null,
+    !showContractorStrip && d.contractorDeposits > 0 ? `${formatWholeCurrency(d.contractorDeposits)} of contractor deposits` : null,
+  ].filter(Boolean);
+
   return (
     <Card title={`Income for ${plan.year}`} subtitle={projected ? `Projected for the full year from what’s in through ${formatDate(plan.asOf)}` : undefined} style={style}>
       <View>
         {rows
-          .filter(([, amount]) => amount !== 0)
+          .filter(([, amount, , force]) => force || amount !== 0)
           .map(([label, amount, note]) => (
             <Line key={label} label={label} value={signed(amount)} note={note} />
           ))}
         <Line label="Federal AGI" value={formatWholeCurrency(plan.federal!.agi)} strong />
       </View>
-      {(d.paychecks > 0 || d.contractorDeposits > 0) && (
+      {showContractorStrip && (
+        <View style={[styles.depositStrip, { backgroundColor: theme.background, borderColor: theme.border }]}>
+          <ThemedText type="small" themeColor="textSecondary">
+            Detected {formatWholeCurrency(d.contractorDeposits)} in contractor deposits
+            {projected ? ` (~${formatWholeCurrency(contractorProjected)}/yr pace)` : ''} before business expenses.
+          </ThemedText>
+          <View style={styles.buttons}>
+            <Button
+              label={`Use detected (${formatWholeCurrency(contractorProjected)})`}
+              variant="secondary"
+              size="small"
+              loading={save.isPending}
+              onPress={() => save.mutate({ ...plan.settings, selfEmploymentIncome: contractorProjected })}
+            />
+          </View>
+        </View>
+      )}
+      {showPaycheckMismatchStrip && (
+        <View style={[styles.depositStrip, { backgroundColor: theme.background, borderColor: theme.border }]}>
+          <ThemedText type="small" themeColor="textSecondary">
+            Detected {formatWholeCurrency(d.paychecks)} in net paychecks
+            {projected ? ` (~${formatWholeCurrency(Math.round(d.projectedPaychecks))}/yr pace)` : ''}, which exceeds your{' '}
+            {formatWholeCurrency(enteredGross)} W-2 gross.
+          </ThemedText>
+          <View style={styles.buttons}>
+            <Button
+              label={`Use ~${formatWholeCurrency(d.estimatedGrossWages)} gross estimate`}
+              variant="secondary"
+              size="small"
+              loading={save.isPending}
+              onPress={() => save.mutate({ ...plan.settings, wagesOverride: d.estimatedGrossWages })}
+            />
+            <Button label="Edit profile" variant="secondary" size="small" onPress={onShowProfile} />
+          </View>
+        </View>
+      )}
+      {save.isError && <ThemedText type="small" themeColor="negative">{save.error.message}</ThemedText>}
+      {comparisonParts.length > 0 && (
         <ThemedText type="small" themeColor="textSecondary">
-          For comparison, deposits so far this year: {formatWholeCurrency(d.paychecks)} of paychecks
-          {d.contractorDeposits > 0 ? ` and ${formatWholeCurrency(d.contractorDeposits)} of contractor payments` : ''}, after
-          withholding and deductions.
+          For comparison, bank deposits so far this year: {comparisonParts.join(' and ')} (net deposits after withholding).
         </ThemedText>
       )}
     </Card>
@@ -347,13 +448,14 @@ function HarvestCard({ candidates }: { candidates: HarvestCandidate[] }) {
 
 // --- Inputs ------------------------------------------------------------------------
 
-type MoneyField = Exclude<keyof TaxSettings, 'hsaCoverage' | 'coveredByWorkplacePlan' | 'realizedGainsOverride' | 'profileIncludesRsus'>;
+type MoneyField = Exclude<keyof TaxSettings, 'hsaCoverage' | 'coveredByWorkplacePlan' | 'realizedGainsOverride'>;
 
-const MONEY_FIELDS: { key: MoneyField; label: string; group: 'income' | 'paid' | 'deductions' }[] = [
-  { key: 'selfEmploymentIncome', label: 'Self-employment profit (part of gross income)', group: 'income' },
-  { key: 'otherIncome', label: 'Other taxable income (IRA withdrawals, conversions, rent)', group: 'income' },
-  { key: 'pretax401k', label: 'Pre-tax 401(k), full year', group: 'income' },
-  { key: 'hsaContributions', label: 'HSA contributions, full year', group: 'income' },
+const MONEY_FIELDS: { key: MoneyField; label: string; group: 'earned' | 'pretax' | 'paid' | 'deductions' }[] = [
+  { key: 'wagesOverride', label: 'W-2 cash pay (gross)', group: 'earned' },
+  { key: 'selfEmploymentIncome', label: 'Self-employment profit', group: 'earned' },
+  { key: 'otherIncome', label: 'Other taxable income', group: 'earned' },
+  { key: 'pretax401k', label: 'Pre-tax 401(k), full year', group: 'pretax' },
+  { key: 'hsaContributions', label: 'HSA contributions, full year', group: 'pretax' },
   { key: 'federalWithheld', label: 'Federal withheld so far', group: 'paid' },
   { key: 'stateWithheld', label: 'State withheld so far', group: 'paid' },
   { key: 'federalEstimatedPayments', label: 'Federal estimated payments', group: 'paid' },
@@ -366,18 +468,26 @@ const MONEY_FIELDS: { key: MoneyField; label: string; group: 'income' | 'paid' |
 const str = (v: number | null) => (v === null ? '' : String(v));
 const num = (s: string) => (s.trim() ? Number(s.replace(/[$,%\s]/g, '').replace('−', '-')) : null);
 
-function TaxInputs({ plan }: { plan: TaxPlan }) {
+function TaxInputs({
+  plan,
+  open,
+  onToggle,
+  saved,
+  onSaved,
+}: {
+  plan: TaxPlan;
+  open: boolean;
+  onToggle: () => void;
+  saved: boolean;
+  onSaved: (v: boolean) => void;
+}) {
   const initial = plan.settings;
-  const empty = JSON.stringify(initial) === JSON.stringify(EMPTY_TAX_SETTINGS);
-  const [open, setOpen] = useState(empty);
   const save = useSaveTaxSettings(plan.year);
   const [text, setText] = useState(() => Object.fromEntries(MONEY_FIELDS.map((f) => [f.key, str(initial[f.key])])) as Record<MoneyField, string>);
   const [hsaCoverage, setHsaCoverage] = useState(initial.hsaCoverage);
   const [covered, setCovered] = useState(initial.coveredByWorkplacePlan);
-  const [profileIncludesRsus, setProfileIncludesRsus] = useState(initial.profileIncludesRsus);
   const [shortTerm, setShortTerm] = useState(str(initial.realizedGainsOverride?.shortTerm ?? null));
   const [longTerm, setLongTerm] = useState(str(initial.realizedGainsOverride?.longTerm ?? null));
-  const [saved, setSaved] = useState(false);
 
   const values = Object.fromEntries(MONEY_FIELDS.map((f) => [f.key, num(text[f.key])])) as Record<MoneyField, number | null>;
   const invalid = Object.fromEntries(
@@ -392,7 +502,19 @@ function TaxInputs({ plan }: { plan: TaxPlan }) {
 
   // Hints show what Meld will use when a field is left blank.
   const d = plan.detected;
+  const contractorProjected = Math.round(d.projectedContractorDeposits);
   const placeholders: Partial<Record<MoneyField, string>> = {
+    wagesOverride:
+      plan.incomeSources.profileWages !== null
+        ? `${formatWholeCurrency(plan.incomeSources.profileWages)} (from profile)`
+        : d.estimatedGrossWages > 0
+          ? `~${formatWholeCurrency(d.estimatedGrossWages)} (auto-estimated)`
+          : '$',
+    selfEmploymentIncome:
+      plan.incomeSources.profileSelfEmployment !== null
+        ? `${formatWholeCurrency(plan.incomeSources.profileSelfEmployment)} (from profile)`
+        : '$0',
+    otherIncome: 'IRA withdrawals, conversions, rent',
     pretax401k: plan.income ? `${formatWholeCurrency(plan.income.pretax401k)} (projected)` : undefined,
     hsaContributions: d.hsaContributions ? `${formatWholeCurrency(d.hsaContributions)} (so far)` : undefined,
     stateFlatRate:
@@ -405,29 +527,43 @@ function TaxInputs({ plan }: { plan: TaxPlan }) {
 
   function submit() {
     if (!valid) return;
-    setSaved(false);
+    onSaved(false);
     const settings: TaxSettings = {
       ...values,
       hsaCoverage,
       coveredByWorkplacePlan: covered,
       realizedGainsOverride:
         gains.shortTerm === null && gains.longTerm === null ? null : { shortTerm: gains.shortTerm ?? 0, longTerm: gains.longTerm ?? 0 },
-      profileIncludesRsus,
     };
-    save.mutate(settings, { onSuccess: () => setSaved(true) });
+    save.mutate(settings, { onSuccess: () => onSaved(true) });
   }
 
-  const fields = (group: 'income' | 'paid' | 'deductions') => (
+  const fields = (group: 'earned' | 'pretax' | 'paid' | 'deductions') => (
     <Row>
       {MONEY_FIELDS.filter((f) => f.group === group).map((f) => (
         <Field key={f.key} label={f.label} invalid={invalid[f.key]}>
           <Input
             value={text[f.key]}
-            onChangeText={(v) => setText((all) => ({ ...all, [f.key]: v }))}
+            onChangeText={(v) => {
+              onSaved(false);
+              setText((all) => ({ ...all, [f.key]: v }));
+            }}
             placeholder={placeholders[f.key] ?? (f.key === 'stateFlatRate' ? '%' : '$')}
             keyboardType="decimal-pad"
             inputMode="decimal"
           />
+          {f.key === 'selfEmploymentIncome' && d.contractorDeposits > 0 && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                onSaved(false);
+                setText((all) => ({ ...all, selfEmploymentIncome: String(contractorProjected) }));
+              }}>
+              <ThemedText type="small" themeColor="tint">
+                Fill detected ({formatWholeCurrency(contractorProjected)})
+              </ThemedText>
+            </Pressable>
+          )}
         </Field>
       ))}
     </Row>
@@ -436,12 +572,13 @@ function TaxInputs({ plan }: { plan: TaxPlan }) {
   return (
     <Card
       title={`Tax inputs for ${plan.year}`}
-      subtitle="What Meld can’t see in your accounts. All optional; blanks use what Meld detected, or nothing."
-      action={<Button label={open ? 'Hide' : 'Edit'} variant="secondary" size="small" onPress={() => setOpen(!open)} />}>
+      subtitle="Overrides for this tax year and inputs Meld can’t see in your accounts. Leave blank to use your Profile or auto-detected figures."
+      action={<Button label={open ? 'Hide' : 'Edit'} variant="secondary" size="small" onPress={onToggle} />}>
       {open && (
         <>
           <ThemedText type="smallBold">Income and pre-tax savings</ThemedText>
-          {fields('income')}
+          {fields('earned')}
+          {fields('pretax')}
           <Row>
             <Field label="HSA coverage">
               <View style={styles.chips}>
@@ -455,14 +592,6 @@ function TaxInputs({ plan }: { plan: TaxPlan }) {
                 <Chip label="Not covered" selected={covered === false} onPress={() => setCovered(covered === false ? null : false)} />
               </View>
             </Field>
-            {d.rsuVestedYtd + d.rsuScheduledRemaining > 0 && (
-              <Field label="Profile gross income">
-                <View style={styles.chips}>
-                  <Chip label="Cash only (add RSUs)" selected={!profileIncludesRsus} onPress={() => setProfileIncludesRsus(false)} />
-                  <Chip label="Already includes RSUs" selected={profileIncludesRsus} onPress={() => setProfileIncludesRsus(true)} />
-                </View>
-              </Field>
-            )}
           </Row>
           <ThemedText type="smallBold">Paid so far</ThemedText>
           {fields('paid')}
@@ -538,7 +667,8 @@ const styles = StyleSheet.create({
   fill: { height: '100%', borderRadius: 4 },
   range: { width: 150, textAlign: 'right' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  buttons: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
+  buttons: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.three },
+  depositStrip: { gap: Spacing.two, padding: Spacing.three, borderRadius: Spacing.three, borderWidth: 1 },
   limitations: { gap: Spacing.one },
   notes: { gap: Spacing.one },
 });

@@ -1,4 +1,15 @@
-import { Child, FilingStatus, householdGrossIncome, US_STATES, type Partner, type UserProfile } from '@meld/shared';
+import {
+  Child,
+  FilingStatus,
+  householdGrossIncome,
+  householdSelfEmploymentIncome,
+  householdW2Income,
+  partnerEarnedIncome,
+  US_STATES,
+  yourEarnedIncome,
+  type Partner,
+  type UserProfile,
+} from '@meld/shared';
 import { useState, type ReactNode } from 'react';
 import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 
@@ -63,10 +74,14 @@ function ProfileForm({ initial }: { initial: UserProfile }) {
   const [state, setState] = useState(initial.state?.toUpperCase() ?? '');
   const [dependents, setDependents] = useState(str(initial.dependents));
   const [income, setIncome] = useState(str(initial.annualGrossIncome));
+  const [selfEmploymentIncome, setSelfEmploymentIncome] = useState(str(initial.annualSelfEmploymentIncome));
   const [hasPartner, setHasPartner] = useState(initial.partner !== null);
   const [partnerName, setPartnerName] = useState(str(initial.partner?.name ?? null));
   const [partnerBirthYear, setPartnerBirthYear] = useState(str(initial.partner?.birthYear ?? null));
   const [partnerIncome, setPartnerIncome] = useState(str(initial.partner?.annualGrossIncome ?? null));
+  const [partnerSelfEmploymentIncome, setPartnerSelfEmploymentIncome] = useState(
+    str(initial.partner?.annualSelfEmploymentIncome ?? null),
+  );
   const [occupation, setOccupation] = useState(str(initial.occupation));
   const [benefits, setBenefits] = useState(str(initial.employerBenefits));
   const [goals, setGoals] = useState(str(initial.goals));
@@ -80,8 +95,10 @@ function ProfileForm({ initial }: { initial: UserProfile }) {
     birthYear: int(birthYear),
     dependents: int(dependents),
     annualGrossIncome: int(income),
+    annualSelfEmploymentIncome: int(selfEmploymentIncome),
     partnerBirthYear: int(partnerBirthYear),
     partnerIncome: int(partnerIncome),
+    partnerSelfEmploymentIncome: int(partnerSelfEmploymentIncome),
   };
   const validYear = (y: number | null) => y === null || (Number.isInteger(y) && y > 1900 && y <= thisYear);
   const validMoney = (m: number | null) => m === null || (Number.isFinite(m) && m >= 0);
@@ -89,8 +106,10 @@ function ProfileForm({ initial }: { initial: UserProfile }) {
     birthYear: !validYear(numbers.birthYear),
     dependents: numbers.dependents !== null && !(Number.isInteger(numbers.dependents) && numbers.dependents >= 0),
     annualGrossIncome: !validMoney(numbers.annualGrossIncome),
+    annualSelfEmploymentIncome: !validMoney(numbers.annualSelfEmploymentIncome),
     partnerBirthYear: hasPartner && !validYear(numbers.partnerBirthYear),
     partnerIncome: hasPartner && !validMoney(numbers.partnerIncome),
+    partnerSelfEmploymentIncome: hasPartner && !validMoney(numbers.partnerSelfEmploymentIncome),
   };
   const draftChildren = children.map((c) => ({ id: c.id, name: text(c.name), birthYear: thisYear - (int(c.age) ?? NaN) }));
   const invalidChildren = draftChildren.map((c) => !Child.safeParse(c).success || c.birthYear > thisYear);
@@ -101,12 +120,19 @@ function ProfileForm({ initial }: { initial: UserProfile }) {
         name: text(partnerName),
         birthYear: invalid.partnerBirthYear ? null : numbers.partnerBirthYear,
         annualGrossIncome: invalid.partnerIncome ? null : numbers.partnerIncome,
+        annualSelfEmploymentIncome: invalid.partnerSelfEmploymentIncome ? null : numbers.partnerSelfEmploymentIncome,
       }
     : null;
-  const householdIncome = householdGrossIncome({
+  const draftIncomeProfile = {
     annualGrossIncome: invalid.annualGrossIncome ? null : numbers.annualGrossIncome,
+    annualSelfEmploymentIncome: invalid.annualSelfEmploymentIncome ? null : numbers.annualSelfEmploymentIncome,
     partner: draftPartner,
-  });
+  };
+  const householdIncome = householdGrossIncome(draftIncomeProfile);
+  const w2Total = householdW2Income(draftIncomeProfile);
+  const seTotal = householdSelfEmploymentIncome(draftIncomeProfile);
+  const yourTotal = yourEarnedIncome(draftIncomeProfile);
+  const partnerTotal = partnerEarnedIncome(draftPartner);
   const isMarried = filingStatus === 'married_joint' || filingStatus === 'married_separate';
 
   function setChild(id: string, change: Partial<ChildDraft>) {
@@ -125,6 +151,7 @@ function ProfileForm({ initial }: { initial: UserProfile }) {
         dependents: numbers.dependents,
         children: draftChildren,
         annualGrossIncome: numbers.annualGrossIncome,
+        annualSelfEmploymentIncome: numbers.annualSelfEmploymentIncome,
         partner: draftPartner,
         occupation: text(occupation),
         employerBenefits: text(benefits),
@@ -170,15 +197,6 @@ function ProfileForm({ initial }: { initial: UserProfile }) {
                 />
               </Field>
             </Row>
-            <Field label="Annual gross income / yr" invalid={invalid.partnerIncome}>
-              <Input
-                value={partnerIncome}
-                onChangeText={setPartnerIncome}
-                placeholder="$"
-                keyboardType="decimal-pad"
-                inputMode="decimal"
-              />
-            </Field>
             <View style={styles.buttons}>
               <Button
                 label="Remove partner"
@@ -189,6 +207,7 @@ function ProfileForm({ initial }: { initial: UserProfile }) {
                   setPartnerName('');
                   setPartnerBirthYear('');
                   setPartnerIncome('');
+                  setPartnerSelfEmploymentIncome('');
                 }}
               />
             </View>
@@ -204,6 +223,58 @@ function ProfileForm({ initial }: { initial: UserProfile }) {
               <Button label="Add partner" variant="secondary" size="small" onPress={() => setHasPartner(true)} />
             </View>
           </>
+        )}
+      </Card>
+
+      <Card
+        title="Income"
+        subtitle="Typical annual pre-tax earned income. Used as the baseline for Taxes (overridable per year), Retirement (Social Security & bridge pay), and Ask Meld. Tracked RSUs are added automatically from Equity.">
+        {hasPartner ? (
+          <>
+            <ThemedText type="smallBold">You</ThemedText>
+            <EarnedIncomeFields
+              w2={income}
+              onChangeW2={setIncome}
+              invalidW2={invalid.annualGrossIncome}
+              se={selfEmploymentIncome}
+              onChangeSe={setSelfEmploymentIncome}
+              invalidSe={invalid.annualSelfEmploymentIncome}
+            />
+            <ThemedText type="smallBold">{text(partnerName) ?? 'Partner'}</ThemedText>
+            <EarnedIncomeFields
+              w2={partnerIncome}
+              onChangeW2={setPartnerIncome}
+              invalidW2={invalid.partnerIncome}
+              se={partnerSelfEmploymentIncome}
+              onChangeSe={setPartnerSelfEmploymentIncome}
+              invalidSe={invalid.partnerSelfEmploymentIncome}
+            />
+          </>
+        ) : (
+          <EarnedIncomeFields
+            w2={income}
+            onChangeW2={setIncome}
+            invalidW2={invalid.annualGrossIncome}
+            se={selfEmploymentIncome}
+            onChangeSe={setSelfEmploymentIncome}
+            invalidSe={invalid.annualSelfEmploymentIncome}
+          />
+        )}
+        <ThemedText type="small" themeColor="textSecondary">
+          W-2 cash pay is gross salary & bonus before 401(k) and taxes — leave blank to auto-estimate from paychecks in Tax
+          {hasActiveGrants ? ' (exclude RSUs — tracked grants are added automatically)' : ''}. Self-employment profit is net
+          1099 / business profit after expenses, added on top of W-2.
+        </ThemedText>
+        {householdIncome !== null && (
+          <ThemedText type="small" themeColor="textSecondary">
+            Household earned income: {formatWholeCurrency(householdIncome)}/yr
+            {hasPartner && yourTotal !== null && partnerTotal !== null
+              ? ` (${formatWholeCurrency(yourTotal)} + ${formatWholeCurrency(partnerTotal)})`
+              : ''}
+            {w2Total !== null && seTotal !== null && seTotal > 0
+              ? ` · ${formatWholeCurrency(w2Total)} W-2 + ${formatWholeCurrency(seTotal)} self-employment`
+              : ''}
+          </ThemedText>
         )}
       </Card>
 
@@ -263,25 +334,6 @@ function ProfileForm({ initial }: { initial: UserProfile }) {
           <Field label="Dependents" invalid={invalid.dependents}>
             <Input value={dependents} onChangeText={setDependents} placeholder="0" keyboardType="number-pad" inputMode="numeric" />
           </Field>
-          <Field label={hasPartner ? 'Your gross income / yr' : 'Household gross income / yr'} invalid={invalid.annualGrossIncome}>
-            <Input value={income} onChangeText={setIncome} placeholder="$" keyboardType="decimal-pad" inputMode="decimal" />
-            {hasPartner && householdIncome !== null && (
-              <ThemedText type="small" themeColor="textSecondary">
-                Household total: {formatWholeCurrency(householdIncome)}/yr
-                {!invalid.annualGrossIncome &&
-                !invalid.partnerIncome &&
-                numbers.annualGrossIncome !== null &&
-                numbers.partnerIncome !== null
-                  ? ` (${formatWholeCurrency(numbers.annualGrossIncome)} + ${formatWholeCurrency(numbers.partnerIncome)})`
-                  : ''}
-              </ThemedText>
-            )}
-            {hasActiveGrants && (
-              <ThemedText type="small" themeColor="textSecondary">
-                Enter cash pay (salary & bonus); Meld adds tracked RSU vests in Tax.
-              </ThemedText>
-            )}
-          </Field>
         </Row>
       </Card>
 
@@ -316,6 +368,33 @@ function ProfileForm({ initial }: { initial: UserProfile }) {
         )}
       </View>
     </>
+  );
+}
+
+function EarnedIncomeFields({
+  w2,
+  onChangeW2,
+  invalidW2,
+  se,
+  onChangeSe,
+  invalidSe,
+}: {
+  w2: string;
+  onChangeW2: (v: string) => void;
+  invalidW2: boolean;
+  se: string;
+  onChangeSe: (v: string) => void;
+  invalidSe: boolean;
+}) {
+  return (
+    <Row>
+      <Field label="W-2 cash pay / yr" invalid={invalidW2}>
+        <Input value={w2} onChangeText={onChangeW2} placeholder="$" keyboardType="decimal-pad" inputMode="decimal" />
+      </Field>
+      <Field label="Self-employment profit / yr" invalid={invalidSe}>
+        <Input value={se} onChangeText={onChangeSe} placeholder="$0" keyboardType="decimal-pad" inputMode="decimal" />
+      </Field>
+    </Row>
   );
 }
 

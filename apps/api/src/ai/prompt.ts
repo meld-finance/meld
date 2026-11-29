@@ -86,15 +86,21 @@ export async function buildSnapshot(db: Db, today = localDate(), page?: string):
   if (profile.dependents !== null) compactProfile.dependents = profile.dependents;
   if (profile.children.length) compactProfile.childrenCount = profile.children.length;
   if (profile.annualGrossIncome !== null) compactProfile.annualGrossIncome = profile.annualGrossIncome;
+  if (profile.annualSelfEmploymentIncome !== null) {
+    compactProfile.annualSelfEmploymentIncome = profile.annualSelfEmploymentIncome;
+  }
   if (profile.partner) {
     const p: Record<string, unknown> = {};
     if (profile.partner.name !== null) p.name = profile.partner.name;
     if (profile.partner.birthYear !== null) p.birthYear = profile.partner.birthYear;
     if (profile.partner.annualGrossIncome !== null) p.annualGrossIncome = profile.partner.annualGrossIncome;
+    if (profile.partner.annualSelfEmploymentIncome !== null) {
+      p.annualSelfEmploymentIncome = profile.partner.annualSelfEmploymentIncome;
+    }
     compactProfile.partner = p;
-    const total = householdGrossIncome(profile);
-    if (total !== null && total !== profile.annualGrossIncome) compactProfile.householdGrossIncome = total;
   }
+  const total = householdGrossIncome(profile);
+  if (total !== null && total !== profile.annualGrossIncome) compactProfile.householdGrossIncome = total;
 
   const snapshot = {
     asOf: today,

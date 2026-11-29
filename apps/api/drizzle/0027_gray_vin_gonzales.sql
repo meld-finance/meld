@@ -1,0 +1,1 @@
+ALTER TABLE "user_profile" ADD COLUMN "annual_self_employment_income" numeric(18, 2);

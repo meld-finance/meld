@@ -21,7 +21,7 @@ Net worth on Home, cash flow and category breakdowns on Spending, and monthly bu
 
 ## Cash flow
 
-**Cash flow** counts cash and credit card accounts only. Transfers between your accounts and credit card payments are excluded, so card purchases aren't double counted. Income is anything categorized `INCOME`; spending is everything else, net of refunds. Recategorize a transaction to change where it counts.
+**Cash flow** counts cash and credit card accounts only. Transfers between your accounts and credit card payments are excluded, so card purchases aren't double counted. **Income (Net)** reflects money hitting your accounts categorized `INCOME` (net take-home pay after taxes and payroll deductions); spending is everything else, net of refunds. Recategorize a transaction (or edit its subcategory, such as `INCOME_CONTRACTOR` vs. `INCOME_SALARY`) to change where it counts.
 
 ## Category drill-down
 
