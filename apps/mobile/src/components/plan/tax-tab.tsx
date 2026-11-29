@@ -1,4 +1,5 @@
 import { EMPTY_TAX_SETTINGS, type FederalTax, type HarvestCandidate, type TaxPlan, type TaxSettings, type TaxSuggestion } from '@meld/shared';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
@@ -6,11 +7,13 @@ import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Segmented } from '@/components/cashflow/segmented';
 import { Chip } from '@/components/chip';
+import { Icon } from '@/components/icon';
 import { InsightCallout, StatTile, TabHeading, TileRow } from '@/components/investments/common';
 import { Field, Input, Row } from '@/components/plan/profile-tab';
 import { showsChecklist, TaxChecklist } from '@/components/plan/tax-checklist';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
+import { useAccents } from '@/hooks/use-accents';
 import { useTheme } from '@/hooks/use-theme';
 import { useVizColors } from '@/hooks/use-viz-colors';
 import { formatDate, formatWholeCurrency } from '@/lib/format';
@@ -48,12 +51,14 @@ export function TaxTab({ onShowProfile }: { onShowProfile: () => void }) {
 }
 
 function TaxPlanView({ plan, onShowProfile }: { plan: TaxPlan; onShowProfile: () => void }) {
+  const accent = useAccents().orange;
   const { federal, state } = plan;
   const save = useSaveTaxSettings(plan.year);
   const [inputsOpen, setInputsOpen] = useState(() => JSON.stringify(plan.settings) === JSON.stringify(EMPTY_TAX_SETTINGS));
   const [inputsSaved, setInputsSaved] = useState(false);
   const contractorProjected = Math.round(plan.detected.projectedContractorDeposits);
   const showUseContractor = plan.missing.includes('income') && contractorProjected > 0;
+  const unclear = plan.unclearAccounts;
   const missingSubtitle =
     plan.missing.length === 1 && plan.missing[0] === 'filingStatus'
       ? 'The estimate needs your filing status from your profile.'
@@ -63,6 +68,42 @@ function TaxPlanView({ plan, onShowProfile }: { plan: TaxPlan; onShowProfile: ()
 
   return (
     <>
+      {unclear.length > 0 && (
+        <Card style={{ borderColor: accent.fg }}>
+          <View style={styles.unclearBanner}>
+            <View style={[styles.unclearIcon, { backgroundColor: accent.bg }]}>
+              <Icon name="info" size={18} color={accent.fg} />
+            </View>
+            <View style={styles.unclearBody}>
+              <ThemedText type="smallBold">
+                {unclear.length === 1
+                  ? `Confirm account type for ${unclear[0]!.name}`
+                  : `Confirm account types for ${unclear.length} investment accounts`}
+              </ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                Plaid didn’t report a specific plan type for {unclear.map((a) => a.name).join(', ')}. Confirming whether{' '}
+                {unclear.length === 1 ? 'it’s' : 'they’re'} a 401(k), 403(b), 457(b), IRA, Roth, or brokerage updates
+                taxable dividend/gain detection and contribution limit tracking.
+              </ThemedText>
+              <View style={styles.buttons}>
+                <Button
+                  label="Set account type"
+                  variant="secondary"
+                  size="small"
+                  onPress={() =>
+                    router.push(
+                      unclear.length === 1
+                        ? { pathname: '/account/[id]', params: { id: unclear[0]!.id } }
+                        : '/accounts',
+                    )
+                  }
+                />
+              </View>
+            </View>
+          </View>
+        </Card>
+      )}
+
       {plan.missing.length > 0 && showsChecklist(plan) && <TaxChecklist plan={plan} onShowProfile={onShowProfile} />}
 
       {plan.missing.length > 0 && !showsChecklist(plan) && (
@@ -668,6 +709,9 @@ const styles = StyleSheet.create({
   range: { width: 150, textAlign: 'right' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.three },
+  unclearBanner: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.two + Spacing.half },
+  unclearIcon: { width: 32, height: 32, borderRadius: Spacing.two, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
+  unclearBody: { flex: 1, minWidth: 0, gap: Spacing.two },
   depositStrip: { gap: Spacing.two, padding: Spacing.three, borderRadius: Spacing.three, borderWidth: 1 },
   limitations: { gap: Spacing.one },
   notes: { gap: Spacing.one },

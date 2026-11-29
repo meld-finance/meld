@@ -3,6 +3,7 @@ import {
   federalTables,
   householdSelfEmploymentIncome,
   householdW2Income,
+  needsInvestmentSubtypeReview,
   stateName,
   stateTables,
   taxTreatment,
@@ -32,6 +33,7 @@ import {
   type TaxInputs,
 } from '../lib/tax';
 import { getRsuVestEventsForWashSale, getTaxYearEquity } from './equity';
+import { effectiveAccountSubtype } from './accounts';
 import { shiftYears } from './overview';
 import { daysBetween, EARNINGS, isCash } from './performance';
 import { getProfile } from './profile';
@@ -124,7 +126,8 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
         id: accounts.id,
         name: accounts.name,
         type: accounts.type,
-        subtype: accounts.subtype,
+        subtype: effectiveAccountSubtype,
+        subtypeOverride: accounts.subtypeOverride,
         balance: accounts.currentBalance,
         share: sql<number>`coalesce(${accounts.ownershipPercent}, 100)::float8 / 100`,
       })
@@ -132,6 +135,9 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
       .where(eq(accounts.hidden, false)),
   ]);
   const accountById = new Map(accountRows.map((a) => [a.id, a]));
+  const unclearAccounts = accountRows
+    .filter((a) => a.type === 'investment' && needsInvestmentSubtypeReview(a.subtype, a.subtypeOverride))
+    .map((a) => ({ id: a.id, name: a.name }));
   const investmentIds = accountRows.filter((a) => a.type === 'investment').map((a) => a.id);
   const isTaxable = (id: string) => taxTreatment(accountById.get(id)?.subtype ?? null) === 'taxable';
 
@@ -476,6 +482,7 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
     settings,
     detected,
     incomeSources,
+    unclearAccounts,
     income: null,
     federal: null,
     state: null,

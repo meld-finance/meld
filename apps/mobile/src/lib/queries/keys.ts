@@ -60,6 +60,7 @@ export function useInvalidateFinancialData() {
       qc.invalidateQueries({ queryKey: keys.cash }),
       qc.invalidateQueries({ queryKey: keys.recurring }),
       qc.invalidateQueries({ queryKey: keys.alerts }),
+      qc.invalidateQueries({ queryKey: keys.estate }),
     ]);
 }
 

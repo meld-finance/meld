@@ -110,6 +110,7 @@ export type TaskSources = {
   estate: EstateSummary | undefined;
   budgets: BudgetStatus[] | undefined;
   retirement: { projection: RetirementProjection | null; missing: string[] } | undefined;
+  unclearAccounts?: { id: string; name: string }[];
 };
 
 /**
@@ -269,6 +270,25 @@ export function buildTasks(s: TaskSources): Task[] {
         }),
       );
     }
+  }
+
+  if (s.unclearAccounts && s.unclearAccounts.length > 0) {
+    const list = s.unclearAccounts;
+    tasks.push(
+      task({
+        key: 'accounts:subtype-review',
+        area: 'accounts',
+        kind: 'move',
+        urgency: 'later',
+        title:
+          list.length === 1
+            ? `Confirm account type for ${list[0]!.name}`
+            : `Confirm account types for ${list.length} investment accounts`,
+        detail:
+          'Plaid didn’t report a specific plan type. Confirm 401(k), 403(b), 457(b), IRA, Roth, or brokerage for accurate retirement and tax math.',
+        href: list.length === 1 ? `/account/${list[0]!.id}` : '/accounts',
+      }),
+    );
   }
 
   return tasks.sort((a, b) => {

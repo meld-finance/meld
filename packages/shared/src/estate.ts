@@ -90,7 +90,8 @@ export const ESTATE_CATEGORY_LABELS: Record<EstateCategory, string> = {
 };
 
 const RETIREMENT = new Set([
-  '401a', '401k', '403b', '457b', 'ira', 'roth', 'roth 401k', 'keogh', 'pension', 'profit sharing plan', 'retirement',
+  '401a', '401k', '403b', '457b', 'ira', 'roth', 'roth 401k', 'roth 403b', 'roth 457b', 'roth solo 401k', 'roth tsp',
+  'solo 401k', 'cash balance plan', 'keogh', 'pension', 'profit sharing plan', 'retirement',
   'sarsep', 'sep ira', 'simple ira', 'thrift savings plan', 'fixed annuity', 'variable annuity', 'other annuity',
 ]);
 const CUSTODIAL = new Set(['ugma', 'utma']);

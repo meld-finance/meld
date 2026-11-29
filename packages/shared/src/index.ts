@@ -1,5 +1,6 @@
 export * from './auth';
 export * from './chat';
+export * from './account-subtypes';
 export * from './accounts';
 export * from './cash';
 export * from './insurance';

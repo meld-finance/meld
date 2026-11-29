@@ -1,14 +1,26 @@
-import { estimatePayoff, isLiabilityType, ownedBalance, type Account, type LiabilityDetails } from '@meld/shared';
+import {
+  estimatePayoff,
+  formatInvestmentSubtype,
+  isLiabilityType,
+  needsAccountSubtypeReview,
+  ownedBalance,
+  type Account,
+  type InvestmentSubtypeOverride,
+  type LiabilityDetails,
+} from '@meld/shared';
 import { Link, router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
+import { getInvestmentSubtypeHint, SubtypePicker } from '@/components/accounts/subtype-picker';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { HoldingsList } from '@/components/holdings-list';
+import { Icon } from '@/components/icon';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
+import { useAccents } from '@/hooks/use-accents';
 import { useTheme } from '@/hooks/use-theme';
 import { formatCurrency, formatDate } from '@/lib/format';
 import { useAccountDetail, useUpdateAccount } from '@/lib/queries';
@@ -62,12 +74,19 @@ export default function AccountDetailScreen() {
 
   const { liability, holdings } = detail.data;
   const owed = isLiabilityType(account.type);
+  const needsSubtypeReview = needsAccountSubtypeReview(account);
+  const displayedSubtype =
+    account.type === 'investment' ? formatInvestmentSubtype(account.subtype) : account.subtype;
+  const subtypeCard =
+    account.type === 'investment' && !account.hidden ? (
+      <SubtypeCard key={`${account.subtypeOverride ?? ''}:${account.plaidSubtype ?? ''}`} account={account} />
+    ) : null;
 
   return (
     <Screen title={account.name} actions={back}>
       <Card>
         <ThemedText type="small" themeColor="textSecondary">
-          {[account.institutionName, account.subtype, account.mask && `••${account.mask}`].filter(Boolean).join(' · ')}
+          {[account.institutionName, displayedSubtype, account.mask && `••${account.mask}`].filter(Boolean).join(' · ')}
         </ThemedText>
         <ThemedText type="title">{formatCurrency(account.currentBalance, account.currency)}</ThemedText>
         <ThemedText type="small" themeColor="textSecondary">
@@ -89,6 +108,8 @@ export default function AccountDetailScreen() {
         )}
       </Card>
 
+      {needsSubtypeReview && subtypeCard}
+
       {liability && <LiabilityCard liability={liability} balance={account.currentBalance} />}
 
       {account.type === 'investment' && (
@@ -96,6 +117,8 @@ export default function AccountDetailScreen() {
           <HoldingsList holdings={holdings} />
         </Card>
       )}
+
+      {!needsSubtypeReview && subtypeCard}
 
       {!account.hidden && <OwnershipCard key={account.ownershipPercent ?? 100} account={account} />}
 
@@ -123,6 +146,84 @@ export default function AccountDetailScreen() {
         {update.isError && <ThemedText themeColor="negative">{update.error.message}</ThemedText>}
       </Card>
     </Screen>
+  );
+}
+
+/** Overrides Plaid's reported investment subtype (401k, 403b, 457b, Roth, brokerage, etc.) without syncing overwrites. */
+function SubtypeCard({ account }: { account: Account }) {
+  const accent = useAccents().orange;
+  const update = useUpdateAccount();
+  const needsReview = needsAccountSubtypeReview(account);
+  const [selected, setSelected] = useState(account.subtypeOverride ?? '');
+  const next = (selected || null) as InvestmentSubtypeOverride | null;
+  const changed = next !== account.subtypeOverride;
+  const canSave = changed && !(needsReview && selected === '');
+  const bankLabel = formatInvestmentSubtype(account.plaidSubtype) ?? 'Not reported';
+  const defaultOptionLabel = needsReview ? 'Choose plan type…' : `Bank default (${bankLabel})`;
+  const hint = getInvestmentSubtypeHint(selected || (!needsReview ? account.plaidSubtype : null));
+
+  return (
+    <Card title="Account type">
+      {needsReview ? (
+        <View style={[styles.reviewBox, { backgroundColor: accent.bg }]}>
+          <Icon name="info" size={18} color={accent.fg} />
+          <ThemedText type="small" style={[styles.grow, { color: accent.fg }]}>
+            {account.plaidSubtype?.toLowerCase() === 'retirement'
+              ? 'Plaid imported this as a generic “retirement” account. Pick the exact plan type (401(k), 403(b), 457(b), IRA, or Roth) so retirement taxes, RMDs, and tax limits are accurate.'
+              : `Plaid didn’t report a specific plan type (${account.plaidSubtype ? `reported as “${account.plaidSubtype}”` : 'none reported'}). Detailed retirement treats it like a taxable brokerage until confirmed.`}
+          </ThemedText>
+        </View>
+      ) : (
+        <ThemedText type="small" themeColor="textSecondary">
+          Controls tax buckets in Retirement, taxable dividend & gain tracking in Tax, and Estate checks. Saved choices stay
+          put across Plaid syncs.
+        </ThemedText>
+      )}
+
+      <View style={styles.subtypeControls}>
+        <View style={styles.pickerWrap}>
+          <SubtypePicker
+            value={selected}
+            onChange={setSelected}
+            defaultOptionLabel={defaultOptionLabel}
+            accessibilityLabel="Account type"
+          />
+        </View>
+        <Button
+          label="Save"
+          size="small"
+          disabled={!canSave}
+          loading={update.isPending}
+          onPress={() => canSave && update.mutate({ id: account.id, subtypeOverride: next })}
+        />
+      </View>
+
+      {hint && (
+        <ThemedText type="small" themeColor="textSecondary">
+          {hint}
+        </ThemedText>
+      )}
+
+      {account.subtypeOverride !== null && (
+        <View style={styles.subtypeMeta}>
+          <ThemedText type="small" themeColor="textSecondary" style={styles.grow}>
+            Reported by bank: {bankLabel}
+          </ThemedText>
+          <Button
+            label="Reset to bank default"
+            variant="secondary"
+            size="small"
+            loading={update.isPending}
+            onPress={() => {
+              setSelected('');
+              update.mutate({ id: account.id, subtypeOverride: null });
+            }}
+          />
+        </View>
+      )}
+
+      {update.isError && <ThemedText themeColor="negative">{update.error.message}</ThemedText>}
+    </Card>
   );
 }
 
@@ -212,6 +313,16 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', justifyContent: 'space-between', gap: Spacing.three },
   estimate: { gap: Spacing.one, marginTop: Spacing.two },
   actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.three },
+  subtypeControls: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
+  pickerWrap: { flex: 1, minWidth: 200 },
+  subtypeMeta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
+  reviewBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.two + Spacing.half,
+    padding: Spacing.three,
+    borderRadius: Spacing.two,
+  },
   input: { width: 80, borderRadius: Spacing.two, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two },
   grow: { flex: 1 },
 });

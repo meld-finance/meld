@@ -16,6 +16,12 @@ Meld pulls balances, transactions, investments and loans through [Plaid](https:/
 
 Use **Accounts → Link account**. Accounts and balances sync immediately; transaction history (up to 2 years) arrives over the next minute or so and is fetched automatically. Every linked connection also re-syncs every 6 hours while the API is running, or on demand with **Refresh**.
 
+### Account types & overrides
+
+For investment accounts, Meld uses Plaid's reported account subtype—such as 401(k), 403(b), 457(b), Roth 401(k), Traditional/Roth IRA, HSA, 529, or brokerage—to sort accounts in Retirement, Tax, and Estate.
+
+If a bank reports an investment account without a clear subtype (`other`, blank, or generic `retirement`) or misclassifies a plan (for example, a Roth 403(b) reported as a plain `403b`), open the account's page and pick the exact type under **Account type**. Meld also surfaces a confirmation nudge when an imported investment account needs a clearer type. Saved overrides stay put across Plaid syncs, and you can click **Reset to bank default** at any time.
+
 ## Keys and environments
 
 - **Production keys:** your own Plaid client ID and production secret (`PLAID_CLIENT_ID`, `PLAID_PRODUCTION_SECRET`, `PLAID_ENV=production` in `.env`). The guided sign-up shows each Plaid screen; [Connecting your accounts with Plaid](../plaid.md) has the same steps. The free Trial plan covers up to 10 bank logins, and each login can include any number of accounts at that bank.

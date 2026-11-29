@@ -1,4 +1,18 @@
-import { accountDisplayName, CASH_PROFILE, estimatePayoff, lookThrough, normalizeWeights, taxTreatment, type SecurityProfile } from '@meld/shared';
+import {
+  accountDisplayName,
+  accountEstateCategory,
+  CASH_PROFILE,
+  estimatePayoff,
+  formatInvestmentSubtype,
+  InvestmentSubtypeOverride,
+  isUnclearInvestmentSubtype,
+  lookThrough,
+  needsAccountSubtypeReview,
+  needsInvestmentSubtypeReview,
+  normalizeWeights,
+  taxTreatment,
+  type SecurityProfile,
+} from '@meld/shared';
 import { describe, expect, it } from 'vitest';
 
 describe('accountDisplayName', () => {
@@ -87,6 +101,56 @@ describe('taxTreatment', () => {
     ['something new', 'unknown'],
   ] as const)('%s → %s', (subtype, expected) => {
     expect(taxTreatment(subtype)).toBe(expected);
+  });
+});
+
+describe('investment subtype review and formatting', () => {
+  it('detects unclear subtypes when missing, unknown, or generic retirement', () => {
+    expect(isUnclearInvestmentSubtype(null)).toBe(true);
+    expect(isUnclearInvestmentSubtype('')).toBe(true);
+    expect(isUnclearInvestmentSubtype('other')).toBe(true);
+    expect(isUnclearInvestmentSubtype('retirement')).toBe(true);
+    expect(isUnclearInvestmentSubtype('Retirement')).toBe(true);
+    expect(isUnclearInvestmentSubtype('custom thing')).toBe(true);
+
+    expect(isUnclearInvestmentSubtype('401k')).toBe(false);
+    expect(isUnclearInvestmentSubtype('403b')).toBe(false);
+    expect(isUnclearInvestmentSubtype('457b')).toBe(false);
+    expect(isUnclearInvestmentSubtype('roth 401k')).toBe(false);
+    expect(isUnclearInvestmentSubtype('brokerage')).toBe(false);
+    expect(isUnclearInvestmentSubtype('529')).toBe(false);
+  });
+
+  it('clears subtype review once an override is chosen, including explicit other', () => {
+    expect(needsInvestmentSubtypeReview(null, null)).toBe(true);
+    expect(needsInvestmentSubtypeReview('other', null)).toBe(true);
+    expect(needsInvestmentSubtypeReview('retirement', null)).toBe(true);
+    expect(needsInvestmentSubtypeReview('other', 'other')).toBe(false);
+    expect(needsInvestmentSubtypeReview('457b', '457b')).toBe(false);
+    expect(needsInvestmentSubtypeReview('401k', null)).toBe(false);
+
+    expect(needsAccountSubtypeReview({ type: 'investment', subtype: 'other', subtypeOverride: null })).toBe(true);
+    expect(needsAccountSubtypeReview({ type: 'investment', subtype: '457b', subtypeOverride: '457b' })).toBe(false);
+    expect(needsAccountSubtypeReview({ type: 'depository', subtype: null, subtypeOverride: null })).toBe(false);
+  });
+
+  it('validates subtype overrides and formats subtype labels', () => {
+    expect(InvestmentSubtypeOverride.parse('401k')).toBe('401k');
+    expect(InvestmentSubtypeOverride.parse('457b')).toBe('457b');
+    expect(InvestmentSubtypeOverride.parse('roth 403b')).toBe('roth 403b');
+    expect(InvestmentSubtypeOverride.parse('other')).toBe('other');
+    expect(InvestmentSubtypeOverride.safeParse('invalid').success).toBe(false);
+
+    expect(formatInvestmentSubtype('457b')).toBe('457(b)');
+    expect(formatInvestmentSubtype('roth 403b')).toBe('Roth 403(b)');
+    expect(formatInvestmentSubtype('retirement')).toBe('Retirement (unspecified)');
+    expect(formatInvestmentSubtype('other')).toBe('Other');
+  });
+
+  it('categorizes expanded Roth and self-employed retirement subtypes for estate planning', () => {
+    for (const s of ['roth 403b', 'roth 457b', 'solo 401k', 'roth solo 401k', 'roth tsp', 'cash balance plan']) {
+      expect(accountEstateCategory('investment', s)).toBe('retirement');
+    }
   });
 });
 

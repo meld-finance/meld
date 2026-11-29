@@ -1,4 +1,4 @@
-import { projectRetirement, resolvePlan, withPlan } from '@meld/shared';
+import { needsInvestmentSubtypeReview, projectRetirement, resolvePlan, withPlan } from '@meld/shared';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Platform, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
@@ -121,6 +121,9 @@ export default function HomeScreen() {
     estate: estate.data,
     budgets: budgets.data,
     retirement,
+    unclearAccounts: retirementSummary.data?.accounts
+      .filter((a) => needsInvestmentSubtypeReview(a.subtype, a.subtypeOverride))
+      .map((a) => ({ id: a.id, name: a.name })),
   });
   const upcoming = buildUpcoming(today, UPCOMING_DAYS, recurring.data, liabilities.data, policies.data);
   const setup = buildSetupSteps({

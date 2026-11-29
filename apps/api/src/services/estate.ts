@@ -4,6 +4,7 @@ import {
   assetEstateCategory,
   EMPTY_ESTATE_SETTINGS,
   EstateSettings,
+  formatInvestmentSubtype,
   isLapsed,
   isLifePolicy,
   isTrust,
@@ -249,18 +250,21 @@ async function loadTargets(db: Db, today: string): Promise<TargetDraft[]> {
 
   return [
     ...accountList.map(
-      (a): TargetDraft => ({
-        kind: 'account',
-        id: a.id,
-        name: a.name,
-        detail: [a.institutionName, a.subtype, a.mask && `••${a.mask}`].filter(Boolean).join(' · '),
-        category: accountEstateCategory(a.type, a.subtype),
-        value: a.currentBalance === null ? null : ownedBalance(a),
-        ...fromDesignation(byAccount.get(a.id)),
-        href: `/estate/account/${a.id}`,
-        numberFromBank: a.source === 'plaid' && a.type === 'depository',
-        createdAt: createdAt.get(a.id),
-      }),
+      (a): TargetDraft => {
+        const subtypeLabel = a.type === 'investment' ? formatInvestmentSubtype(a.subtype) : a.subtype;
+        return {
+          kind: 'account',
+          id: a.id,
+          name: a.name,
+          detail: [a.institutionName, subtypeLabel, a.mask && `••${a.mask}`].filter(Boolean).join(' · '),
+          category: accountEstateCategory(a.type, a.subtype),
+          value: a.currentBalance === null ? null : ownedBalance(a),
+          ...fromDesignation(byAccount.get(a.id)),
+          href: `/estate/account/${a.id}`,
+          numberFromBank: a.source === 'plaid' && a.type === 'depository',
+          createdAt: createdAt.get(a.id),
+        };
+      },
     ),
     ...assets.map(
       (m): TargetDraft => ({

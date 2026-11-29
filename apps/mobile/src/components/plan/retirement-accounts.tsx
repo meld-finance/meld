@@ -1,13 +1,17 @@
 import {
   formatInvestmentSubtype,
+  needsInvestmentSubtypeReview,
   retirementBalance,
+  type InvestmentSubtypeOverride,
   type RetirementAccount,
   type RetirementSummary,
   type TaxTreatment,
 } from '@meld/shared';
+import { router } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 
+import { SubtypePicker } from '@/components/accounts/subtype-picker';
 import { Card } from '@/components/card';
 import { Chip } from '@/components/chip';
 import { Icon } from '@/components/icon';
@@ -15,9 +19,11 @@ import { WithTip } from '@/components/info-tip';
 import { TIPS } from '@/components/plan/retirement-tips';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
+import { useAccents } from '@/hooks/use-accents';
 import { useTheme } from '@/hooks/use-theme';
 import { useVizColors } from '@/hooks/use-viz-colors';
 import { formatWholeCurrency } from '@/lib/format';
+import { useUpdateAccount } from '@/lib/queries';
 
 type AccountFilter = 'all' | 'included' | 'excluded';
 
@@ -47,11 +53,14 @@ export function RetirementAccounts({
   otherSavingsField: ReactNode;
 }) {
   const theme = useTheme();
+  const accents = useAccents();
   const viz = useVizColors();
+  const updateAccount = useUpdateAccount();
   const [filter, setFilter] = useState<AccountFilter>('all');
   const [showEducation, setShowEducation] = useState(false);
 
   const toggleable = summary.accounts.filter((a) => a.excludedReason !== 'education');
+  const unclearAccounts = toggleable.filter((a) => needsInvestmentSubtypeReview(a.subtype, a.subtypeOverride));
   const education = summary.accounts.filter((a) => a.excludedReason === 'education');
   const includedCount = toggleable.filter((a) => a.included).length;
   const excludedCount = toggleable.length - includedCount;
@@ -119,6 +128,23 @@ export function RetirementAccounts({
         </ThemedText>
       )}
 
+      {unclearAccounts.length > 0 && (
+        <View style={[styles.reviewBanner, { backgroundColor: accents.orange.bg }]}>
+          <Icon name="info" size={17} color={accents.orange.fg} />
+          <View style={styles.shrink}>
+            <ThemedText type="smallBold" style={{ color: accents.orange.fg }}>
+              {unclearAccounts.length === 1
+                ? `Confirm plan type for ${unclearAccounts[0]!.name}`
+                : `Confirm plan types for ${unclearAccounts.length} accounts`}
+            </ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              Plaid didn’t specify a clear plan type. Pick 401(k), 403(b), 457(b), IRA, Roth, or brokerage below so
+              retirement taxes and withdrawal rules match.
+            </ThemedText>
+          </View>
+        </View>
+      )}
+
       {total > 0 && taxMix.length > 0 && (
         <View style={[styles.mixBox, { backgroundColor: theme.background, borderColor: theme.border }]}>
           <View style={styles.mixHeader}>
@@ -178,6 +204,7 @@ export function RetirementAccounts({
               {group.label}{' '}
               <ThemedText type="small" themeColor="textSecondary">
                 · {group.countedCount} of {group.totalCount} counted
+                {group.key === 'unknown' ? ' · Treated as taxable in Detailed mode' : ''}
               </ThemedText>
             </ThemedText>
             <ThemedText type="smallBold" style={styles.amount}>
@@ -189,41 +216,70 @@ export function RetirementAccounts({
               const meta = [a.institutionName, formatSubtype(a.subtype), !a.included ? 'Excluded' : null]
                 .filter(Boolean)
                 .join(' · ');
+              const unclear = needsInvestmentSubtypeReview(a.subtype, a.subtypeOverride);
               return (
                 <View
                   key={a.id}
                   style={[
-                    styles.accountRow,
+                    styles.accountItem,
                     idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border },
                     !a.included && styles.dimmed,
                   ]}>
-                  <View style={styles.accountInfo}>
-                    <ThemedText numberOfLines={2} themeColor={a.included ? 'text' : 'textSecondary'}>
-                      {a.name}
-                    </ThemedText>
-                    {!!meta && (
-                      <ThemedText type="small" themeColor="textSecondary">
-                        {meta}
+                  <View style={styles.accountRow}>
+                    <Pressable
+                      onPress={() => router.push({ pathname: '/account/[id]', params: { id: a.id } })}
+                      accessibilityRole="link"
+                      accessibilityLabel={`Open ${a.name}`}
+                      style={({ hovered, pressed }) => [
+                        styles.accountInfo,
+                        hovered && { opacity: 0.78 },
+                        pressed && styles.pressed,
+                      ]}>
+                      <ThemedText numberOfLines={2} themeColor={a.included ? 'text' : 'textSecondary'}>
+                        {a.name}
                       </ThemedText>
-                    )}
+                      {!!meta && (
+                        <ThemedText type="small" themeColor="textSecondary">
+                          {meta}
+                        </ThemedText>
+                      )}
+                    </Pressable>
+                    <View style={styles.accountRight}>
+                      <ThemedText themeColor={a.included ? 'text' : 'textSecondary'} style={styles.amount}>
+                        {formatWholeCurrency(a.value)}
+                      </ThemedText>
+                      <Switch
+                        value={a.included}
+                        disabled={disabled}
+                        onValueChange={(include) => onToggle(a, include)}
+                        accessibilityLabel={`Count ${a.name} toward retirement`}
+                      />
+                    </View>
                   </View>
-                  <View style={styles.accountRight}>
-                    <ThemedText themeColor={a.included ? 'text' : 'textSecondary'} style={styles.amount}>
-                      {formatWholeCurrency(a.value)}
-                    </ThemedText>
-                    <Switch
-                      value={a.included}
-                      disabled={disabled}
-                      onValueChange={(include) => onToggle(a, include)}
-                      accessibilityLabel={`Count ${a.name} toward retirement`}
-                    />
-                  </View>
+                  {unclear && (
+                    <View style={[styles.inlineReview, { backgroundColor: accents.orange.bg }]}>
+                      <ThemedText type="small" style={{ color: accents.orange.fg }}>
+                        {a.subtype?.toLowerCase() === 'retirement'
+                          ? 'Plaid reported generic “retirement” — confirm plan type:'
+                          : 'Plan type not reported by Plaid:'}
+                      </ThemedText>
+                      <SubtypePicker
+                        value={a.subtypeOverride ?? ''}
+                        defaultOptionLabel="Choose plan type…"
+                        accessibilityLabel={`Account type for ${a.name}`}
+                        onChange={(val) => {
+                          if (val) updateAccount.mutate({ id: a.id, subtypeOverride: val as InvestmentSubtypeOverride });
+                        }}
+                      />
+                    </View>
+                  )}
                 </View>
               );
             })}
           </View>
         </View>
       ))}
+      {updateAccount.isError && <ThemedText themeColor="negative">{updateAccount.error.message}</ThemedText>}
 
       <View style={[styles.otherSection, { borderTopColor: theme.border }]}>{otherSavingsField}</View>
 
@@ -292,15 +348,31 @@ const styles = StyleSheet.create({
   group: { gap: Spacing.two },
   groupHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two, flexWrap: 'wrap' },
   listBox: { borderWidth: 1, borderRadius: Spacing.three, overflow: 'hidden' },
+  reviewBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.two + Spacing.half,
+    padding: Spacing.three,
+    borderRadius: Spacing.three,
+  },
+  accountItem: {
+    paddingVertical: Spacing.two + Spacing.half,
+    paddingHorizontal: Spacing.three,
+    gap: Spacing.two,
+  },
   accountRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.two,
-    paddingVertical: Spacing.two + Spacing.half,
-    paddingHorizontal: Spacing.three,
+  },
+  inlineReview: {
+    padding: Spacing.two + Spacing.half,
+    borderRadius: Spacing.two,
+    gap: Spacing.two,
   },
   dimmed: { opacity: 0.72 },
+  pressed: { opacity: 0.75 },
   accountInfo: { flex: 1, flexShrink: 1, gap: 2 },
   accountRight: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   amount: { fontVariant: ['tabular-nums'], textAlign: 'right' },
