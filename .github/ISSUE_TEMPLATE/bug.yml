@@ -19,6 +19,7 @@ body:
       label: How you run Meld
       options:
         - Mac app
+        - Windows app
         - Docker
         - From source (npm run dev)
     validations:

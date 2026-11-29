@@ -23,6 +23,7 @@ const TOP_LEVEL_ROUTES = new Set([
   '/rules',
   '/settings',
   '/releases',
+  '/feedback',
   '/connect',
 ]);
 

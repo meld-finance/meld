@@ -133,6 +133,7 @@
 <tr><td><strong>External agents via MCP</strong> (off by default; turn on in Settings)</td><td>When an external agent you configure calls Meld's local MCP endpoint</td><td>Read-only tool and resource responses (with the same digit masking, hidden-account exclusion, and estate contact-detail omission as Ask Meld). Meld sends nothing out itself; whichever AI provider your external agent uses receives what that agent fetches.</td></tr>
 <tr><td><strong>Tailscale</strong> (if you turn on phone access)</td><td>While it's on</td><td>Your phone reaches Meld over your own tailnet, encrypted end to end between your devices. Tailscale's servers coordinate the connection but can't see Meld's traffic. Off by default.</td></tr>
 <tr><td><strong>ntfy</strong> (if you enter a topic URL under Alerts)</td><td>Each alert at or above the severity you pick, and <strong>Send test</strong></td><td>The alert's title and message: account and merchant names, amounts and due dates. Anyone who knows the topic name can read a topic on the public ntfy.sh server, so pick a long random one, or run your own ntfy server to keep alerts on your network. Off unless you set it up; alerts otherwise stay in the app.</td></tr>
+<tr><td><strong>Tally</strong> (optional, only if you open the feedback form)</td><td>Only when you click <strong>Send feedback → Open feedback form</strong> in Meld (or <strong>Feedback</strong> on the website/docs). Meld never sends anything on its own.</td><td>The link pre-fills your Meld version, app platform (e.g. Mac app), and where you opened it from—never financial data. Only what you type and choose to submit goes to Tally and is emailed to Meld's maintainer. See Tally's <a href="https://tally.so/help/privacy-policy" target="_blank" rel="noopener">privacy policy</a>.</td></tr>
 </tbody>
 </table>
 </div>
@@ -185,6 +186,7 @@
       <a href="../privacy/">Privacy</a>
       <a href="../security/">Security</a>
       <a href="../contributing/">Contributing</a>
+      <a href="https://tally.so/r/VpJD5M?source=docs">Feedback</a>
       <a href="https://github.com/meld-finance/meld">GitHub</a>
     </nav>
   </div>

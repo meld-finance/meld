@@ -293,7 +293,7 @@
     "group": "Features & Guide",
     "heading": "Guides",
     "url": "features/#guides",
-    "text": "Guide What it's for Demo data & tour Look around with the Rivera household and the product tour Linking accounts Connect banks with Plaid, sync, reconnect, Sandbox Home, spending & budgets Net worth, cash flow, categories, rules, budgets Recurring, autopay & alerts Subscriptions, bills, autopay coverage, ntfy push Cash & emergency fund Liquid cash, APYs, runway, idle-cash nudges Investments & loans Holdings, performance, exposure, RSU equity, loan payoff Retirement Today's-dollar projections, Simple & tax-aware Detailed mode, RMDs, Roth conversions, Social Security Tax Simple US federal & state estimates (all 50 states + DC), common checks, deadlines Insurance Life and disability policies, PDF upload Estate Beneficiaries, documents, family packet Ask Meld Claude, ChatGPT, Gemini, OpenRouter, or Ollama External agents (MCP) Read-only MCP for Claude Code, Cursor, and others Setup that isn't a product screen: Phone access over Tailscale · Docker self-hosting · Privacy · Security"
+    "text": "Guide What it's for Demo data & tour Look around with the Rivera household and the product tour Linking accounts Connect banks with Plaid, sync, reconnect, Sandbox Home, spending & budgets Net worth, cash flow, categories, rules, budgets Recurring, autopay & alerts Subscriptions, bills, autopay coverage, ntfy push Cash & emergency fund Liquid cash, APYs, runway, idle-cash nudges Investments & loans Holdings, performance, exposure, RSU equity, loan payoff Retirement Today's-dollar projections, Simple & tax-aware Detailed mode, RMDs, Roth conversions, Social Security Tax Simple US federal & state estimates (all 50 states + DC), common checks, deadlines Insurance Life and disability policies, PDF upload Estate Beneficiaries, documents, family packet Ask Meld Claude, ChatGPT, Gemini, OpenRouter, or Ollama External agents (MCP) Read-only MCP for Claude Code, Cursor, and others Setup that isn't a product screen: Phone access over Tailscale · Docker self-hosting · Privacy · Security To report a bug, suggest a feature, or share general feedback, open Send feedback from the account menu, Settings → About Meld, or the desktop Help menu—or use the feedback form (no GitHub account needed)."
   },
   {
     "isPage": true,
@@ -1157,7 +1157,7 @@
     "group": "Developers",
     "heading": "Before you start",
     "url": "contributing/#before-you-start",
-    "text": "For anything bigger than a bug fix, open an issue first so we can agree on the approach. Meld is single-user and local-first on purpose. Changes that send more data to outside services, or add accounts, telemetry or a hosted backend, are unlikely to be accepted. Never paste real financial data, Plaid keys or .env contents into issues or PRs. Use Plaid Sandbox data for screenshots and repros."
+    "text": "For anything bigger than a bug fix, open an issue first so we can agree on the approach. Don't have a GitHub account, or want to share general feedback, a rating, or a private note? Use the feedback form instead of opening a GitHub issue. Meld is single-user and local-first on purpose. Changes that send more data to outside services, or add accounts, telemetry or a hosted backend, are unlikely to be accepted. Never paste real financial data, Plaid keys or .env contents into issues or PRs. Use Plaid Sandbox data for screenshots and repros."
   },
   {
     "isPage": false,

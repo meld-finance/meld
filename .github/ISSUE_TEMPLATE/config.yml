@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Send feedback (no GitHub account needed)
+    url: https://tally.so/r/VpJD5M?source=github
+    about: Share general feedback, a rating, or a private note via Tally instead of opening a public issue.
   - name: Report a security problem
     url: https://github.com/meld-finance/meld/security/advisories/new
     about: Please report vulnerabilities privately, not in a public issue.

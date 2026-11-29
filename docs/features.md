@@ -38,3 +38,5 @@ Five tabs:
 | [External agents (MCP)](features/mcp.md) | Read-only MCP for Claude Code, Cursor, and others |
 
 Setup that isn't a product screen: [Phone access over Tailscale](phone-access.md) · [Docker self-hosting](docker.md) · [Privacy](../PRIVACY.md) · [Security](../SECURITY.md)
+
+To report a bug, suggest a feature, or share general feedback, open **Send feedback** from the account menu, **Settings → About Meld**, or the desktop **Help** menu—or use the [feedback form](https://tally.so/r/VpJD5M?source=docs) (no GitHub account needed).

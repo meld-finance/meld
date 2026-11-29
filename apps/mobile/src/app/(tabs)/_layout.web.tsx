@@ -133,6 +133,12 @@ function Sidebar({ compact, children, style: _style, ...props }: TabListProps & 
               <ThemedText type="small" themeColor="tint" accessibilityRole="link" onPress={() => void Linking.openURL(DOCS_URL)}>
                 Docs
               </ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                ·
+              </ThemedText>
+              <ThemedText type="small" themeColor="tint" accessibilityRole="link" onPress={() => router.push('/feedback')}>
+                Feedback
+              </ThemedText>
             </View>
           </>
         )}
@@ -374,6 +380,14 @@ function TopBar({ phone }: { phone: boolean }) {
               What’s new
             </MenuItem>
             <MenuItem
+              icon="message"
+              onPress={() => {
+                setOpen(false);
+                router.push('/feedback');
+              }}>
+              Send feedback
+            </MenuItem>
+            <MenuItem
               icon="arrowUpRight"
               onPress={() => {
                 setOpen(false);
@@ -458,7 +472,7 @@ const styles = StyleSheet.create({
   footer: { marginTop: 'auto', gap: Spacing.three },
   footerCompact: { alignItems: 'center' },
   tagline: { paddingHorizontal: Spacing.two },
-  footerLinks: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingHorizontal: Spacing.two },
+  footerLinks: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two, paddingHorizontal: Spacing.two },
   themeToggle: { flexDirection: 'row', borderWidth: 1, borderRadius: Spacing.five, padding: Spacing.half, gap: Spacing.half },
   themeOption: { padding: Spacing.two, borderRadius: Spacing.five, alignItems: 'center' },
   themeOptionWide: { flex: 1 },
