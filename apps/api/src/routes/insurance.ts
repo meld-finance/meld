@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import multipart from '@fastify/multipart';
 import {
   InsurancePolicyInput,
   maskPolicyNumber,
@@ -10,21 +9,20 @@ import { and, eq, lt, notExists } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { requireAI } from '../ai/provider';
 import type { Db } from '../db/client';
-import { documents, equityGrants, estateDocuments, insurancePolicies } from '../db/schema';
+import { chatAttachments, documents, equityGrants, estateDocuments, insurancePolicies } from '../db/schema';
 import { encrypt } from '../lib/crypto';
 import { HttpError, IdParams, parse } from '../lib/http';
 import type { AppDeps } from '../server';
 import { listPolicies } from '../services/insurance';
 import type { DocumentStorage } from '../storage';
 
-const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
-
-/** A document no policy, estate document, or equity grant references. */
+/** A document no policy, estate document, equity grant, or chat message references. */
 const unreferenced = (db: Db) =>
   and(
     notExists(db.select().from(insurancePolicies).where(eq(insurancePolicies.documentId, documents.id))),
     notExists(db.select().from(estateDocuments).where(eq(estateDocuments.documentId, documents.id))),
     notExists(db.select().from(equityGrants).where(eq(equityGrants.documentId, documents.id))),
+    notExists(db.select().from(chatAttachments).where(eq(chatAttachments.documentId, documents.id))),
   );
 
 /** Removes a document once nothing references it. */
@@ -71,7 +69,6 @@ export async function storeUploadedPdf(req: FastifyRequest, db: Db, storage: Doc
 
 export async function registerInsuranceRoutes(app: FastifyInstance, { db: initialDb, ai, env, storage, runtime }: AppDeps) {
   const getDb = () => runtime?.getDb() ?? initialDb;
-  await app.register(multipart, { limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } });
 
   async function getPolicy(db: Db, id: string) {
     const [policy] = await listPolicies(db, eq(insurancePolicies.id, id));

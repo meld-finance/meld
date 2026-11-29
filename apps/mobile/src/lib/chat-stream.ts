@@ -15,6 +15,7 @@ export async function streamChatMessage(
   model: string | null,
   onEvent: (event: ChatStreamEvent) => void,
   signal?: AbortSignal,
+  attachmentIds?: string[],
 ): Promise<void> {
   const token = getAuthToken();
   const res = await fetch(`${API_URL}/chat/sessions/${sessionId}/messages`, {
@@ -24,7 +25,11 @@ export async function streamChatMessage(
       Accept: 'text/event-stream',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
-    body: JSON.stringify({ text, ...(model ? { model } : {}) }),
+    body: JSON.stringify({
+      text,
+      ...(model ? { model } : {}),
+      ...(attachmentIds?.length ? { attachmentIds } : {}),
+    }),
     signal,
   });
   if (res.status === 401) notifyUnauthorized();

@@ -1,5 +1,13 @@
-import type { KeyTestResult, PropertyEstimate, SecurityProfile, VehicleDetails, VehicleEstimate } from '@meld/shared';
+import { isChatImageMimeType, type KeyTestResult, type PropertyEstimate, type SecurityProfile, type VehicleDetails, type VehicleEstimate } from '@meld/shared';
 import { z } from 'zod';
+import {
+  attachmentMeta,
+  DEFAULT_ATTACHMENT_PROMPT,
+  formatTextAttachment,
+  omittedAttachmentNote,
+  resolveTurnAttachments,
+  type ResolvedAttachment,
+} from '../lib/chat-attachments';
 import { HttpError } from '../lib/http';
 import { localDate } from '../lib/networth';
 import { MAX_TOOL_ROUNDS, runTool, toolLabel, toToolJsonSchema, type ChatTool } from './chat-tools';
@@ -51,7 +59,7 @@ type ReasoningDetail = { type: string; index?: number; text?: string; summary?: 
 type ToolCall = { id: string; type: 'function'; function: { name: string; arguments: string } };
 type Message = {
   role: 'system' | 'user' | 'assistant' | 'tool';
-  content: string | null;
+  content: string | ContentPart[] | null;
   tool_calls?: ToolCall[];
   tool_call_id?: string;
   reasoning_details?: ReasoningDetail[];
@@ -71,7 +79,10 @@ type CatalogModel = {
   supported_parameters?: string[];
   architecture?: { input_modalities?: string[] };
 };
-type ContentPart = { type: 'text'; text: string } | { type: 'file'; file: { filename: string; file_data: string } };
+type ContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } }
+  | { type: 'file'; file: { filename: string; file_data: string } };
 type Completion = {
   choices?: {
     message?: { content?: string | null; refusal?: string | null; annotations?: { type?: string }[] };
@@ -130,10 +141,70 @@ function toToolDefinition(t: ChatTool) {
   return { type: 'function', function: { name: t.name, description: t.description, parameters: toToolJsonSchema(t.input) } };
 }
 
-/** Earlier turns from another provider are replayed as plain text. */
-function toMessages(m: StoredChatMessage): Message[] {
-  if (m.content.provider === PROVIDER) return m.content.native as Message[];
-  return m.content.display?.text ? [{ role: m.role, content: m.content.display.text }] : [];
+function hasBinaryAttachment(m: StoredChatMessage): boolean {
+  const isBinary = (mimeType: string) => isChatImageMimeType(mimeType) || mimeType === 'application/pdf';
+  return (
+    (m.content.display?.attachments ?? []).some((a) => isBinary(a.mimeType)) ||
+    (m.attachments ?? []).some((a) => isBinary(a.mimeType))
+  );
+}
+
+function buildOpenRouterUserMessage(
+  text: string,
+  resolved: ResolvedAttachment[],
+  inputs?: string[],
+): { message: Message; hasPdf: boolean } {
+  if (!resolved.length) return { message: { role: 'user', content: text }, hasPdf: false };
+  const parts: ContentPart[] = [];
+  let hasPdf = false;
+  for (const item of resolved) {
+    if (item.kind === 'unavailable') {
+      parts.push({ type: 'text', text: omittedAttachmentNote(item.meta, 'unavailable') });
+      continue;
+    }
+    const att = item.attachment;
+    if (isChatImageMimeType(att.mimeType)) {
+      if (inputs && !inputs.includes('image')) {
+        parts.push({ type: 'text', text: omittedAttachmentNote(att, 'unsupported') });
+      } else {
+        parts.push({ type: 'image_url', image_url: { url: `data:${att.mimeType};base64,${att.data.toString('base64')}` } });
+      }
+    } else if (att.mimeType === 'application/pdf') {
+      if (inputs && !inputs.includes('file')) {
+        parts.push({ type: 'text', text: omittedAttachmentNote(att, 'unsupported') });
+      } else {
+        hasPdf = true;
+        parts.push({
+          type: 'file',
+          file: { filename: att.filename, file_data: `data:application/pdf;base64,${att.data.toString('base64')}` },
+        });
+      }
+    } else {
+      parts.push({ type: 'text', text: formatTextAttachment(att) });
+    }
+  }
+  parts.push({ type: 'text', text: text || DEFAULT_ATTACHMENT_PROMPT });
+  return { message: { role: 'user', content: parts }, hasPdf };
+}
+
+/** Earlier turns from another provider are replayed as plain text; user messages with attachments are hydrated. */
+function toMessages(m: StoredChatMessage, inputs?: string[]): { messages: Message[]; hasPdf: boolean } {
+  if (m.role === 'user' && m.content.display !== null) {
+    const hasAttachments = (m.content.display.attachments?.length ?? 0) > 0 || (m.attachments?.length ?? 0) > 0;
+    if (hasAttachments) {
+      const built = buildOpenRouterUserMessage(
+        m.content.display.text,
+        resolveTurnAttachments(m.content.display.attachments, m.attachments),
+        inputs,
+      );
+      return { messages: [built.message], hasPdf: built.hasPdf };
+    }
+  }
+  if (m.content.provider === PROVIDER) return { messages: m.content.native as Message[], hasPdf: false };
+  return {
+    messages: m.content.display?.text ? [{ role: m.role, content: m.content.display.text }] : [],
+    hasPdf: false,
+  };
 }
 
 function parseArguments(args: string): unknown {
@@ -403,18 +474,55 @@ export class OpenRouterProvider implements AIProvider {
     }
   }
 
-  async chat({ model, system, snapshot, history, userText, tools, onEvent, signal }: ChatTurnInput): Promise<ChatTurnResult> {
+  async chat({ model, system, snapshot, history, userText, attachments, tools, onEvent, signal }: ChatTurnInput): Promise<ChatTurnResult> {
     const toolDefs = tools.map(toToolDefinition);
     const toolsByName = new Map(tools.map((t) => [t.name, t]));
-    const userMessage: Message = { role: 'user', content: userText };
-    const messages: Message[] = [{ role: 'system', content: `${system}\n\n${snapshot}` }, ...history.flatMap(toMessages), userMessage];
+    const needsCatalog =
+      (attachments ?? []).some((a) => isChatImageMimeType(a.mimeType) || a.mimeType === 'application/pdf') ||
+      history.some(hasBinaryAttachment);
+    const catalog = needsCatalog ? await this.loadCatalog() : null;
+    const inputs = catalog?.get(model)?.architecture?.input_modalities;
+    if ((attachments ?? []).some((a) => isChatImageMimeType(a.mimeType)) && inputs && !inputs.includes('image')) {
+      throw new HttpError(422, `${model} can’t read images or screenshots. Pick a vision-capable model.`);
+    }
+    if ((attachments ?? []).some((a) => a.mimeType === 'application/pdf') && inputs && !inputs.includes('file')) {
+      throw new HttpError(422, `${model} can’t read PDFs. Pick a model that supports files, or attach a screenshot.`);
+    }
+
+    let usesPdf = false;
+    const historyMessages: Message[] = [];
+    for (const item of history) {
+      const converted = toMessages(item, inputs);
+      usesPdf ||= converted.hasPdf;
+      historyMessages.push(...converted.messages);
+    }
+    const current = buildOpenRouterUserMessage(userText, resolveTurnAttachments(undefined, attachments), inputs);
+    usesPdf ||= current.hasPdf;
+    const storedUserMessage: Message = { role: 'user', content: userText };
+    const meta = attachmentMeta(attachments);
+    const messages: Message[] = [{ role: 'system', content: `${system}\n\n${snapshot}` }, ...historyMessages, current.message];
     const stored: StoredChatMessage[] = [
-      { role: 'user', content: { provider: PROVIDER, native: [userMessage], display: { text: userText, lookups: [] } } },
+      {
+        role: 'user',
+        content: {
+          provider: PROVIDER,
+          native: [storedUserMessage],
+          display: { text: userText, lookups: [], ...(meta.length ? { attachments: meta } : {}) },
+        },
+      },
     ];
     let streamedText = false;
 
     for (let step = 0; step < MAX_TOOL_ROUNDS; step++) {
-      const baseBody = { model, messages, tools: toolDefs, stream: true, provider: PRIVACY };
+      const baseBody = {
+        model,
+        messages,
+        tools: toolDefs,
+        stream: true,
+        provider: PRIVACY,
+        // `native` hands PDFs directly to the model rather than routing through a third-party OCR service.
+        ...(usesPdf ? { plugins: [{ id: 'file-parser', pdf: { engine: 'native' } }] } : {}),
+      };
       const tuned = !this.noReasoning.has(model);
       let res = await this.post(tuned ? { ...baseBody, reasoning: { effort: 'low' } } : baseBody, signal);
       if (res.status === 400 && tuned) {

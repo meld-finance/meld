@@ -1,6 +1,6 @@
-import type { ChatMessageView } from '@meld/shared';
+import type { ChatAttachment, ChatMessageView } from '@meld/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 
 import { Button } from '@/components/button';
+import { MessageAttachments } from '@/components/chat/attachment-views';
 import { privacyNote } from '@/components/chat/model-picker';
 import { PromptComposer } from '@/components/chat/prompt-composer';
 import { Icon } from '@/components/icon';
@@ -19,13 +20,22 @@ import { Markdown } from '@/components/markdown';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useAccents } from '@/hooks/use-accents';
+import { useChatAttachments } from '@/hooks/use-chat-attachments';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
+import { useWebFileDrop } from '@/hooks/use-web-file-drop';
 import { useChatModel } from '@/lib/chat-model';
 import { streamChatMessage } from '@/lib/chat-stream';
 import { keys, useChatSession } from '@/lib/queries';
 
-type Pending = { question: string; text: string; lookups: string[]; error: string | null; streaming: boolean };
+type Pending = {
+  question: string;
+  attachments: ChatAttachment[];
+  text: string;
+  lookups: string[];
+  error: string | null;
+  streaming: boolean;
+};
 
 export type ConversationState = { title: string; streaming: boolean };
 
@@ -33,31 +43,48 @@ type Props = {
   id: string;
   /** Sent once, as soon as the session has loaded. */
   initialQuestion?: string;
+  initialAttachments?: ChatAttachment[];
   onInitialSent?: () => void;
   header: (state: ConversationState) => ReactNode;
 };
 
+function attachmentTitleFallback(attachments?: ChatAttachment[]): string | undefined {
+  const first = attachments?.[0]?.filename;
+  if (!first) return undefined;
+  return attachments!.length > 1 ? `${first} (+${attachments!.length - 1} more)` : first;
+}
+
 /** A chat session's messages and composer; shared by the full-page chat, Ask Meld desktop pane, and side panel. */
-export function Conversation({ id, initialQuestion, onInitialSent, header }: Props) {
+export function Conversation({ id, initialQuestion, initialAttachments, onInitialSent, header }: Props) {
   const theme = useTheme();
+  const accents = useAccents();
   const qc = useQueryClient();
   const session = useChatSession(id);
   const chatModel = useChatModel();
+  const attachments = useChatAttachments();
   const [input, setInput] = useState('');
   const [pending, setPending] = useState<Pending | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const paneRef = useRef<ComponentRef<typeof View>>(null);
   const sentInitial = useRef(false);
   const streamingRef = useRef(false);
   const modelId = chatModel.current?.id ?? null;
 
+  const isDragging = useWebFileDrop(
+    paneRef,
+    !(pending?.streaming ?? false) && attachments.canAddMore,
+    (files) => void attachments.addWebFiles(files, false),
+  );
+
   const send = useCallback(
-    async (text: string) => {
+    async (text: string, explicitAttachments?: ChatAttachment[]) => {
       const question = text.trim();
-      if (!question || streamingRef.current) return;
+      const attached = explicitAttachments ?? attachments.consumeReady();
+      if ((!question && !attached.length) || streamingRef.current) return;
       streamingRef.current = true;
-      setInput('');
-      setPending({ question, text: '', lookups: [], error: null, streaming: true });
+      if (!explicitAttachments) setInput('');
+      setPending({ question, attachments: attached, text: '', lookups: [], error: null, streaming: true });
       const abort = new AbortController();
       abortRef.current = abort;
       try {
@@ -86,6 +113,7 @@ export function Conversation({ id, initialQuestion, onInitialSent, header }: Pro
             }
           },
           abort.signal,
+          attached.map((a) => a.id),
         );
       } catch (err) {
         const stopped = abort.signal.aborted;
@@ -95,29 +123,33 @@ export function Conversation({ id, initialQuestion, onInitialSent, header }: Pro
         streamingRef.current = false;
       }
     },
-    [id, modelId, qc],
+    [attachments, id, modelId, qc],
   );
 
   useEffect(() => {
-    if (!initialQuestion || sentInitial.current || !session.data) return;
+    if ((!initialQuestion && !initialAttachments?.length) || sentInitial.current || !session.data) return;
     sentInitial.current = true;
     onInitialSent?.();
-    void send(initialQuestion);
-  }, [initialQuestion, onInitialSent, send, session.data]);
+    void send(initialQuestion ?? '', initialAttachments ?? []);
+  }, [initialAttachments, initialQuestion, onInitialSent, send, session.data]);
 
   function retry() {
     if (!pending) return;
-    const question = pending.question;
+    const { question, attachments: retryAttachments } = pending;
     setPending(null);
-    void send(question);
+    void send(question, retryAttachments);
   }
 
   const messages = session.data?.messages ?? [];
   const streaming = pending?.streaming ?? false;
-  const title = session.data?.title ?? pending?.question ?? initialQuestion ?? 'New conversation';
+  const title =
+    session.data?.title ??
+    (pending ? pending.question || attachmentTitleFallback(pending.attachments) : undefined) ??
+    (initialQuestion || attachmentTitleFallback(initialAttachments)) ??
+    'New conversation';
 
   return (
-    <View style={styles.fill}>
+    <View ref={paneRef} style={styles.fill}>
       {header({ title, streaming })}
 
       <ScrollView
@@ -132,7 +164,7 @@ export function Conversation({ id, initialQuestion, onInitialSent, header }: Pro
         ))}
         {pending && (
           <>
-            <UserBubble text={pending.question} />
+            <UserBubble text={pending.question} attachments={pending.attachments} />
             <View style={styles.assistant}>
               <AssistantBadge />
               <Lookups labels={pending.lookups} />
@@ -179,18 +211,33 @@ export function Conversation({ id, initialQuestion, onInitialSent, header }: Pro
             streaming={streaming}
             onStop={() => abortRef.current?.abort()}
             openModelPickerUp
+            attachments={attachments}
+            dropManagedExternally
           />
           <ThemedText type="small" themeColor="textSecondary" style={styles.note}>
             {privacyNote(chatModel.current)} Not professional financial, tax or legal advice.
           </ThemedText>
         </View>
       </View>
+
+      {isDragging && (
+        <View
+          pointerEvents="none"
+          style={[styles.paneDropOverlay, { backgroundColor: accents.blue.bg, borderColor: theme.tint }]}>
+          <View style={[styles.paneDropPill, { backgroundColor: theme.backgroundElement, borderColor: theme.tint }]}>
+            <Icon name="paperclip" size={20} color={accents.blue.fg} />
+            <ThemedText type="smallBold" style={{ color: accents.blue.fg }}>
+              Drop files or screenshots to attach
+            </ThemedText>
+          </View>
+        </View>
+      )}
     </View>
   );
 }
 
 function Message({ message: m }: { message: ChatMessageView }) {
-  if (m.role === 'user') return <UserBubble text={m.text} />;
+  if (m.role === 'user') return <UserBubble text={m.text} attachments={m.attachments} />;
   return (
     <View style={styles.assistant}>
       <AssistantBadge />
@@ -223,15 +270,25 @@ const DARK_USER_SMOOTHING: TextStyle | undefined =
       } as TextStyle)
     : { letterSpacing: 0.1 };
 
-function UserBubble({ text }: { text: string }) {
+function UserBubble({ text, attachments = [] }: { text: string; attachments?: ChatAttachment[] }) {
   const accents = useAccents();
   const dark = useColorScheme() === 'dark';
   const borderColor = dark ? 'rgba(127, 168, 255, 0.22)' : 'rgba(37, 99, 235, 0.14)';
-  return (
-    <View style={[styles.user, { backgroundColor: accents.blue.bg, borderColor }]}>
+
+  const bubble = text ? (
+    <View style={[styles.user, !!attachments.length && styles.userInGroup, { backgroundColor: accents.blue.bg, borderColor }]}>
       <ThemedText themeColor="text" style={[styles.userText, dark && DARK_USER_SMOOTHING]}>
         {text}
       </ThemedText>
+    </View>
+  ) : null;
+
+  if (!attachments.length) return bubble;
+
+  return (
+    <View style={styles.userGroup}>
+      <MessageAttachments attachments={attachments} align="end" />
+      {bubble}
     </View>
   );
 }
@@ -254,9 +311,15 @@ function Lookups({ labels }: { labels: string[] }) {
 export const chatColumn = { width: '100%', maxWidth: 740, alignSelf: 'center' } as const;
 
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
+  fill: { flex: 1, position: 'relative' },
   loader: { marginVertical: Spacing.three },
   messages: { ...chatColumn, padding: Spacing.four, gap: 28, flexGrow: 1 },
+  userGroup: {
+    alignSelf: 'flex-end',
+    alignItems: 'flex-end',
+    maxWidth: '82%',
+    gap: 8,
+  },
   user: {
     alignSelf: 'flex-end',
     maxWidth: '82%',
@@ -266,7 +329,32 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     borderBottomRightRadius: 6,
   },
+  userInGroup: { maxWidth: '100%' },
   userText: { fontSize: 15, lineHeight: 23, fontWeight: '400' },
+  paneDropOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    borderRadius: 16,
+    margin: Spacing.two,
+    alignItems: 'center',
+    justifyContent: 'center',
+    opacity: 0.94,
+    zIndex: 20,
+  },
+  paneDropPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: Spacing.four,
+    paddingVertical: Spacing.two + Spacing.half,
+  },
   assistant: { gap: 10 },
   assistantHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   assistantIcon: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },

@@ -947,6 +947,14 @@
     "isPage": false,
     "pageTitle": "Ask Meld",
     "group": "Features & Guide",
+    "heading": "Files and screenshots",
+    "url": "features/ask-meld/#files-and-screenshots",
+    "text": "You can attach screenshots, PDFs, or data files directly in Ask Meld (both the main Ask Meld screen and the side panel) to ask questions about a statement, paystub, receipt, portfolio screenshot, or CSV export: How to attach: click the paperclip button in the composer, paste a screenshot or image directly from your clipboard (Cmd+V / Ctrl+V), or drag and drop files onto the composer or conversation (up to 5 attachments per message, 20 MB total per message). Supported types & limits: screenshots and images (PNG, JPEG, WebP, GIF up to 5 MB each; oversized web/desktop screenshots are automatically scaled down), PDFs (up to 20 MB), and text/data files (CSV, TSV, TXT, Markdown, JSON up to 512 KB). Model support: Claude, ChatGPT plan models, and multimodal OpenRouter models read images, PDFs, and text files (OpenRouter uses native PDF parsing with no third-party OCR service). Local Ollama models read text files, and vision-capable Ollama models read images; PDFs require a cloud model. Storage & cleanup: attachments are stored encrypted on disk (ENCRYPTION_KEY) alongside your other uploaded documents, never duplicated as base64 in chat history, and deleted automatically when you remove an unsent attachment or delete the conversation."
+  },
+  {
+    "isPage": false,
+    "pageTitle": "Ask Meld",
+    "group": "Features & Guide",
     "heading": "Progressive context & tools",
     "url": "features/ask-meld/#progressive-context--tools",
     "text": "Each new conversation starts with a tiny orientation summary (net worth totals, account/policy/alert counts, basic profile, and the page you asked from) rather than dumping every account and policy upfront. The AI then fetches only what your question needs through read-only, summary-first tools (get_financial_overview, get_accounts, filtered get_holdings, get_net_worth with 30d/90d/YTD/1y deltas and optional sampled history, transactions, spending/budgets, loans, specialist planning tools like get_tax_plan, get_retirement_plan, get_estate_plan, get_recurring, get_cash_plan, get_insurance_policies, and get_equity_grants, plus get_meld_docs). get_meld_docs is deferred and searches Meld's own docs section-by-section on demand (generated from the repository's canonical Markdown docs by npm run docs:build, keeping it in sync with the documentation while keeping context minimal). Ask Meld is read-only and can't change anything."
@@ -997,7 +1005,7 @@
     "group": "Features & Guide",
     "heading": "Privacy",
     "url": "features/ask-meld/#privacy",
-    "text": "With a Claude model, your question and the data the AI looks up are sent to Anthropic, or to OpenAI with a ChatGPT model, or to OpenRouter and the model's provider with an OpenRouter model (only providers that don't store or train on prompts); with a local Ollama model they stay on your machine. Long digit runs (account, card and policy numbers) are masked first either way. See PRIVACY.md."
+    "text": "With a Claude model, your question, any files or screenshots you attach, and the data the AI looks up are sent to Anthropic, or to OpenAI with a ChatGPT model, or to OpenRouter and the model's provider with an OpenRouter model (only providers that don't store or train on prompts); with a local Ollama model they stay on your machine. Long digit runs (account, card and policy numbers) are masked first in Meld data either way. See PRIVACY.md."
   },
   {
     "isPage": false,
@@ -1077,7 +1085,7 @@
     "group": "Privacy & Security",
     "heading": "What's protected on disk",
     "url": "privacy/#whats-protected-on-disk",
-    "text": "Plaid access tokens, full account and policy numbers kept for the family packet, uploaded insurance, equity and estate PDFs, Plaid, Anthropic and OpenRouter keys saved from the app, and your ChatGPT sign-in are encrypted (AES-256-GCM) with ENCRYPTION_KEY. The Mac app makes that key on first run and keeps it in your macOS Keychain (Windows: Credential Manager); Docker reads it from .env. A copy of the data or documents folder can't be opened without it. The passphrase you choose in the app is stored only as a salted scrypt hash. Everything else (transactions, balances, holdings) is stored unencrypted in the database, protected by your computer's own security. Turn on full-disk encryption (FileVault on macOS, BitLocker on Windows) if you haven't already. With Docker, .env holds your secrets. scripts/setup.sh creates it readable only by you; don't commit or share it."
+    "text": "Plaid access tokens, full account and policy numbers kept for the family packet, uploaded insurance, equity and estate PDFs, Ask Meld chat attachments, Plaid, Anthropic and OpenRouter keys saved from the app, and your ChatGPT sign-in are encrypted (AES-256-GCM) with ENCRYPTION_KEY. The Mac app makes that key on first run and keeps it in your macOS Keychain (Windows: Credential Manager); Docker reads it from .env. A copy of the data or documents folder can't be opened without it. The passphrase you choose in the app is stored only as a salted scrypt hash. Everything else (transactions, balances, holdings) is stored unencrypted in the database, protected by your computer's own security. Turn on full-disk encryption (FileVault on macOS, BitLocker on Windows) if you haven't already. With Docker, .env holds your secrets. scripts/setup.sh creates it readable only by you; don't commit or share it."
   },
   {
     "isPage": false,

@@ -1,3 +1,4 @@
+import type { ChatAttachment } from '@meld/shared';
 import { usePathname } from 'expo-router';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useWindowDimensions } from 'react-native';
@@ -15,7 +16,7 @@ const WIDTH_KEY = 'chatPanelWidth';
 /** Below this window width the panel always covers the page; docked, the page would be too cramped. */
 const DOCK_MIN_WIDTH = 1100;
 
-type Chat = { id: string; question?: string };
+type Chat = { id: string; question?: string; attachments?: ChatAttachment[] };
 
 type ChatPanel = {
   /** Whether the panel is showing; with no `chat` it shows questions about the current page. */
@@ -29,7 +30,7 @@ type ChatPanel = {
   width: number;
   /** Resizes the docked panel; `save` remembers the width for next time (on drag end, not every move). */
   setWidth: (width: number, save?: boolean) => void;
-  open: (id: string, question?: string) => void;
+  open: (id: string, question?: string, attachments?: ChatAttachment[]) => void;
   /** Opens the panel's start view: questions about the current page. */
   openHome: () => void;
   /** Leaves the conversation for the start view, keeping the panel open. */
@@ -79,9 +80,9 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
         setRawWidth(clamped);
         if (save) void prefs.set(WIDTH_KEY, String(Math.round(clamped)));
       },
-      open: (id, question) => {
+      open: (id, question, attachments) => {
         setIsOpen(true);
-        setChat({ id, question });
+        setChat({ id, question, attachments });
       },
       openHome: () => {
         setIsOpen(true);

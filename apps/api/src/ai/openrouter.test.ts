@@ -157,6 +157,72 @@ describe('OpenRouterProvider.chat', () => {
     expect((await provider.chat(turn())).outcome).toBe('truncated');
     expect((await provider.chat(turn())).outcome).toBe('refused');
   });
+
+  it('sends images, PDFs (with native pdf plugin), and text files, checks model modalities, and never stores base64', async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2]);
+    const pdf = Buffer.from('%PDF-1.7\ndoc');
+    const csv = Buffer.from('a,b\n1,2');
+    const attachments = [
+      { id: 'att-1', filename: 'shot.png', mimeType: 'image/png', sizeBytes: png.length, data: png },
+      { id: 'att-2', filename: 'stmt.pdf', mimeType: 'application/pdf', sizeBytes: pdf.length, data: pdf },
+      { id: 'att-3', filename: 'rows.csv', mimeType: 'text/csv', sizeBytes: csv.length, data: csv },
+    ];
+
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.endsWith('/models')) {
+          return Response.json({
+            data: [
+              { id: 'google/gemini-4-carbon', architecture: { input_modalities: ['text', 'image', 'file'] } },
+              { id: 'acme/text-only', architecture: { input_modalities: ['text'] } },
+            ],
+          });
+        }
+        bodies.push(JSON.parse(init!.body as string));
+        return sse([delta({ content: 'Looks good.' }, 'stop')]);
+      }),
+    );
+
+    const provider = new OpenRouterProvider('k', ['google/gemini-4-carbon', 'acme/text-only']);
+    const result = await provider.chat({ ...turn(), userText: '', attachments });
+
+    expect(bodies[0]!.plugins).toEqual([{ id: 'file-parser', pdf: { engine: 'native' } }]);
+    const sentMsg = (bodies[0]!.messages as { role: string; content: unknown[] }[]).at(-1)!;
+    expect(sentMsg.content).toEqual([
+      { type: 'image_url', image_url: { url: `data:image/png;base64,${png.toString('base64')}` } },
+      { type: 'file', file: { filename: 'stmt.pdf', file_data: `data:application/pdf;base64,${pdf.toString('base64')}` } },
+      { type: 'text', text: '<attached_file name="rows.csv" type="text/csv">\na,b\n1,2\n</attached_file>' },
+      { type: 'text', text: expect.stringContaining('review what I attached') },
+    ]);
+    expect(JSON.stringify(result.messages[0])).not.toContain(png.toString('base64'));
+    expect(JSON.stringify(result.messages[0])).not.toContain(pdf.toString('base64'));
+
+    // Rejects image/PDF sent directly to a text-only model.
+    await expect(
+      provider.chat({ ...turn(), model: 'acme/text-only', attachments: [attachments[0]!] }),
+    ).rejects.toThrow('can’t read images');
+    await expect(
+      provider.chat({ ...turn(), model: 'acme/text-only', attachments: [attachments[1]!] }),
+    ).rejects.toThrow('can’t read PDFs');
+
+    // Replays history to a text-only model with unsupported binary attachments omitted (and no PDF plugin).
+    await provider.chat({
+      ...turn(),
+      model: 'acme/text-only',
+      history: [{ ...result.messages[0]!, attachments }, result.messages[1]!],
+    });
+    const textOnlyBody = bodies.at(-1)!;
+    expect(textOnlyBody).not.toHaveProperty('plugins');
+    const replayedMsg = (textOnlyBody.messages as { role: string; content: unknown[] }[])[1]!;
+    expect(replayedMsg.content).toEqual([
+      { type: 'text', text: expect.stringContaining('not supported by the current model') },
+      { type: 'text', text: expect.stringContaining('not supported by the current model') },
+      { type: 'text', text: '<attached_file name="rows.csv" type="text/csv">\na,b\n1,2\n</attached_file>' },
+      { type: 'text', text: expect.stringContaining('review what I attached') },
+    ]);
+  });
 });
 
 describe('OpenRouterProvider.listChatModels', () => {

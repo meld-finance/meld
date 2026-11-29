@@ -45,7 +45,7 @@ describe('lookupMeldDocs', () => {
       tip: string;
     };
     expect(res.guides).toHaveLength(USER_FACING_GUIDE_SLUGS.length);
-    expect(JSON.stringify(res).length).toBeLessThan(13000);
+    expect(JSON.stringify(res).length).toBeLessThan(15000);
     expect(JSON.stringify(res)).not.toContain('"content"');
   });
 
@@ -91,7 +91,7 @@ describe('lookupMeldDocs', () => {
     };
     expect(res.guides).toHaveLength(USER_FACING_GUIDE_SLUGS.length);
     expect(res.sections.map((s) => s.id)).toEqual(['features#overview']);
-    expect(JSON.stringify(res).length).toBeLessThan(13000);
+    expect(JSON.stringify(res).length).toBeLessThan(15000);
   });
 
   it.each([

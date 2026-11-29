@@ -1,3 +1,12 @@
+import { isChatImageMimeType } from '@meld/shared';
+import {
+  attachmentMeta,
+  DEFAULT_ATTACHMENT_PROMPT,
+  formatTextAttachment,
+  omittedAttachmentNote,
+  resolveTurnAttachments,
+  type ResolvedAttachment,
+} from '../lib/chat-attachments';
 import { HttpError } from '../lib/http';
 import { RESOURCE, type ChatGPTAuth } from './chatgpt-auth';
 import { MAX_TOOL_ROUNDS, runTool, toolLabel, toToolJsonSchema, type ChatTool } from './chat-tools';
@@ -47,8 +56,39 @@ function toFunctionTool(t: ChatTool) {
   return { type: 'function', name: t.name, description: t.description, parameters: toToolJsonSchema(t.input), strict: false };
 }
 
-/** Earlier turns from another provider are replayed as plain text. */
+function buildUserItem(text: string, resolved: ResolvedAttachment[]): Item {
+  if (!resolved.length) return { role: 'user', content: text };
+  const parts: Record<string, unknown>[] = [];
+  for (const item of resolved) {
+    if (item.kind === 'unavailable') {
+      parts.push({ type: 'input_text', text: omittedAttachmentNote(item.meta, 'unavailable') });
+      continue;
+    }
+    const att = item.attachment;
+    if (isChatImageMimeType(att.mimeType)) {
+      parts.push({ type: 'input_image', image_url: `data:${att.mimeType};base64,${att.data.toString('base64')}` });
+    } else if (att.mimeType === 'application/pdf') {
+      parts.push({
+        type: 'input_file',
+        filename: att.filename,
+        file_data: `data:application/pdf;base64,${att.data.toString('base64')}`,
+      });
+    } else {
+      parts.push({ type: 'input_text', text: formatTextAttachment(att) });
+    }
+  }
+  parts.push({ type: 'input_text', text: text || DEFAULT_ATTACHMENT_PROMPT });
+  return { role: 'user', content: parts };
+}
+
+/** Earlier turns from another provider are replayed as plain text; user messages with attachments are hydrated. */
 function toItems(m: StoredChatMessage): Item[] {
+  if (m.role === 'user' && m.content.display !== null) {
+    const hasAttachments = (m.content.display.attachments?.length ?? 0) > 0 || (m.attachments?.length ?? 0) > 0;
+    if (hasAttachments) {
+      return [buildUserItem(m.content.display.text, resolveTurnAttachments(m.content.display.attachments, m.attachments))];
+    }
+  }
   if (m.content.provider === PROVIDER) return m.content.native as Item[];
   return m.content.display?.text ? [{ role: m.role, content: m.content.display.text }] : [];
 }
@@ -117,7 +157,7 @@ export class ChatGPTProvider implements ChatProvider {
     return res;
   }
 
-  async chat({ model, system, snapshot, history, userText, tools, onEvent, signal }: ChatTurnInput): Promise<ChatTurnResult> {
+  async chat({ model, system, snapshot, history, userText, attachments, tools, onEvent, signal }: ChatTurnInput): Promise<ChatTurnResult> {
     const toolDefs = [
       {
         type: 'namespace',
@@ -127,14 +167,27 @@ export class ChatGPTProvider implements ChatProvider {
       },
     ];
     const toolsByName = new Map(tools.map((t) => [t.name, t]));
-    const userItem: Item = { role: 'user', content: userText };
+    const userItem = buildUserItem(userText, resolveTurnAttachments(undefined, attachments));
+    const storedUserItem: Item = { role: 'user', content: userText };
+    const meta = attachmentMeta(attachments);
     const input: Item[] = [...history.flatMap(toItems), userItem].map(forReplay);
     // Inject the dynamic per-session snapshot into the first user message so `instructions` stays static and cacheable across sessions.
-    if (snapshot && input[0]?.role === 'user' && typeof input[0].content === 'string') {
-      input[0] = { ...input[0], content: `${snapshot}\n\n${input[0].content}` };
+    if (snapshot && input[0]?.role === 'user') {
+      if (typeof input[0].content === 'string') {
+        input[0] = { ...input[0], content: `${snapshot}\n\n${input[0].content}` };
+      } else if (Array.isArray(input[0].content)) {
+        input[0] = { ...input[0], content: [{ type: 'input_text', text: snapshot }, ...input[0].content] };
+      }
     }
     const stored: StoredChatMessage[] = [
-      { role: 'user', content: { provider: PROVIDER, native: [userItem], display: { text: userText, lookups: [] } } },
+      {
+        role: 'user',
+        content: {
+          provider: PROVIDER,
+          native: [storedUserItem],
+          display: { text: userText, lookups: [], ...(meta.length ? { attachments: meta } : {}) },
+        },
+      },
     ];
     let streamedText = false;
 

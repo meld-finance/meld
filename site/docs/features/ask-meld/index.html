@@ -99,7 +99,7 @@
         <h1>Ask Meld</h1>
         <p class="doc-summary">AI chat with Claude, ChatGPT, Gemini, OpenRouter, or local Ollama models.</p>
         <div class="doc-meta">
-          <span class="doc-meta-pill">5 min read</span>
+          <span class="doc-meta-pill">6 min read</span>
           <a class="edit-link" href="https://github.com/meld-finance/meld/blob/main/docs/features/ask-meld.md">View docs/features/ask-meld.md on GitHub ↗</a>
         </div>
       </div>
@@ -109,6 +109,7 @@
           <a class="depth-2" href="#where-to-find-it">Where to find it</a>
           <a class="depth-2" href="#choosing-a-model">Choosing a model</a>
           <a class="depth-2" href="#what-it-answers">What it answers</a>
+          <a class="depth-2" href="#files-and-screenshots">Files and screenshots</a>
           <a class="depth-2" href="#progressive-context--tools">Progressive context &amp; tools</a>
           <a class="depth-2" href="#fast-responses-by-default">Fast responses by default</a>
           <a class="depth-2" href="#pick-the-model">Pick the model</a>
@@ -141,6 +142,17 @@
 
 <p><strong>Ask Meld</strong> answers questions about both your money (spending, debt payoff, investments, tax moves, insurance gaps) and how to use Meld itself (features, screens, calculations, settings, Plaid, phone access, Docker, privacy and security). Answers stream in and conversations are saved. The Ask Meld page organizes past conversations by date in a resizable sidebar with wrapped titles, search, and quick delete, pairs the composer with topic-grouped starters for your finances, planning, and how to use Meld, and lets you switch or continue chats inline on desktop. On web, the sparkle button next to your name opens a chat panel beside the page you're on, with financial and &quot;How Meld works&quot; questions about that page.</p>
 
+<h2 id="files-and-screenshots">Files and screenshots<a class="heading-anchor" href="#files-and-screenshots" aria-label="Link to Files and screenshots">#</a></h2>
+
+<p>You can attach screenshots, PDFs, or data files directly in Ask Meld (both the main Ask Meld screen and the side panel) to ask questions about a statement, paystub, receipt, portfolio screenshot, or CSV export:</p>
+
+<ul>
+<li><strong>How to attach</strong>: click the paperclip button in the composer, paste a screenshot or image directly from your clipboard (<code>Cmd+V</code> / <code>Ctrl+V</code>), or drag and drop files onto the composer or conversation (up to 5 attachments per message, 20 MB total per message).</li>
+<li><strong>Supported types &amp; limits</strong>: screenshots and images (<code>PNG</code>, <code>JPEG</code>, <code>WebP</code>, <code>GIF</code> up to 5 MB each; oversized web/desktop screenshots are automatically scaled down), PDFs (up to 20 MB), and text/data files (<code>CSV</code>, <code>TSV</code>, <code>TXT</code>, <code>Markdown</code>, <code>JSON</code> up to 512 KB).</li>
+<li><strong>Model support</strong>: Claude, ChatGPT plan models, and multimodal OpenRouter models read images, PDFs, and text files (OpenRouter uses native PDF parsing with no third-party OCR service). Local Ollama models read text files, and vision-capable Ollama models read images; PDFs require a cloud model.</li>
+<li><strong>Storage &amp; cleanup</strong>: attachments are stored encrypted on disk (<code>ENCRYPTION_KEY</code>) alongside your other uploaded documents, never duplicated as base64 in chat history, and deleted automatically when you remove an unsent attachment or delete the conversation.</li>
+</ul>
+
 <h2 id="progressive-context--tools">Progressive context &amp; tools<a class="heading-anchor" href="#progressive-context--tools" aria-label="Link to Progressive context &amp; tools">#</a></h2>
 
 <p>Each new conversation starts with a tiny orientation summary (net worth totals, account/policy/alert counts, basic profile, and the page you asked from) rather than dumping every account and policy upfront. The AI then fetches only what your question needs through read-only, summary-first tools (<code>get_financial_overview</code>, <code>get_accounts</code>, filtered <code>get_holdings</code>, <code>get_net_worth</code> with 30d/90d/YTD/1y deltas and optional sampled history, transactions, spending/budgets, loans, specialist planning tools like <code>get_tax_plan</code>, <code>get_retirement_plan</code>, <code>get_estate_plan</code>, <code>get_recurring</code>, <code>get_cash_plan</code>, <code>get_insurance_policies</code>, and <code>get_equity_grants</code>, plus <code>get_meld_docs</code>). <code>get_meld_docs</code> is deferred and searches Meld's own docs section-by-section on demand (generated from the repository's canonical Markdown docs by <code>npm run docs:build</code>, keeping it in sync with the documentation while keeping context minimal). Ask Meld is read-only and can't change anything.</p>
@@ -171,7 +183,7 @@
 
 <h2 id="privacy">Privacy<a class="heading-anchor" href="#privacy" aria-label="Link to Privacy">#</a></h2>
 
-<p>With a Claude model, your question and the data the AI looks up are sent to Anthropic, or to OpenAI with a ChatGPT model, or to OpenRouter and the model's provider with an OpenRouter model (only providers that don't store or train on prompts); with a local Ollama model they stay on your machine. Long digit runs (account, card and policy numbers) are masked first either way. See <a href="../../privacy/">PRIVACY.md</a>.</p>
+<p>With a Claude model, your question, any files or screenshots you attach, and the data the AI looks up are sent to Anthropic, or to OpenAI with a ChatGPT model, or to OpenRouter and the model's provider with an OpenRouter model (only providers that don't store or train on prompts); with a local Ollama model they stay on your machine. Long digit runs (account, card and policy numbers) are masked first in Meld data either way. See <a href="../../privacy/">PRIVACY.md</a>.</p>
 
 <h2 id="related">Related<a class="heading-anchor" href="#related" aria-label="Link to Related">#</a></h2>
 
@@ -197,6 +209,7 @@
       <li><a class="toc-link depth-2" href="#where-to-find-it">Where to find it</a></li>
           <li><a class="toc-link depth-2" href="#choosing-a-model">Choosing a model</a></li>
           <li><a class="toc-link depth-2" href="#what-it-answers">What it answers</a></li>
+          <li><a class="toc-link depth-2" href="#files-and-screenshots">Files and screenshots</a></li>
           <li><a class="toc-link depth-2" href="#progressive-context--tools">Progressive context &amp; tools</a></li>
           <li><a class="toc-link depth-2" href="#fast-responses-by-default">Fast responses by default</a></li>
           <li><a class="toc-link depth-2" href="#pick-the-model">Pick the model</a></li>

@@ -1,4 +1,4 @@
-import { householdGrossIncome, type ChatSessionSummary } from '@meld/shared';
+import { householdGrossIncome, type ChatAttachment, type ChatSessionSummary } from '@meld/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -15,7 +15,9 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useAccents } from '@/hooks/use-accents';
+import { useChatAttachments } from '@/hooks/use-chat-attachments';
 import { useTheme } from '@/hooks/use-theme';
+import { setPendingInitialTurn } from '@/lib/chat-handoff';
 import { useChatModel } from '@/lib/chat-model';
 import { useContentWidth } from '@/lib/chat-panel';
 import { confirm } from '@/lib/confirm';
@@ -29,7 +31,7 @@ const MIN_RAIL_WIDTH = 280;
 const MAX_RAIL_WIDTH = 520;
 const RAIL_WIDTH_KEY = 'chatHistoryRailWidth';
 
-type ActiveChat = { id: string; question?: string };
+type ActiveChat = { id: string; question?: string; attachments?: ChatAttachment[] };
 
 /** Full Ask Meld workspace: two-pane history + inline chat on desktop, clean stacked flow on mobile. */
 export function AskStart() {
@@ -75,6 +77,7 @@ export function AskStart() {
   const profile = useProfile();
   const create = useCreateChatSession();
   const remove = useDeleteChatSession();
+  const attachments = useChatAttachments();
   const { current } = useChatModel();
   const noModels = useNoChatModels();
   const demo = useSetupStatus().data?.demo ?? false;
@@ -94,10 +97,11 @@ export function AskStart() {
     prevDemo.current = demo;
     setActive(null);
     setQuestion('');
-  }, [demo]);
+    attachments.clearAndDiscard();
+  }, [attachments, demo]);
 
   const clearInitialQuestion = useCallback(() => {
-    setActive((cur) => (cur?.question ? { id: cur.id } : cur));
+    setActive((cur) => (cur?.question || cur?.attachments?.length ? { id: cur.id } : cur));
   }, []);
 
   const p = profile.data;
@@ -115,16 +119,21 @@ export function AskStart() {
     }
   }
 
-  function ask(raw: string) {
+  function ask(raw: string, withAttachments = false) {
     const q = raw.trim();
-    if (!q || create.isPending) return;
+    const canSubmitAttachments = withAttachments && attachments.hasReady;
+    if ((!q && !canSubmitAttachments) || create.isPending) return;
     create.mutate(
       { page: 'your finances', ...(current?.id ? { model: current.id } : {}) },
       {
         onSuccess: (created) => {
+          const sentAttachments = withAttachments ? attachments.consumeReady() : [];
           setQuestion('');
           if (isWide) {
-            setActive({ id: created.id, question: q });
+            setActive({ id: created.id, question: q, attachments: sentAttachments });
+          } else if (sentAttachments.length) {
+            setPendingInitialTurn(created.id, { text: q, attachments: sentAttachments });
+            router.push({ pathname: '/chat/[id]', params: { id: created.id } });
           } else {
             router.push({ pathname: '/chat/[id]', params: { id: created.id, q } });
           }
@@ -198,6 +207,7 @@ export function AskStart() {
                     key={active.id}
                     id={active.id}
                     initialQuestion={active.question}
+                    initialAttachments={active.attachments}
                     onInitialSent={clearInitialQuestion}
                     header={({ title, streaming }) => (
                       <View style={[styles.paneHeader, { borderBottomColor: theme.border }]}>
@@ -306,13 +316,14 @@ export function AskStart() {
                             variant="hero"
                             value={question}
                             onChangeText={setQuestion}
-                            onSubmit={() => ask(question)}
+                            onSubmit={() => ask(question, true)}
                             placeholder="Ask about your money or Meld…"
                             loading={create.isPending}
                             error={create.error?.message}
+                            attachments={attachments}
                           />
 
-                          <PromptStarters columns={2} onSelect={ask} disabled={create.isPending} align="center" />
+                          <PromptStarters columns={2} onSelect={(s) => ask(s)} disabled={create.isPending} align="center" />
 
                           {profileTip}
                           {privacyFooter}
@@ -330,6 +341,7 @@ export function AskStart() {
               key={active.id}
               id={active.id}
               initialQuestion={active.question}
+              initialAttachments={active.attachments}
               onInitialSent={clearInitialQuestion}
               header={({ title, streaming }) => (
                 <View
@@ -396,13 +408,14 @@ export function AskStart() {
                   variant="hero"
                   value={question}
                   onChangeText={setQuestion}
-                  onSubmit={() => ask(question)}
+                  onSubmit={() => ask(question, true)}
                   placeholder="Ask about your money or Meld…"
                   loading={create.isPending}
                   error={create.error?.message}
+                  attachments={attachments}
                 />
 
-                <PromptStarters columns={1} onSelect={ask} disabled={create.isPending} align="start" />
+                <PromptStarters columns={1} onSelect={(s) => ask(s)} disabled={create.isPending} align="start" />
 
                 {profileTip}
               </>

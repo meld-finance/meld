@@ -21,6 +21,15 @@ AI isn't part of first-run setup. Until a model is set up, Ask Meld (the page an
 
 **Ask Meld** answers questions about both your money (spending, debt payoff, investments, tax moves, insurance gaps) and how to use Meld itself (features, screens, calculations, settings, Plaid, phone access, Docker, privacy and security). Answers stream in and conversations are saved. The Ask Meld page organizes past conversations by date in a resizable sidebar with wrapped titles, search, and quick delete, pairs the composer with topic-grouped starters for your finances, planning, and how to use Meld, and lets you switch or continue chats inline on desktop. On web, the sparkle button next to your name opens a chat panel beside the page you're on, with financial and "How Meld works" questions about that page.
 
+## Files and screenshots
+
+You can attach screenshots, PDFs, or data files directly in Ask Meld (both the main Ask Meld screen and the side panel) to ask questions about a statement, paystub, receipt, portfolio screenshot, or CSV export:
+
+- **How to attach**: click the paperclip button in the composer, paste a screenshot or image directly from your clipboard (`Cmd+V` / `Ctrl+V`), or drag and drop files onto the composer or conversation (up to 5 attachments per message, 20 MB total per message).
+- **Supported types & limits**: screenshots and images (`PNG`, `JPEG`, `WebP`, `GIF` up to 5 MB each; oversized web/desktop screenshots are automatically scaled down), PDFs (up to 20 MB), and text/data files (`CSV`, `TSV`, `TXT`, `Markdown`, `JSON` up to 512 KB).
+- **Model support**: Claude, ChatGPT plan models, and multimodal OpenRouter models read images, PDFs, and text files (OpenRouter uses native PDF parsing with no third-party OCR service). Local Ollama models read text files, and vision-capable Ollama models read images; PDFs require a cloud model.
+- **Storage & cleanup**: attachments are stored encrypted on disk (`ENCRYPTION_KEY`) alongside your other uploaded documents, never duplicated as base64 in chat history, and deleted automatically when you remove an unsent attachment or delete the conversation.
+
 ## Progressive context & tools
 
 Each new conversation starts with a tiny orientation summary (net worth totals, account/policy/alert counts, basic profile, and the page you asked from) rather than dumping every account and policy upfront. The AI then fetches only what your question needs through read-only, summary-first tools (`get_financial_overview`, `get_accounts`, filtered `get_holdings`, `get_net_worth` with 30d/90d/YTD/1y deltas and optional sampled history, transactions, spending/budgets, loans, specialist planning tools like `get_tax_plan`, `get_retirement_plan`, `get_estate_plan`, `get_recurring`, `get_cash_plan`, `get_insurance_policies`, and `get_equity_grants`, plus `get_meld_docs`). `get_meld_docs` is deferred and searches Meld's own docs section-by-section on demand (generated from the repository's canonical Markdown docs by `npm run docs:build`, keeping it in sync with the documentation while keeping context minimal). Ask Meld is read-only and can't change anything.
@@ -51,7 +60,7 @@ One API key for many vendors' models, including Gemini. Create a key at [openrou
 
 ## Privacy
 
-With a Claude model, your question and the data the AI looks up are sent to Anthropic, or to OpenAI with a ChatGPT model, or to OpenRouter and the model's provider with an OpenRouter model (only providers that don't store or train on prompts); with a local Ollama model they stay on your machine. Long digit runs (account, card and policy numbers) are masked first either way. See [PRIVACY.md](../../PRIVACY.md).
+With a Claude model, your question, any files or screenshots you attach, and the data the AI looks up are sent to Anthropic, or to OpenAI with a ChatGPT model, or to OpenRouter and the model's provider with an OpenRouter model (only providers that don't store or train on prompts); with a local Ollama model they stay on your machine. Long digit runs (account, card and policy numbers) are masked first in Meld data either way. See [PRIVACY.md](../../PRIVACY.md).
 
 ## Related
 

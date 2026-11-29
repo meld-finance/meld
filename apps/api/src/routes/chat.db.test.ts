@@ -1,13 +1,30 @@
-import type { ChatModelList, ChatSessionDetail, ChatStreamEvent } from '@meld/shared';
+import type { ChatAttachment, ChatModelList, ChatSessionDetail, ChatStreamEvent } from '@meld/shared';
 import type { PlaidApi } from 'plaid';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { maskNumbers } from '../ai/chat-tools';
 import type { AIProvider, ChatTurnInput } from '../ai/provider';
+import { chatMessages, documents } from '../db/schema';
 import { loadEnv } from '../env';
 import { buildServer } from '../server';
 import type { DocumentStorage } from '../storage';
 import { setupTestDb, testDatabaseUrl } from '../test/db';
 import { toViews } from './chat';
+import { pruneOrphanDocuments } from './insurance';
+
+class MemoryStorage implements DocumentStorage {
+  files = new Map<string, Buffer>();
+  async put(key: string, data: Buffer) {
+    this.files.set(key, data);
+  }
+  async get(key: string) {
+    const data = this.files.get(key);
+    if (!data) throw new Error('missing');
+    return data;
+  }
+  async delete(key: string) {
+    this.files.delete(key);
+  }
+}
 
 describe('maskNumbers', () => {
   it('masks long digit runs but leaves dates and amounts alone', () => {
@@ -90,10 +107,17 @@ describe.skipIf(!testDatabaseUrl)('chat routes (Postgres)', () => {
   let app: Awaited<ReturnType<typeof buildServer>>;
   let headers: Record<string, string>;
   const calls: ChatTurnInput[] = [];
+  const storage = new MemoryStorage();
 
   beforeAll(async () => {
     ctx = await setupTestDb();
-    const env = loadEnv({ ...process.env, DATABASE_URL: testDatabaseUrl, OLLAMA_URL: '' });
+    const env = loadEnv({
+      ...process.env,
+      DATABASE_URL: testDatabaseUrl,
+      OLLAMA_URL: '',
+      ANTHROPIC_API_KEY: '',
+      OPENROUTER_API_KEY: '',
+    });
     const plaid = {} as PlaidApi;
     app = await buildServer({
       env,
@@ -101,7 +125,7 @@ describe.skipIf(!testDatabaseUrl)('chat routes (Postgres)', () => {
       plaid,
       sync: { db: ctx.db, plaid, encryptionKey: env.ENCRYPTION_KEY },
       ai: fakeProvider(calls),
-      storage: {} as DocumentStorage,
+      storage,
     });
     const login = await app.inject({ method: 'POST', url: '/auth/login', payload: { passphrase: env.APP_PASSPHRASE } });
     headers = { authorization: `Bearer ${login.json().token}` };
@@ -113,6 +137,7 @@ describe.skipIf(!testDatabaseUrl)('chat routes (Postgres)', () => {
   beforeEach(async () => {
     await ctx.reset();
     calls.length = 0;
+    storage.files.clear();
   });
 
   it('streams an answer, saves the turn in order, and replays history next time', async () => {
@@ -204,5 +229,96 @@ describe.skipIf(!testDatabaseUrl)('chat routes (Postgres)', () => {
       payload: { ...profile, partner: { name: 'Jordan', birthYear: 1800, annualGrossIncome: 120000 } },
     });
     expect(badPartner.statusCode).toBe(400);
+  });
+
+  it('uploads, sends, hydrates, serves, protects, and cleans up chat attachments', async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+    const pdf = Buffer.from('%PDF-1.7\nstatement\n%%EOF');
+    const csv = Buffer.from('date,amount\n2026-01-01,25');
+
+    const upload = async (buf: Buffer, name: string, type: string) => {
+      const form = new FormData();
+      form.append('file', new Blob([new Uint8Array(buf)], { type }), name);
+      return app.inject({ method: 'POST', url: '/chat/attachments', headers, payload: form });
+    };
+
+    const bad = await upload(Buffer.from('<html>no</html>'), 'page.html', 'text/html');
+    expect(bad.statusCode).toBe(400);
+
+    const pngRes = await upload(png, 'receipt.png', 'image/png');
+    expect(pngRes.statusCode).toBe(200);
+    const pngAtt = pngRes.json<ChatAttachment>();
+    expect(pngAtt).toMatchObject({ filename: 'receipt.png', mimeType: 'image/png', sizeBytes: png.length });
+
+    const pdfRes = await upload(pdf, 'bill.pdf', 'application/pdf');
+    expect(pdfRes.statusCode).toBe(200);
+    const pdfAtt = pdfRes.json<ChatAttachment>();
+
+    const abandonedRes = await upload(png, 'abandoned.png', 'image/png');
+    expect(abandonedRes.statusCode).toBe(200);
+    const abandonedAtt = abandonedRes.json<ChatAttachment>();
+    const staleRes = await upload(png, 'stale.png', 'image/png');
+    expect(staleRes.statusCode).toBe(200);
+    expect(storage.files.size).toBe(4);
+
+    // Discarding an unsent upload deletes it immediately.
+    await app.inject({ method: 'DELETE', url: `/documents/${abandonedAtt.id}`, headers });
+    expect(storage.files.size).toBe(3);
+
+    const session = (await app.inject({ method: 'POST', url: '/chat/sessions', headers })).json();
+
+    // Attachment-only turn (empty text) gets titled from the first attachment filename.
+    const first = await app.inject({
+      method: 'POST',
+      url: `/chat/sessions/${session.id}/messages`,
+      headers,
+      payload: { text: '', attachmentIds: [pngAtt.id, pdfAtt.id] },
+    });
+    expect(first.statusCode).toBe(200);
+    const firstDone = parseSse(first.body).at(-1) as Extract<ChatStreamEvent, { type: 'done' }>;
+    expect(firstDone.title).toBe('receipt.png (+1 more)');
+    expect(calls[0]!.attachments?.map((a) => a.id)).toEqual([pngAtt.id, pdfAtt.id]);
+    expect(calls[0]!.attachments?.[0]!.data.equals(png)).toBe(true);
+
+    // Postgres chat_messages.content stores metadata only, never raw base64.
+    const savedRows = await ctx.db.select().from(chatMessages);
+    expect(JSON.stringify(savedRows)).not.toContain(png.toString('base64'));
+    expect(JSON.stringify(savedRows)).not.toContain(pdf.toString('base64'));
+
+    // Sent attachments cannot be deleted via DELETE /documents/:id or pruned as orphans, while stale unsent ones are pruned.
+    await app.inject({ method: 'DELETE', url: `/documents/${pngAtt.id}`, headers });
+    expect(await pruneOrphanDocuments(ctx.db, storage, -1000)).toBe(1);
+    expect(storage.files.size).toBe(2);
+
+    // Served cleanly via GET /documents/:id.
+    const served = await app.inject({ method: 'GET', url: `/documents/${pngAtt.id}`, headers });
+    expect(served.statusCode).toBe(200);
+    expect(served.headers['content-type']).toBe('image/png');
+    expect(served.rawPayload.equals(png)).toBe(true);
+
+    // Turn 2 uploads and sends a CSV attachment; it also receives Turn 1's hydrated buffers in history.
+    const csvRes = await upload(csv, 'items.csv', 'text/csv');
+    expect(csvRes.statusCode).toBe(200);
+    const csvAtt = csvRes.json<ChatAttachment>();
+    await app.inject({
+      method: 'POST',
+      url: `/chat/sessions/${session.id}/messages`,
+      headers,
+      payload: { text: 'Compare with CSV', attachmentIds: [csvAtt.id] },
+    });
+    expect(calls[1]!.history[0]!.attachments?.map((a) => a.id)).toEqual([pngAtt.id, pdfAtt.id]);
+    expect(calls[1]!.history[0]!.attachments?.[1]!.data.equals(pdf)).toBe(true);
+    expect(calls[1]!.attachments?.map((a) => a.id)).toEqual([csvAtt.id]);
+
+    // Session detail exposes attachment metadata on user messages.
+    const detail = (await app.inject({ method: 'GET', url: `/chat/sessions/${session.id}`, headers })).json<ChatSessionDetail>();
+    expect(detail.messages[0]!.attachments).toEqual([pngAtt, pdfAtt]);
+    expect(detail.messages[1]!.attachments).toEqual([]);
+    expect(detail.messages[2]!.attachments).toEqual([csvAtt]);
+
+    // Deleting the session deletes all linked documents and storage files.
+    await app.inject({ method: 'DELETE', url: `/chat/sessions/${session.id}`, headers });
+    expect(storage.files.size).toBe(0);
+    expect(await ctx.db.select().from(documents)).toEqual([]);
   });
 });

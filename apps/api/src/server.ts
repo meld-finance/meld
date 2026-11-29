@@ -1,8 +1,9 @@
 import cors from '@fastify/cors';
 import jwt from '@fastify/jwt';
+import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
 import Fastify, { type FastifyInstance } from 'fastify';
-import type { AppFeatures } from '@meld/shared';
+import { MAX_CHAT_PDF_BYTES, type AppFeatures } from '@meld/shared';
 import type { PlaidApi } from 'plaid';
 import type { ChatGPTAuth } from './ai/chatgpt-auth';
 import type { AIProvider } from './ai/provider';
@@ -158,6 +159,7 @@ async function registerApi(app: FastifyInstance, deps: AppDeps) {
   const runtimeDeps: AppDeps = { ...deps, runtime };
   // Inside this scope only, so the web app's files need no login.
   await registerAuth(app, env);
+  await app.register(multipart, { limits: { fileSize: MAX_CHAT_PDF_BYTES, files: 1 } });
 
   app.get('/health', { config: { public: true } }, async () => {
     await runtime.getDb().execute('select 1');

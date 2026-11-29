@@ -1,4 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
+import { useMemo } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -8,6 +9,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { clearPendingInitialTurn, peekPendingInitialTurn } from '@/lib/chat-handoff';
 import { confirm } from '@/lib/confirm';
 import { useDeleteChatSession } from '@/lib/queries';
 
@@ -17,6 +19,7 @@ export default function ChatScreen() {
   const theme = useTheme();
   const { id, q } = useLocalSearchParams<{ id: string; q?: string }>();
   const remove = useDeleteChatSession();
+  const handoff = useMemo(() => peekPendingInitialTurn(id), [id]);
 
   async function del() {
     if (!(await confirm('Delete this conversation?', 'This can’t be undone.', 'Delete'))) return;
@@ -29,9 +32,13 @@ export default function ChatScreen() {
         <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <Conversation
             id={id}
-            // A question typed elsewhere arrives as ?q= and is sent once.
-            initialQuestion={q}
-            onInitialSent={() => router.setParams({ q: undefined })}
+            // A question typed elsewhere arrives via handoff or ?q= and is sent once.
+            initialQuestion={handoff?.text ?? q}
+            initialAttachments={handoff?.attachments}
+            onInitialSent={() => {
+              clearPendingInitialTurn(id);
+              router.setParams({ q: undefined });
+            }}
             header={({ title, streaming }) => (
               <View
                 style={[

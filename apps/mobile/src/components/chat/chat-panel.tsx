@@ -52,6 +52,7 @@ export function ChatPanel() {
           key={chat.id}
           id={chat.id}
           initialQuestion={chat.question}
+          initialAttachments={chat.attachments}
           header={({ title }) => header(title)}
         />
       ) : (

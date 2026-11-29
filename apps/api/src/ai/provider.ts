@@ -1,10 +1,12 @@
-import type { EquityGrantInput, InsurancePolicyInput, PropertyEstimate, SecurityProfile, VehicleDetails, VehicleEstimate } from '@meld/shared';
+import type { ChatAttachment, EquityGrantInput, InsurancePolicyInput, PropertyEstimate, SecurityProfile, VehicleDetails, VehicleEstimate } from '@meld/shared';
 import type { Env } from '../env';
 import { HttpError } from '../lib/http';
 import { AnthropicProvider } from './anthropic';
 import { OpenRouterProvider } from './openrouter';
 import type { ChatTool } from './chat-tools';
 import type { SecurityDescription } from './security-profiles';
+
+export type LoadedChatAttachment = ChatAttachment & { data: Buffer };
 
 export type ExtractedPolicy = {
   draft: Omit<InsurancePolicyInput, 'documentId'>;
@@ -20,14 +22,16 @@ export type ExtractedEquityGrant = {
  * One stored chat message. `native` is the provider's own message content, replayed
  * unchanged on later turns (some providers require that, e.g. for reasoning blocks).
  * `display` is what the app shows; null for internal messages such as tool results.
+ * `attachments` holds hydrated buffers loaded from EncryptedStorage at chat time (never persisted in JSONB).
  */
 export type StoredChatMessage = {
   role: 'user' | 'assistant';
   content: {
     provider: string;
     native: unknown;
-    display: { text: string; lookups: string[] } | null;
+    display: { text: string; lookups: string[]; attachments?: ChatAttachment[] } | null;
   };
+  attachments?: LoadedChatAttachment[];
 };
 
 export type ChatTurnEvent = { type: 'text'; text: string } | { type: 'lookup'; label: string };
@@ -40,6 +44,7 @@ export type ChatTurnInput = {
   snapshot: string;
   history: StoredChatMessage[];
   userText: string;
+  attachments?: LoadedChatAttachment[];
   tools: ChatTool[];
   onEvent: (event: ChatTurnEvent) => void;
   signal?: AbortSignal;

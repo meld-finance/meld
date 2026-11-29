@@ -1,7 +1,21 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
-import type { PropertyEstimate, SecurityProfile, VehicleDetails, VehicleEstimate } from '@meld/shared';
+import {
+  isChatImageMimeType,
+  MAX_CHAT_IMAGE_BYTES,
+  type PropertyEstimate,
+  type SecurityProfile,
+  type VehicleDetails,
+  type VehicleEstimate,
+} from '@meld/shared';
 import { z } from 'zod';
+import {
+  attachmentMeta,
+  DEFAULT_ATTACHMENT_PROMPT,
+  omittedAttachmentNote,
+  resolveTurnAttachments,
+  type ResolvedAttachment,
+} from '../lib/chat-attachments';
 import { HttpError } from '../lib/http';
 import { localDate } from '../lib/networth';
 import { MAX_TOOL_ROUNDS, runTool, toolLabel, toToolJsonSchema, type ChatTool } from './chat-tools';
@@ -57,8 +71,56 @@ const textOf = (content: ContentBlock[]) =>
     .map((b) => b.text)
     .join('');
 
-/** Earlier turns from another provider are replayed as plain text. */
+function buildUserBlocks(
+  text: string,
+  resolved: ResolvedAttachment[],
+  isCurrent: boolean,
+): Anthropic.Beta.BetaContentBlockParam[] {
+  const blocks: Anthropic.Beta.BetaContentBlockParam[] = [];
+  for (const item of resolved) {
+    if (item.kind === 'unavailable') {
+      blocks.push({ type: 'text', text: omittedAttachmentNote(item.meta, 'unavailable') });
+      continue;
+    }
+    const att = item.attachment;
+    if (isChatImageMimeType(att.mimeType)) {
+      const b64 = att.data.toString('base64');
+      if (b64.length > MAX_CHAT_IMAGE_BYTES) {
+        if (isCurrent) {
+          throw new HttpError(413, 'Images must be 5 MB or smaller after encoding for Claude.');
+        }
+        blocks.push({ type: 'text', text: omittedAttachmentNote(att, 'unavailable') });
+      } else {
+        blocks.push({ type: 'image', source: { type: 'base64', media_type: att.mimeType, data: b64 } });
+      }
+    } else if (att.mimeType === 'application/pdf') {
+      blocks.push({
+        type: 'document',
+        title: att.filename,
+        source: { type: 'base64', media_type: 'application/pdf', data: att.data.toString('base64') },
+      });
+    } else {
+      blocks.push({
+        type: 'document',
+        title: att.filename,
+        source: { type: 'text', media_type: 'text/plain', data: att.data.toString('utf8') },
+      });
+    }
+  }
+  const effectiveText = text || (resolved.length ? DEFAULT_ATTACHMENT_PROMPT : '');
+  if (effectiveText || !blocks.length) blocks.push({ type: 'text', text: effectiveText });
+  return blocks;
+}
+
+/** Earlier turns from another provider are replayed as plain text; user messages with attachments are hydrated. */
 function toParam(m: StoredChatMessage): MessageParam | null {
+  if (m.role === 'user' && m.content.display !== null) {
+    const hasAttachments = (m.content.display.attachments?.length ?? 0) > 0 || (m.attachments?.length ?? 0) > 0;
+    if (hasAttachments) {
+      const resolved = resolveTurnAttachments(m.content.display.attachments, m.attachments);
+      return { role: 'user', content: buildUserBlocks(m.content.display.text, resolved, false) };
+    }
+  }
   if (m.content.provider === PROVIDER) return { role: m.role, content: m.content.native } as MessageParam;
   return m.content.display ? { role: m.role, content: m.content.display.text } : null;
 }
@@ -242,15 +304,25 @@ export class AnthropicProvider implements AIProvider {
     return normalizeProfiles(response.parsed_output, securities.length);
   }
 
-  async chat({ model, system, snapshot, history, userText, tools, onEvent, signal }: ChatTurnInput): Promise<ChatTurnResult> {
+  async chat({ model, system, snapshot, history, userText, attachments, tools, onEvent, signal }: ChatTurnInput): Promise<ChatTurnResult> {
     const toolsByName = new Map(tools.map((t) => [t.name, t]));
-    const userContent: Anthropic.Beta.BetaContentBlockParam[] = [{ type: 'text', text: userText }];
+    const resolved = resolveTurnAttachments(undefined, attachments);
+    const userContent = buildUserBlocks(userText, resolved, true);
+    const storedNative: Anthropic.Beta.BetaContentBlockParam[] = [{ type: 'text', text: userText }];
+    const meta = attachmentMeta(attachments);
     const messages: MessageParam[] = [
       ...history.map(toParam).filter((m): m is MessageParam => m !== null),
       { role: 'user', content: userContent },
     ];
     const stored: StoredChatMessage[] = [
-      { role: 'user', content: { provider: PROVIDER, native: userContent, display: { text: userText, lookups: [] } } },
+      {
+        role: 'user',
+        content: {
+          provider: PROVIDER,
+          native: storedNative,
+          display: { text: userText, lookups: [], ...(meta.length ? { attachments: meta } : {}) },
+        },
+      },
     ];
     let streamedText = false;
     const effort = this.effortFor(model);
