@@ -57,6 +57,8 @@ Meld supports two retirement planning modes—switch between them in the top con
 - **Simple mode (default):** Treats all included accounts as one combined pool with no retirement income-tax modeling. Ideal if you're decades away from retiring or want a fast, low-friction check on savings rate and retirement age.
 - **Detailed mode (tax-aware):** Splits your accounts into **three tax buckets** (Pre-tax, Tax-free Roth, and Taxable brokerage) and models federal & state income taxes, long-term capital gains, Social Security taxability, Required Minimum Distributions (RMDs), optional Roth conversions, early-withdrawal rules before age 59½, and IRS catch-up contributions. Switching to **Detailed** immediately opens **Taxes & withdrawals** beside the forecast and surfaces an **Estimated lifetime tax** summary banner under your KPIs.
 
+![Retirement Detailed view with estimated lifetime taxes, yearly cash flow drawdowns, withdrawal orders, and Roth conversions](../images/features/retirement-detailed.png)
+
 As your plan gets closer to retirement—or when taxes and withdrawal rules start to have a meaningful impact—Meld shows a dismissible **contextual tip** with plain-English explanations ("What does this mean?") so you can understand why a setting matters before turning it on.
 
 ## How retirement drawdowns work across account types
