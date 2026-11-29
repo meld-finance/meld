@@ -11,7 +11,7 @@
  *   - Manual assets, snapshots, budgets, profile (manualAssets, balanceSnapshots, budgets, userProfile, taxSettings, cashSettings, retirementScenarios, retirementSimulations)
  *   - Recurring payments, autopay, alerts (recurringOverrides, autopayLinks, alerts, alertSettings)
  *   - Estate (estateDocuments, estateDesignations, estateSettings)
- *   - AI chat (chatSessions, chatMessages)
+ *   - AI chat (chatSessions, chatMessages, chatAttachments)
  */
 import type {
   AlertSettings,
@@ -590,4 +590,28 @@ export const chatMessages = pgTable(
     ...timestamps,
   },
   (t) => [index('chat_messages_session_idx').on(t.sessionId, t.createdAt)],
+);
+
+/** Files and screenshots attached to Ask Meld messages, pointing to encrypted rows in `documents`. */
+export const chatAttachments = pgTable(
+  'chat_attachments',
+  {
+    id: id(),
+    sessionId: uuid('session_id')
+      .notNull()
+      .references(() => chatSessions.id, { onDelete: 'cascade' }),
+    messageId: uuid('message_id')
+      .notNull()
+      .references(() => chatMessages.id, { onDelete: 'cascade' }),
+    documentId: uuid('document_id')
+      .notNull()
+      .references(() => documents.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('chat_attachments_message_idx').on(t.messageId, t.position),
+    index('chat_attachments_session_idx').on(t.sessionId),
+    index('chat_attachments_document_idx').on(t.documentId),
+  ],
 );

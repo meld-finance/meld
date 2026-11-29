@@ -1,15 +1,16 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
-import { Button } from '@/components/button';
 import { AIChoice, useNoChatModels } from '@/components/chat/ai-choice';
 import { chatColumn } from '@/components/chat/conversation';
-import { ModelPicker, privacyNote } from '@/components/chat/model-picker';
+import { privacyNote } from '@/components/chat/model-picker';
+import { PromptComposer } from '@/components/chat/prompt-composer';
 import { Icon } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useAccents } from '@/hooks/use-accents';
+import { useChatAttachments } from '@/hooks/use-chat-attachments';
 import { useStartChat } from '@/hooks/use-start-chat';
 import { useTheme } from '@/hooks/use-theme';
 import { useChatModel } from '@/lib/chat-model';
@@ -25,7 +26,14 @@ export function PanelStart() {
   const { current } = useChatModel();
   const { page, questions, helpQuestion } = usePageQuestions();
   const [question, setQuestion] = useState('');
-  const ask = (text: string) => chat.start(text, () => setQuestion(''));
+  const attachments = useChatAttachments();
+  const ask = (text: string, withAttachments = false) =>
+    chat.start(
+      text,
+      () => setQuestion(''),
+      withAttachments ? () => attachments.consumeReady() : undefined,
+      withAttachments && attachments.hasReady,
+    );
   const noModels = useNoChatModels();
 
   if (noModels) {
@@ -78,25 +86,18 @@ export function PanelStart() {
         </Pressable>
       </View>
 
-      <TextInput
-        style={[styles.input, { color: theme.text, backgroundColor: theme.backgroundElement, borderColor: theme.border }]}
-        placeholder="Ask about your money or Meld…"
-        placeholderTextColor={theme.textSecondary}
-        value={question}
-        onChangeText={setQuestion}
-        onSubmitEditing={() => ask(question)}
-        returnKeyType="send"
-      />
-      {/* Raised so the model list draws over what follows. */}
-      <View style={[styles.row, styles.raised]}>
-        <Button label="Ask" disabled={!question.trim()} loading={chat.isPending} onPress={() => ask(question)} />
-        <ModelPicker />
+      <View style={styles.composerWrap}>
+        <PromptComposer
+          variant="reply"
+          value={question}
+          onChangeText={setQuestion}
+          onSubmit={() => ask(question, true)}
+          placeholder="Ask about your money or Meld…"
+          loading={chat.isPending}
+          error={chat.error?.message}
+          attachments={attachments}
+        />
       </View>
-      {chat.error && (
-        <ThemedText type="small" themeColor="negative">
-          {chat.error.message}
-        </ThemedText>
-      )}
 
       <Pressable
         onPress={() => {
@@ -130,15 +131,7 @@ const styles = StyleSheet.create({
     borderRadius: Spacing.three,
     borderWidth: 1,
   },
-  input: {
-    marginTop: Spacing.two,
-    borderWidth: 1,
-    borderRadius: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two + Spacing.one,
-  },
-  row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: Spacing.three },
-  raised: { zIndex: 1 },
+  composerWrap: { marginTop: Spacing.one },
   link: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one, alignSelf: 'flex-start' },
   shrink: { flexShrink: 1 },
   pressed: { opacity: 0.7 },

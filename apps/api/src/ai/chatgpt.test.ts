@@ -270,4 +270,71 @@ describe('ChatGPTProvider', () => {
       { model: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', note: 'ChatGPT plan', local: false },
     ]);
   });
+
+  it('sends images, PDFs, and text files with snapshot prepended to turn 1 array content and never stores base64', async () => {
+    const auth = new ChatGPTAuth(tempFile(), key);
+    await signIn(auth);
+    const requests: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        requests.push(JSON.parse(init.body as string));
+        return sse([
+          { type: 'response.output_text.delta', delta: 'Got it.' },
+          { type: 'response.completed', response: { output: [] } },
+        ]);
+      }),
+    );
+
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2]);
+    const pdf = Buffer.from('%PDF-1.7\ndoc');
+    const txt = Buffer.from('note line 1');
+    const attachments = [
+      { id: 'att-1', filename: 'shot.png', mimeType: 'image/png', sizeBytes: png.length, data: png },
+      { id: 'att-2', filename: 'stmt.pdf', mimeType: 'application/pdf', sizeBytes: pdf.length, data: pdf },
+      { id: 'att-3', filename: 'notes.txt', mimeType: 'text/plain', sizeBytes: txt.length, data: txt },
+    ];
+
+    const provider = new ChatGPTProvider(auth);
+    const turn1 = await provider.chat({
+      model: 'gpt-6.1-sol',
+      system: 'SYSTEM',
+      snapshot: 'SNAPSHOT_TEXT',
+      history: [],
+      userText: '',
+      attachments,
+      tools: [],
+      onEvent: () => {},
+    });
+
+    const firstInput = (requests[0]!.input as { role: string; content: unknown[] }[])[0]!;
+    expect(firstInput.content).toEqual([
+      { type: 'input_text', text: 'SNAPSHOT_TEXT' },
+      { type: 'input_image', image_url: `data:image/png;base64,${png.toString('base64')}` },
+      { type: 'input_file', filename: 'stmt.pdf', file_data: `data:application/pdf;base64,${pdf.toString('base64')}` },
+      { type: 'input_text', text: '<attached_file name="notes.txt" type="text/plain">\nnote line 1\n</attached_file>' },
+      { type: 'input_text', text: expect.stringContaining('review what I attached') },
+    ]);
+
+    const storedUser = turn1.messages[0]!;
+    expect(JSON.stringify(storedUser)).not.toContain(png.toString('base64'));
+    expect(JSON.stringify(storedUser)).not.toContain(pdf.toString('base64'));
+    expect(storedUser.content.display?.attachments).toHaveLength(3);
+
+    // Turn 2 replays turn 1's attachments (including cross-provider) with snapshot still prepended.
+    await provider.chat({
+      model: 'gpt-6.1-sol',
+      system: 'SYSTEM',
+      snapshot: 'SNAPSHOT_TEXT',
+      history: [{ ...storedUser, content: { ...storedUser.content, provider: 'anthropic' }, attachments: [attachments[0]!] }, turn1.messages[1]!],
+      userText: 'Follow up',
+      tools: [],
+      onEvent: () => {},
+    });
+
+    const replayInput = (requests[1]!.input as { role: string; content: unknown[] }[])[0]!;
+    expect(replayInput.content[0]).toEqual({ type: 'input_text', text: 'SNAPSHOT_TEXT' });
+    expect(replayInput.content[1]).toEqual({ type: 'input_image', image_url: `data:image/png;base64,${png.toString('base64')}` });
+    expect(replayInput.content[2]).toMatchObject({ type: 'input_text', text: expect.stringContaining('stmt.pdf') });
+  });
 });

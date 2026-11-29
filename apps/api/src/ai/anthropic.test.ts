@@ -179,4 +179,96 @@ describe('AnthropicProvider.chat', () => {
     expect(paramsLog[1]!.tools).toHaveLength(2);
     expect((paramsLog[1]!.tools as Record<string, unknown>[]).every((t) => !('defer_loading' in t))).toBe(true);
   });
+
+  it('sends images, PDFs, and text attachments without saving base64 in stored messages, and replays history across turns', async () => {
+    streamMock.mockImplementation(() =>
+      makeStream(async (e) => {
+        e.emit('text', 'Reviewed.');
+        return { content: [{ type: 'text', text: 'Reviewed.' }], stop_reason: 'end_turn' };
+      }),
+    );
+
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+    const pdf = Buffer.from('%PDF-1.7\nhello');
+    const csv = Buffer.from('date,amount\n2026-01-01,42');
+    const attachments = [
+      { id: 'att-1', filename: 'screen.png', mimeType: 'image/png', sizeBytes: png.length, data: png },
+      { id: 'att-2', filename: 'statement.pdf', mimeType: 'application/pdf', sizeBytes: pdf.length, data: pdf },
+      { id: 'att-3', filename: 'rows.csv', mimeType: 'text/csv', sizeBytes: csv.length, data: csv },
+    ];
+
+    const provider = new AnthropicProvider('sk-test', 'claude-opus-5-5', 'claude-haiku-5-5', ['claude-sonnet-5-5']);
+    const turn1 = await provider.chat({
+      model: 'claude-sonnet-5-5',
+      system: 'SYS',
+      snapshot: 'SNAP',
+      history: [],
+      userText: '',
+      attachments,
+      tools: [],
+      onEvent: () => {},
+    });
+
+    const sentUser = (paramsLog[0]!.messages as { role: string; content: unknown[] }[])[0]!;
+    expect(sentUser.role).toBe('user');
+    expect(sentUser.content).toEqual([
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: png.toString('base64') } },
+      { type: 'document', title: 'statement.pdf', source: { type: 'base64', media_type: 'application/pdf', data: pdf.toString('base64') } },
+      { type: 'document', title: 'rows.csv', source: { type: 'text', media_type: 'text/plain', data: csv.toString('utf8') } },
+      { type: 'text', text: expect.stringContaining('review what I attached') },
+    ]);
+
+    // Stored message keeps metadata only, never raw base64.
+    const storedUser = turn1.messages[0]!;
+    expect(JSON.stringify(storedUser)).not.toContain(png.toString('base64'));
+    expect(JSON.stringify(storedUser)).not.toContain(pdf.toString('base64'));
+    expect(storedUser.content.display).toEqual({
+      text: '',
+      lookups: [],
+      attachments: [
+        { id: 'att-1', filename: 'screen.png', mimeType: 'image/png', sizeBytes: png.length },
+        { id: 'att-2', filename: 'statement.pdf', mimeType: 'application/pdf', sizeBytes: pdf.length },
+        { id: 'att-3', filename: 'rows.csv', mimeType: 'text/csv', sizeBytes: csv.length },
+      ],
+    });
+
+    // Turn 2 replays hydrated attachments and marks missing ones as omitted.
+    await provider.chat({
+      model: 'claude-sonnet-5-5',
+      system: 'SYS',
+      snapshot: 'SNAP',
+      history: [
+        { ...storedUser, attachments: [attachments[0]!] },
+        turn1.messages[1]!,
+      ],
+      userText: 'Explain the image.',
+      tools: [],
+      onEvent: () => {},
+    });
+
+    const replayed = (paramsLog[1]!.messages as { role: string; content: unknown[] }[])[0]!;
+    expect(replayed.content).toEqual([
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: png.toString('base64') } },
+      { type: 'text', text: expect.stringContaining('statement.pdf') },
+      { type: 'text', text: expect.stringContaining('rows.csv') },
+      { type: 'text', text: expect.stringContaining('review what I attached') },
+    ]);
+  });
+
+  it('rejects images whose base64 encoding exceeds Anthropic’s 5 MB limit', async () => {
+    const provider = new AnthropicProvider('sk-test', 'claude-opus-5-5', 'claude-haiku-5-5', ['claude-sonnet-5-5']);
+    const big = Buffer.alloc(4 * 1024 * 1024, 1); // ~5.33 MB base64
+    await expect(
+      provider.chat({
+        model: 'claude-sonnet-5-5',
+        system: 'SYS',
+        snapshot: 'SNAP',
+        history: [],
+        userText: 'Look',
+        attachments: [{ id: 'a1', filename: 'big.png', mimeType: 'image/png', sizeBytes: big.length, data: big }],
+        tools: [],
+        onEvent: () => {},
+      }),
+    ).rejects.toThrow('5 MB or smaller');
+  });
 });

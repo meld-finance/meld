@@ -144,4 +144,117 @@ describe('OllamaProvider.chat', () => {
       { model: 'qwen3.5:latest', label: 'qwen3.5:latest', note: 'Local, free', local: true },
     ]);
   });
+
+  it('sends raw base64 images to vision models, embeds text files, rejects PDFs and non-vision models, and replays safely', async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2]);
+    const pdf = Buffer.from('%PDF-1.7\ndoc');
+    const csv = Buffer.from('a,b\n1,2');
+    const attachments = [
+      { id: 'att-1', filename: 'shot.png', mimeType: 'image/png', sizeBytes: png.length, data: png },
+      { id: 'att-3', filename: 'rows.csv', mimeType: 'text/csv', sizeBytes: csv.length, data: csv },
+    ];
+
+    const chatBodies: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: URL, init: RequestInit) => {
+        const body = JSON.parse(init.body as string) as { model: string };
+        if (url.pathname === '/api/show') {
+          return Response.json({
+            capabilities: body.model === 'llava-tools' ? ['completion', 'tools', 'vision'] : ['completion', 'tools'],
+          });
+        }
+        chatBodies.push(body);
+        return ndjson([{ message: { role: 'assistant', content: 'Saw it.' }, done: true, done_reason: 'stop' }]);
+      }),
+    );
+
+    const provider = new OllamaProvider('http://127.0.0.1:11434', [], 8192);
+    await expect(
+      provider.chat({
+        model: 'llava-tools',
+        system: 'SYS',
+        snapshot: 'SNAP',
+        history: [],
+        userText: 'Read this',
+        attachments: [{ id: 'p1', filename: 'stmt.pdf', mimeType: 'application/pdf', sizeBytes: pdf.length, data: pdf }],
+        tools: [],
+        onEvent: () => {},
+      }),
+    ).rejects.toThrow('can’t read PDFs');
+
+    await expect(
+      provider.chat({
+        model: 'qwen-text',
+        system: 'SYS',
+        snapshot: 'SNAP',
+        history: [],
+        userText: 'See this',
+        attachments: [attachments[0]!],
+        tools: [],
+        onEvent: () => {},
+      }),
+    ).rejects.toThrow('doesn’t support images');
+
+    const res = await provider.chat({
+      model: 'llava-tools',
+      system: 'SYS',
+      snapshot: 'SNAP',
+      history: [],
+      userText: '',
+      attachments,
+      tools: [],
+      onEvent: () => {},
+    });
+
+    expect(chatBodies[0]!.messages).toEqual([
+      { role: 'system', content: 'SYS\n\nSNAP' },
+      {
+        role: 'user',
+        content: expect.stringContaining('<attached_file name="rows.csv" type="text/csv">\na,b\n1,2\n</attached_file>'),
+        images: [png.toString('base64')],
+      },
+    ]);
+    expect(JSON.stringify(res.messages[0])).not.toContain(png.toString('base64'));
+
+    // Switching to a non-vision model omits historical images/PDFs cleanly.
+    await provider.chat({
+      model: 'qwen-text',
+      system: 'SYS',
+      snapshot: 'SNAP',
+      history: [
+        {
+          role: 'user',
+          content: {
+            provider: 'anthropic',
+            native: [],
+            display: {
+              text: 'Earlier',
+              lookups: [],
+              attachments: [
+                { id: 'att-1', filename: 'shot.png', mimeType: 'image/png', sizeBytes: png.length },
+                { id: 'p1', filename: 'stmt.pdf', mimeType: 'application/pdf', sizeBytes: pdf.length },
+              ],
+            },
+          },
+          attachments: [
+            attachments[0]!,
+            { id: 'p1', filename: 'stmt.pdf', mimeType: 'application/pdf', sizeBytes: pdf.length, data: pdf },
+          ],
+        },
+      ],
+      userText: 'Next',
+      tools: [],
+      onEvent: () => {},
+    });
+    expect(chatBodies[1]!.messages).toEqual([
+      { role: 'system', content: 'SYS\n\nSNAP' },
+      {
+        role: 'user',
+        content: expect.stringContaining('not supported by the current model'),
+      },
+      { role: 'user', content: 'Next' },
+    ]);
+    expect((chatBodies[1]!.messages as Record<string, unknown>[])[1]).not.toHaveProperty('images');
+  });
 });
