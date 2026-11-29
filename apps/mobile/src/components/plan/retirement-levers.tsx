@@ -12,9 +12,9 @@ import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
-import { Card } from '@/components/card';
 import { Chip } from '@/components/chip';
 import { Icon, type IconName } from '@/components/icon';
+import { WithTip } from '@/components/info-tip';
 import { TIPS } from '@/components/plan/retirement-tips';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing, type Accent } from '@/constants/theme';
@@ -266,6 +266,7 @@ export function RetirementLevers({ inputs, plan, defaults, appliedTry, onTry, on
   const theme = useTheme();
   const accents = useAccents();
   const [goal, setGoal] = useState<GoalOption>('80');
+  const [expanded, setExpanded] = useState(false);
   const [ageOverride, setAgeOverride] = useState<{ base: number; value: number } | null>(null);
 
   const partnerShift =
@@ -325,132 +326,238 @@ export function RetirementLevers({ inputs, plan, defaults, appliedTry, onTry, on
   }
 
   return (
-    <Card title={title} tip={TIPS.levers} subtitle={subtitle}>
-      <View style={styles.controls}>
-        <View style={styles.goalGroup}>
-          <ThemedText type="smallBold">Target</ThemedText>
-          <View style={styles.goalChips}>
-            {GOAL_OPTIONS.map((opt) => (
-              <Chip
-                key={opt.value}
-                label={opt.label}
-                selected={goal === opt.value}
-                onPress={() => setGoal(opt.value)}
-              />
-            ))}
-          </View>
-        </View>
-        <View style={styles.ageGroup}>
-          <ThemedText type="small" themeColor="textSecondary">
-            Last to age
-          </ThemedText>
-          <View style={styles.ageStepper}>
-            <Pressable
-              onPress={() => stepTargetAge(-1)}
-              disabled={targetAge <= minTargetAge}
-              accessibilityRole="button"
-              accessibilityLabel="Decrease target age"
-              style={({ hovered, pressed }) => [
-                styles.stepBtn,
-                {
-                  backgroundColor: theme.background,
-                  borderColor: hovered && targetAge > minTargetAge ? theme.tint : theme.border,
-                  opacity: targetAge <= minTargetAge ? 0.45 : pressed ? 0.75 : 1,
-                },
-              ]}>
-              <ThemedText type="smallBold">−</ThemedText>
-            </Pressable>
-            <ThemedText type="smallBold" style={styles.ageValue}>
-              {targetAge}
-            </ThemedText>
-            <Pressable
-              onPress={() => stepTargetAge(1)}
-              disabled={targetAge >= 120}
-              accessibilityRole="button"
-              accessibilityLabel="Increase target age"
-              style={({ hovered, pressed }) => [
-                styles.stepBtn,
-                {
-                  backgroundColor: theme.background,
-                  borderColor: hovered && targetAge < 120 ? theme.tint : theme.border,
-                  opacity: targetAge >= 120 ? 0.45 : pressed ? 0.75 : 1,
-                },
-              ]}>
-              <ThemedText type="smallBold">+</ThemedText>
-            </Pressable>
-          </View>
-          {targetAge !== inputs.lifeExpectancy && (
-            <Pressable
-              onPress={() => setAgeOverride(null)}
-              accessibilityRole="button"
-              accessibilityLabel="Reset target age to plan age"
-              style={({ pressed }) => pressed && styles.pressed}>
-              <ThemedText type="smallBold" themeColor="tint">
-                Reset
-              </ThemedText>
-            </Pressable>
-          )}
-        </View>
-      </View>
-
-      {appliedTry !== null && (
-        <View style={[styles.undoBanner, { backgroundColor: theme.background, borderColor: theme.tint }]}>
-          <ThemedText type="small" style={styles.undoText}>
-            Previewing: <ThemedText type="smallBold">{appliedTry}</ThemedText>
-          </ThemedText>
-          <Button label="Undo" variant="secondary" size="small" onPress={onUndoTry} />
-        </View>
-      )}
-
-      {items.length > 0 ? (
-        <>
-          <View style={styles.grid}>
-            {items.map((item) => {
+    <View style={[styles.card, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+      <View style={styles.summaryBar}>
+        <View style={styles.summaryLeft}>
+          <WithTip tip={TIPS.levers}>
+            <ThemedText type="smallBold">{title}</ThemedText>
+          </WithTip>
+          {appliedTry !== null ? (
+            <View style={styles.previewRow}>
+              <View style={[styles.summaryPill, { backgroundColor: theme.background, borderColor: theme.tint }]}>
+                <ThemedText type="small" numberOfLines={1}>
+                  Previewing: <ThemedText type="smallBold">{appliedTry}</ThemedText>
+                </ThemedText>
+              </View>
+              <Button label="Undo" variant="secondary" size="small" onPress={onUndoTry} />
+            </View>
+          ) : (
+            !expanded &&
+            items.slice(0, 3).map((item) => {
               const color = accents[item.accent];
               return (
                 <View
                   key={item.key}
-                  style={[styles.tile, { backgroundColor: theme.background, borderColor: theme.border }]}>
-                  <View style={styles.tileHeader}>
-                    <View style={[styles.iconBadge, { backgroundColor: color.bg }]}>
-                      <Icon name={item.icon} size={15} color={color.fg} />
-                    </View>
-                    <ThemedText type="small" themeColor="textSecondary" style={styles.tileLabel}>
-                      {item.label}
+                  style={[styles.summaryPill, { backgroundColor: theme.background, borderColor: theme.border }]}>
+                  <View style={[styles.summaryDot, { backgroundColor: color.fg }]} />
+                  <ThemedText type="small" themeColor="textSecondary">
+                    {item.label} ·{' '}
+                    <ThemedText type="smallBold" style={styles.summaryNum}>
+                      {item.headline}
                     </ThemedText>
-                  </View>
-                  <ThemedText style={styles.headline}>{item.headline}</ThemedText>
-                  <ThemedText type="small" themeColor="textSecondary" style={styles.detail}>
-                    {item.detail}
                   </ThemedText>
-                  {item.patch && item.tryLabel && (
-                    <View style={styles.tileFooter}>
-                      <Button
-                        label="Try it"
-                        variant="secondary"
-                        size="small"
-                        onPress={() => onTry(item.patch!, item.tryLabel!)}
-                      />
-                    </View>
-                  )}
                 </View>
               );
-            })}
-          </View>
-          <ThemedText type="small" themeColor="textSecondary">
-            Each option reaches the target on its own — smaller changes combined work too. Trying one previews it until you save.
+            })
+          )}
+        </View>
+        <Pressable
+          onPress={() => setExpanded((v) => !v)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          style={({ hovered, pressed }) => [
+            styles.toggleBtn,
+            { backgroundColor: theme.background, borderColor: hovered ? theme.tint : theme.border },
+            pressed && styles.pressed,
+          ]}>
+          <ThemedText type="smallBold" themeColor="tint">
+            {expanded ? 'Hide' : 'Explore levers'}
           </ThemedText>
-        </>
-      ) : levers.status === 'short' ? (
-        <ThemedText type="small" themeColor="textSecondary">
-          No single adjustment reaches this target on its own. Try combining changes across saving, retirement age and spending, or picking a lower target.
-        </ThemedText>
-      ) : null}
-    </Card>
+          <Icon name={expanded ? 'chevronUp' : 'chevronDown'} size={14} themeColor="tint" />
+        </Pressable>
+      </View>
+
+      {expanded && (
+        <View style={[styles.expandedBody, { borderTopColor: theme.border }]}>
+          <ThemedText type="small" themeColor="textSecondary">
+            {subtitle}
+          </ThemedText>
+
+          <View style={styles.controls}>
+            <View style={styles.goalGroup}>
+              <ThemedText type="smallBold">Target</ThemedText>
+              <View style={styles.goalChips}>
+                {GOAL_OPTIONS.map((opt) => (
+                  <Chip
+                    key={opt.value}
+                    label={opt.label}
+                    selected={goal === opt.value}
+                    onPress={() => setGoal(opt.value)}
+                  />
+                ))}
+              </View>
+            </View>
+            <View style={styles.ageGroup}>
+              <ThemedText type="small" themeColor="textSecondary">
+                Last to age
+              </ThemedText>
+              <View style={styles.ageStepper}>
+                <Pressable
+                  onPress={() => stepTargetAge(-1)}
+                  disabled={targetAge <= minTargetAge}
+                  accessibilityRole="button"
+                  accessibilityLabel="Decrease target age"
+                  style={({ hovered, pressed }) => [
+                    styles.stepBtn,
+                    {
+                      backgroundColor: theme.background,
+                      borderColor: hovered && targetAge > minTargetAge ? theme.tint : theme.border,
+                      opacity: targetAge <= minTargetAge ? 0.45 : pressed ? 0.75 : 1,
+                    },
+                  ]}>
+                  <ThemedText type="smallBold">−</ThemedText>
+                </Pressable>
+                <ThemedText type="smallBold" style={styles.ageValue}>
+                  {targetAge}
+                </ThemedText>
+                <Pressable
+                  onPress={() => stepTargetAge(1)}
+                  disabled={targetAge >= 120}
+                  accessibilityRole="button"
+                  accessibilityLabel="Increase target age"
+                  style={({ hovered, pressed }) => [
+                    styles.stepBtn,
+                    {
+                      backgroundColor: theme.background,
+                      borderColor: hovered && targetAge < 120 ? theme.tint : theme.border,
+                      opacity: targetAge >= 120 ? 0.45 : pressed ? 0.75 : 1,
+                    },
+                  ]}>
+                  <ThemedText type="smallBold">+</ThemedText>
+                </Pressable>
+              </View>
+              {targetAge !== inputs.lifeExpectancy && (
+                <Pressable
+                  onPress={() => setAgeOverride(null)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Reset target age to plan age"
+                  style={({ pressed }) => pressed && styles.pressed}>
+                  <ThemedText type="smallBold" themeColor="tint">
+                    Reset
+                  </ThemedText>
+                </Pressable>
+              )}
+            </View>
+          </View>
+
+          {appliedTry !== null && (
+            <View style={[styles.undoBanner, { backgroundColor: theme.background, borderColor: theme.tint }]}>
+              <ThemedText type="small" style={styles.undoText}>
+                Previewing: <ThemedText type="smallBold">{appliedTry}</ThemedText>
+              </ThemedText>
+              <Button label="Undo" variant="secondary" size="small" onPress={onUndoTry} />
+            </View>
+          )}
+
+          {items.length > 0 ? (
+            <>
+              <View style={styles.grid}>
+                {items.map((item) => {
+                  const color = accents[item.accent];
+                  return (
+                    <View
+                      key={item.key}
+                      style={[styles.tile, { backgroundColor: theme.background, borderColor: theme.border }]}>
+                      <View style={styles.tileHeader}>
+                        <View style={[styles.iconBadge, { backgroundColor: color.bg }]}>
+                          <Icon name={item.icon} size={15} color={color.fg} />
+                        </View>
+                        <ThemedText type="small" themeColor="textSecondary" style={styles.tileLabel}>
+                          {item.label}
+                        </ThemedText>
+                      </View>
+                      <ThemedText style={styles.headline}>{item.headline}</ThemedText>
+                      <ThemedText type="small" themeColor="textSecondary" style={styles.detail}>
+                        {item.detail}
+                      </ThemedText>
+                      {item.patch && item.tryLabel && (
+                        <View style={styles.tileFooter}>
+                          <Button
+                            label="Try it"
+                            variant="secondary"
+                            size="small"
+                            onPress={() => onTry(item.patch!, item.tryLabel!)}
+                          />
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+              <ThemedText type="small" themeColor="textSecondary">
+                Each option reaches the target on its own — smaller changes combined work too. Trying one previews it until you save.
+              </ThemedText>
+            </>
+          ) : levers.status === 'short' ? (
+            <ThemedText type="small" themeColor="textSecondary">
+              No single adjustment reaches this target on its own. Try combining changes across saving, retirement age and spending, or picking a lower target.
+            </ThemedText>
+          ) : null}
+        </View>
+      )}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  card: {
+    borderWidth: 1,
+    borderRadius: Spacing.three + Spacing.one,
+    padding: Spacing.three,
+    gap: Spacing.three,
+  },
+  summaryBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
+  summaryLeft: {
+    flex: 1,
+    flexShrink: 1,
+    minWidth: 200,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: Spacing.one + Spacing.half,
+  },
+  previewRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
+  summaryPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: Spacing.five,
+    paddingVertical: 3,
+    paddingHorizontal: Spacing.two + Spacing.half,
+  },
+  summaryDot: { width: 7, height: 7, borderRadius: 4 },
+  summaryNum: { fontVariant: ['tabular-nums'] },
+  toggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.one,
+    borderWidth: 1,
+    borderRadius: Spacing.five,
+    paddingVertical: Spacing.one + Spacing.half,
+    paddingHorizontal: Spacing.three,
+  },
+  expandedBody: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: Spacing.three,
+    gap: Spacing.three,
+  },
   controls: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -520,8 +627,8 @@ const styles = StyleSheet.create({
   tile: {
     flexGrow: 1,
     flexShrink: 1,
-    flexBasis: 220,
-    minWidth: 200,
+    flexBasis: 190,
+    minWidth: 175,
     borderWidth: 1,
     borderRadius: Spacing.three,
     padding: Spacing.three,

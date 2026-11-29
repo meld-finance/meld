@@ -58,24 +58,28 @@ export function RetirementTimeline({
   inputs,
   events,
   properties,
+  rmd = null,
   activeAge,
   onHoverAge,
   onHighlight,
   onSelectEvent,
   onSelectProperty,
   onSelectAssumptions,
+  onSelectDetailed,
   onAddEvent,
 }: {
   inputs: RetirementInputs;
   /** Life events already converted into your ages (`inYourAges`), preserving draft `key`. */
   events: TimelineEventInput[];
   properties: TimelinePropertyInput[];
+  rmd?: { startAge: number; lifetimeRmd: number } | null;
   activeAge: number | null;
   onHoverAge: (age: number | null) => void;
   onHighlight: (span: HighlightedSpan | null) => void;
   onSelectEvent: (key: number) => void;
   onSelectProperty: (assetId: string) => void;
   onSelectAssumptions: () => void;
+  onSelectDetailed?: () => void;
   onAddEvent: () => void;
 }) {
   const theme = useTheme();
@@ -173,6 +177,21 @@ export function RetirementTimeline({
             pointOnly: false,
             accent: 'green' as Accent,
             onPress: onSelectAssumptions,
+          },
+        ]
+      : []),
+    ...(rmd && rmd.lifetimeRmd > 0 && rmd.startAge <= inputs.lifeExpectancy
+      ? [
+          {
+            id: 'rmd-start',
+            label: 'Required withdrawals (RMDs)',
+            impact: `${formatCompactCurrency(rmd.lifetimeRmd)} lifetime`,
+            ageBadge: `${rmd.startAge}+`,
+            startAge: rmd.startAge,
+            endAge: null,
+            pointOnly: false,
+            accent: 'purple' as Accent,
+            onPress: onSelectDetailed ?? onSelectAssumptions,
           },
         ]
       : []),
