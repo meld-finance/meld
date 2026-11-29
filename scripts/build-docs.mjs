@@ -17,6 +17,8 @@ export const API_DOCS_OUT_REL = 'apps/api/src/ai/meld-docs.generated.ts';
 const apiDocsOutFile = join(root, API_DOCS_OUT_REL);
 
 const REPO_URL = 'https://github.com/meld-finance/meld';
+const SITE_URL = 'https://meld-finance.github.io/meld';
+const SOCIAL_IMAGE_URL = `${SITE_URL}/social-preview.png`;
 const FEEDBACK_FORM_URL = 'https://tally.so/r/VpJD5M?source=docs';
 const SITE_HOME_REL = '../';
 const DOCS_SUBTITLE = 'Guides for installing, connecting banks, securing your setup, and developing Meld.';
@@ -953,6 +955,22 @@ function renderSidebar(activeSlug) {
   </aside>`;
 }
 
+function renderSocialMeta({ type, url, title, description }) {
+  return `<meta property="og:type" content="${escapeHtml(type)}">
+<meta property="og:site_name" content="Meld Docs">
+<meta property="og:url" content="${escapeHtml(url)}">
+<meta property="og:title" content="${escapeHtml(title)}">
+<meta property="og:description" content="${escapeHtml(description)}">
+<meta property="og:image" content="${SOCIAL_IMAGE_URL}">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Meld — Your whole financial picture. No subscription, no cloud.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${escapeHtml(title)}">
+<meta name="twitter:description" content="${escapeHtml(description)}">
+<meta name="twitter:image" content="${SOCIAL_IMAGE_URL}">`;
+}
+
 function renderDocPage(doc, parsed, prevDoc, nextDoc) {
   const pageTitle = `${doc.title} — Meld Docs`;
   const docsRoot = docsRootRel(doc.slug);
@@ -1002,7 +1020,14 @@ function renderDocPage(doc, parsed, prevDoc, nextDoc) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(pageTitle)}</title>
 <meta name="description" content="${escapeHtml(doc.description)}">
+${renderSocialMeta({
+  type: 'article',
+  url: `${SITE_URL}/docs/${doc.slug}/`,
+  title: pageTitle,
+  description: doc.description,
+})}
 <meta name="theme-color" content="#1a7fe6">
+<link rel="icon" type="image/svg+xml" href="${siteRoot}/logo.svg">
 <link rel="icon" type="image/png" href="${siteRoot}/favicon.png">
 <link rel="apple-touch-icon" href="${siteRoot}/apple-touch-icon.png">
 ${THEME_PREINIT}
@@ -1100,7 +1125,14 @@ function renderDocsHub(docMetaBySlug) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Meld Documentation — Guides, Privacy, Security &amp; Development</title>
 <meta name="description" content="${escapeHtml(DOCS_SUBTITLE)}">
+${renderSocialMeta({
+  type: 'website',
+  url: `${SITE_URL}/docs/`,
+  title: 'Meld Documentation — Guides, Privacy, Security & Development',
+  description: DOCS_SUBTITLE,
+})}
 <meta name="theme-color" content="#1a7fe6">
+<link rel="icon" type="image/svg+xml" href="../logo.svg">
 <link rel="icon" type="image/png" href="../favicon.png">
 <link rel="apple-touch-icon" href="../apple-touch-icon.png">
 ${THEME_PREINIT}
