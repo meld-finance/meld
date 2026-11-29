@@ -28,6 +28,8 @@ type SharedProps = {
 };
 
 type RailProps = SharedProps & {
+  width?: number;
+  onResize?: (width: number, save?: boolean) => void;
   onNewChat: () => void;
   onCollapse: () => void;
   isNewChat: boolean;
@@ -42,6 +44,8 @@ export function ChatHistoryRail({
   deletingId,
   isError,
   errorMessage,
+  width = 340,
+  onResize,
   onNewChat,
   onCollapse,
   isNewChat,
@@ -54,82 +58,133 @@ export function ChatHistoryRail({
   const groups = groupSessionsByDate(filtered);
 
   return (
-    <View style={[styles.rail, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
-      <View style={[styles.railHeader, { borderBottomColor: theme.border }]}>
-        <View style={styles.railTitleRow}>
-          <View style={styles.railTitleLeft}>
-            <ThemedText type="smallBold" style={styles.railTitle}>
-              Conversations
-            </ThemedText>
-            <CountPill count={sessions.length} />
+    <View style={[styles.railWrap, { width }]}>
+      <View style={[styles.rail, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+        <View style={[styles.railHeader, { borderBottomColor: theme.border }]}>
+          <View style={styles.railTitleRow}>
+            <View style={styles.railTitleLeft}>
+              <ThemedText type="smallBold" style={styles.railTitle}>
+                Conversations
+              </ThemedText>
+              <CountPill count={sessions.length} />
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Hide conversation history"
+              onPress={onCollapse}
+              style={({ hovered, pressed }) => [
+                styles.iconBtn,
+                hovered && { backgroundColor: theme.backgroundSelected },
+                pressed && styles.pressed,
+              ]}>
+              <Icon name="sidebar" size={16} themeColor="textSecondary" />
+            </Pressable>
           </View>
+
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Hide conversation history"
-            onPress={onCollapse}
+            onPress={onNewChat}
             style={({ hovered, pressed }) => [
-              styles.iconBtn,
-              hovered && { backgroundColor: theme.backgroundSelected },
+              styles.newChatBtn,
+              isNewChat
+                ? {
+                    backgroundColor: hovered ? theme.backgroundSelected : theme.background,
+                    borderColor: theme.border,
+                    borderWidth: 1,
+                  }
+                : {
+                    backgroundColor: accents.blue.bg,
+                    borderColor: hovered ? accents.blue.fg : 'transparent',
+                    borderWidth: 1,
+                  },
               pressed && styles.pressed,
             ]}>
-            <Icon name="sidebar" size={16} themeColor="textSecondary" />
+            <Icon name="plus" size={16} color={isNewChat ? theme.text : accents.blue.fg} strokeWidth={2.1} />
+            <ThemedText type="smallBold" style={{ color: isNewChat ? theme.text : accents.blue.fg }}>
+              New chat
+            </ThemedText>
           </Pressable>
+
+          {sessions.length >= 5 && <HistorySearch value={query} onChangeText={setQuery} />}
         </View>
 
-        <Pressable
-          accessibilityRole="button"
-          onPress={onNewChat}
-          style={({ hovered, pressed }) => [
-            styles.newChatBtn,
-            isNewChat
-              ? {
-                  backgroundColor: hovered ? theme.backgroundSelected : theme.background,
-                  borderColor: theme.border,
-                  borderWidth: 1,
-                }
-              : {
-                  backgroundColor: accents.blue.bg,
-                  borderColor: hovered ? accents.blue.fg : 'transparent',
-                  borderWidth: 1,
-                },
-            pressed && styles.pressed,
-          ]}>
-          <Icon name="plus" size={16} color={isNewChat ? theme.text : accents.blue.fg} strokeWidth={2.1} />
-          <ThemedText type="smallBold" style={{ color: isNewChat ? theme.text : accents.blue.fg }}>
-            New chat
-          </ThemedText>
-        </Pressable>
-
-        {sessions.length >= 5 && <HistorySearch value={query} onChangeText={setQuery} />}
+        <ScrollView style={styles.fill} contentContainerStyle={styles.railList}>
+          {isError && sessions.length === 0 ? (
+            <ThemedText type="small" themeColor="negative" style={styles.emptyText}>
+              {errorMessage ?? 'Couldn’t load conversations.'}
+            </ThemedText>
+          ) : filtered.length === 0 ? (
+            <EmptyFilter onClear={() => setQuery('')} />
+          ) : (
+            groups.map((group) => (
+              <View key={group.label} style={styles.group}>
+                <ThemedText type="smallBold" themeColor="textSecondary" style={styles.groupLabel}>
+                  {group.label}
+                </ThemedText>
+                {group.items.map((s) => (
+                  <RailRow
+                    key={s.id}
+                    session={s}
+                    active={s.id === activeId}
+                    deleting={deletingId === s.id}
+                    onSelect={() => onSelect(s.id)}
+                    onDelete={() => onDelete(s)}
+                  />
+                ))}
+              </View>
+            ))
+          )}
+        </ScrollView>
       </View>
+      {Platform.OS === 'web' && onResize && <RailResizeHandle width={width} onResize={onResize} />}
+    </View>
+  );
+}
 
-      <ScrollView style={styles.fill} contentContainerStyle={styles.railList}>
-        {isError && sessions.length === 0 ? (
-          <ThemedText type="small" themeColor="negative" style={styles.emptyText}>
-            {errorMessage ?? 'Couldn’t load conversations.'}
-          </ThemedText>
-        ) : filtered.length === 0 ? (
-          <EmptyFilter onClear={() => setQuery('')} />
-        ) : (
-          groups.map((group) => (
-            <View key={group.label} style={styles.group}>
-              <ThemedText type="smallBold" themeColor="textSecondary" style={styles.groupLabel}>
-                {group.label}
-              </ThemedText>
-              {group.items.map((s) => (
-                <RailRow
-                  key={s.id}
-                  session={s}
-                  active={s.id === activeId}
-                  deleting={deletingId === s.id}
-                  onSelect={() => onSelect(s.id)}
-                  onDelete={() => onDelete(s)}
-                />
-              ))}
-            </View>
-          ))
-        )}
-      </ScrollView>
+/** Drag handle along the rail's right edge so desktop users can widen or narrow conversation history. */
+function RailResizeHandle({
+  width,
+  onResize,
+}: {
+  width: number;
+  onResize: (width: number, save?: boolean) => void;
+}) {
+  const theme = useTheme();
+  const [active, setActive] = useState(false);
+  const [hovered, setHovered] = useState(false);
+
+  const startDrag = (startX: number) => {
+    const startWidth = width;
+    let current = startWidth;
+    const prevSelect = document.body.style.userSelect;
+    const prevCursor = document.body.style.cursor;
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'col-resize';
+    setActive(true);
+    const move = (ev: PointerEvent) => {
+      current = startWidth + (ev.clientX - startX);
+      onResize(current);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      document.body.style.userSelect = prevSelect;
+      document.body.style.cursor = prevCursor;
+      setActive(false);
+      onResize(current, true);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+
+  return (
+    <View
+      accessibilityLabel="Resize conversations sidebar"
+      onPointerDown={(e) => startDrag(e.nativeEvent.clientX)}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+      style={[styles.resizeHandle, { cursor: 'col-resize' } as object]}>
+      <View style={[styles.resizeHandleLine, (active || hovered) && { backgroundColor: theme.tint }]} />
     </View>
   );
 }
@@ -169,16 +224,19 @@ function RailRow({
         accessibilityRole="button"
         accessibilityState={{ selected: active }}
         onPress={onSelect}
+        {...(Platform.OS === 'web' ? ({ title } as object) : {})}
         style={({ pressed }) => [styles.railRowMain, pressed && styles.pressed]}>
         <ThemedText
           type={active ? 'smallBold' : 'small'}
-          numberOfLines={1}
-          style={{ color: active ? accents.blue.fg : theme.text }}>
+          numberOfLines={2}
+          style={[styles.railRowTitle, { color: active ? accents.blue.fg : theme.text }]}>
           {title}
         </ThemedText>
-        <ThemedText type="small" themeColor="textSecondary" style={styles.timeText}>
-          {formatSessionTime(session.updatedAt)}
-        </ThemedText>
+        <View style={styles.railMetaRow}>
+          <ThemedText type="small" themeColor="textSecondary" style={styles.timeText}>
+            {formatSessionTime(session.updatedAt)}
+          </ThemedText>
+        </View>
       </Pressable>
 
       <Pressable
@@ -187,8 +245,9 @@ function RailRow({
         disabled={deleting}
         hitSlop={6}
         onPress={onDelete}
+        pointerEvents={showDelete ? 'auto' : 'none'}
         style={({ hovered: delHover, pressed }) => [
-          styles.deleteBtn,
+          styles.deleteBtnAbs,
           { opacity: showDelete ? (pressed ? 0.5 : 1) : 0 },
           delHover && { backgroundColor: theme.backgroundElement },
         ]}>
@@ -264,7 +323,7 @@ export function ChatHistoryCard({
                         />
                       </View>
                       <View style={styles.mobileRowText}>
-                        <ThemedText type={active ? 'smallBold' : 'small'} numberOfLines={1}>
+                        <ThemedText type={active ? 'smallBold' : 'small'} numberOfLines={2}>
                           {title}
                         </ThemedText>
                         <ThemedText type="small" themeColor="textSecondary" style={styles.timeText}>
@@ -364,13 +423,23 @@ function EmptyFilter({ onClear }: { onClear: () => void }) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  railWrap: { flexShrink: 0, position: 'relative' },
   rail: {
-    width: 292,
-    flexShrink: 0,
+    flex: 1,
     borderWidth: 1,
     borderRadius: 20,
     overflow: 'hidden',
   },
+  resizeHandle: {
+    position: 'absolute',
+    top: 16,
+    bottom: 16,
+    right: -5,
+    width: 9,
+    zIndex: 20,
+    alignItems: 'center',
+  },
+  resizeHandleLine: { width: 2, height: '100%', borderRadius: 1 },
   railHeader: {
     padding: Spacing.three,
     gap: Spacing.two + Spacing.half,
@@ -405,15 +474,28 @@ const styles = StyleSheet.create({
   group: { gap: Spacing.one },
   groupLabel: { fontSize: 11, lineHeight: 14, letterSpacing: 0.5, textTransform: 'uppercase', paddingHorizontal: Spacing.two },
   railRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    position: 'relative',
     borderRadius: 10,
-    paddingLeft: Spacing.two + 2,
-    paddingRight: Spacing.one + 2,
-    gap: Spacing.one,
   },
-  railRowMain: { flex: 1, minWidth: 0, paddingVertical: Spacing.two, gap: 2 },
+  railRowMain: {
+    paddingHorizontal: Spacing.two + 2,
+    paddingTop: Spacing.two,
+    paddingBottom: 5,
+    gap: 3,
+  },
+  railRowTitle: { fontSize: 13.5, lineHeight: 19 },
+  railMetaRow: { minHeight: 22, justifyContent: 'center', paddingRight: 28 },
   timeText: { fontSize: 12, lineHeight: 16 },
+  deleteBtnAbs: {
+    position: 'absolute',
+    right: 6,
+    bottom: 4,
+    width: 24,
+    height: 24,
+    borderRadius: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   deleteBtn: {
     width: 28,
     height: 28,

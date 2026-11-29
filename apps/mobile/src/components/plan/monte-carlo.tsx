@@ -7,15 +7,14 @@ import {
   type SavedSimulation,
   type SimulationResult,
 } from '@meld/shared';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
-import { Card } from '@/components/card';
+import { type HighlightedSpan } from '@/components/charts/retirement-chart-shared';
 import { RetirementFan } from '@/components/charts/retirement-fan';
 import { Chip } from '@/components/chip';
 import { Dropdown } from '@/components/dropdown';
-import { StatTile, TileRow } from '@/components/investments/common';
 import { Field, Input, Row } from '@/components/plan/profile-tab';
 import { TIPS } from '@/components/plan/retirement-tips';
 import { ThemedText } from '@/components/themed-text';
@@ -46,93 +45,185 @@ const milestoneOf = (inputs: RetirementInputs, result: SimulationResult) => {
 
 const runDate = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
+export type MonteCarloState = ReturnType<typeof useMonteCarloSimulation>;
+
 /**
- * The plan run many times with random yearly returns: how often the money lasts, and the range of
- * balances along the way. Follows the draft as it's typed; saved runs keep what they found on the day.
+ * Shared debounced Monte Carlo state for the retirement summary KPI tile and the main chart's Stress test mode.
  */
-export function MonteCarlo({ scenarioId, inputs, dirty }: { scenarioId: string; inputs: RetirementInputs; dirty: boolean }) {
-  const theme = useTheme();
+export function useMonteCarloSimulation(scenarioId: string, inputs: RetirementInputs | null) {
   const [volatilityText, setVolatilityText] = useState('');
   const [trials, setTrials] = useState<(typeof TRIALS)[number]>(String(SIMULATION_DEFAULTS.trials) as '1000');
-  const [viewing, setViewing] = useState<string | null>(null);
+  const [viewingState, setViewingState] = useState<{ scenarioId: string; id: string } | null>(null);
   const simulations = useSimulations(scenarioId);
   const run = useRunSimulation(scenarioId);
   const remove = useDeleteSimulation(scenarioId);
 
+  const viewing = viewingState?.scenarioId === scenarioId ? viewingState.id : null;
+  const setViewing = useCallback(
+    (id: string | null) => setViewingState(id ? { scenarioId, id } : null),
+    [scenarioId],
+  );
+
   const typed = volatilityText.trim() ? Number(volatilityText.replace(/[%\s]/g, '')) : SIMULATION_DEFAULTS.volatility;
   const invalidVolatility = !SimulationSettings.shape.volatility.safeParse(typed).success;
-  const settings: SimulationSettings = {
-    trials: Number(trials),
-    volatility: invalidVolatility ? SIMULATION_DEFAULTS.volatility : typed,
-    seed: SIMULATION_DEFAULTS.seed,
-  };
+  const settings: SimulationSettings = useMemo(
+    () => ({
+      trials: Number(trials),
+      volatility: invalidVolatility ? SIMULATION_DEFAULTS.volatility : typed,
+      seed: SIMULATION_DEFAULTS.seed,
+    }),
+    [trials, invalidVolatility, typed],
+  );
 
   // Thousands of runs per keystroke is too many: wait for typing to pause.
-  const key = useDebouncedValue(JSON.stringify({ inputs, settings }), 250);
+  const serialized = useDebouncedValue(inputs ? JSON.stringify({ inputs, settings }) : '', 250);
   const live = useMemo(() => {
-    const parsed = JSON.parse(key) as { inputs: RetirementInputs; settings: SimulationSettings };
+    if (!serialized) return null;
+    const parsed = JSON.parse(serialized) as { inputs: RetirementInputs; settings: SimulationSettings };
     return { ...parsed, result: simulateRetirement(parsed.inputs, parsed.settings) };
-  }, [key]);
+  }, [serialized]);
 
   const saved = simulations.data?.find((s) => s.id === viewing) ?? null;
-  const shown: { inputs: RetirementInputs; settings: SimulationSettings; result: SimulationResult } = saved ?? live;
-  const { result } = shown;
-  const milestone = milestoneOf(shown.inputs, result);
+  const shown: { inputs: RetirementInputs; settings: SimulationSettings; result: SimulationResult } | null = saved ?? live;
+
+  return {
+    volatilityText,
+    setVolatilityText,
+    typed,
+    invalidVolatility,
+    trials,
+    setTrials,
+    viewing,
+    setViewing,
+    settings,
+    simulations,
+    saved,
+    shown,
+    run,
+    remove,
+  };
+}
+
+function MiniStat({
+  label,
+  value,
+  caption,
+  tone,
+}: {
+  label: string;
+  value: string;
+  caption: string;
+  tone?: 'positive' | 'negative' | 'warning';
+}) {
+  const theme = useTheme();
+  const valueSize = value.length >= 13 ? styles.miniValueCompact : value.length >= 10 ? styles.miniValueMedium : undefined;
+  return (
+    <View style={[styles.miniTile, { backgroundColor: theme.background, borderColor: theme.border }]}>
+      <ThemedText type="small" themeColor="textSecondary">
+        {label}
+      </ThemedText>
+      <ThemedText style={[styles.miniValue, valueSize]} themeColor={tone}>
+        {value}
+      </ThemedText>
+      <ThemedText type="small" themeColor="textSecondary" style={styles.miniCaption}>
+        {caption}
+      </ThemedText>
+    </View>
+  );
+}
+
+/** Stress test chart + compact stat strip rendered inside the main retirement chart card. */
+export function MonteCarloChart({
+  sim,
+  activeAge,
+  onActiveAgeChange,
+  highlightedSpan = null,
+}: {
+  sim: MonteCarloState;
+  activeAge?: number | null;
+  onActiveAgeChange?: (age: number | null) => void;
+  highlightedSpan?: HighlightedSpan | null;
+}) {
+  const theme = useTheme();
+  if (!sim.shown) return null;
+  const { inputs, result } = sim.shown;
+  const milestone = milestoneOf(inputs, result);
   const successTone = result.successRate >= 0.8 ? 'positive' : result.successRate >= 0.6 ? 'warning' : 'negative';
 
-  async function deleteRun(s: SavedSimulation) {
-    if (!(await confirm('Delete this run?', `The run from ${runDate(s.createdAt)} will be deleted.`, 'Delete'))) return;
-    if (viewing === s.id) setViewing(null);
-    remove.mutate(s.id);
-  }
-
   return (
-    <Card
-      title="Chance of success"
-      tip={TIPS.monteCarlo}
-      subtitle={`${shown.settings.trials.toLocaleString()} runs of your plan with returns that rise and fall at random each year, averaging ${shown.inputs.expectedReturn}% after inflation`}>
-      {saved && (
+    <View style={styles.section}>
+      {sim.saved && (
         <View style={[styles.banner, { borderColor: theme.border }]}>
           <ThemedText type="small" themeColor="textSecondary" style={styles.shrink}>
-            Showing the run saved {runDate(saved.createdAt)}, starting from {formatWholeCurrency(saved.inputs.startingBalance)}.
+            Showing the run saved {runDate(sim.saved.createdAt)}, starting from {formatWholeCurrency(sim.saved.inputs.startingBalance)}.
           </ThemedText>
-          <Button label="Back to your plan" variant="secondary" size="small" onPress={() => setViewing(null)} />
+          <Button label="Back to your plan" variant="secondary" size="small" onPress={() => sim.setViewing(null)} />
         </View>
       )}
-      <TileRow>
-        <StatTile
+      <View style={styles.miniRow}>
+        <MiniStat
           label="Lasts to the end"
           tone={successTone}
           value={percent(result.successRate)}
           caption={
-            shown.inputs.partner && shown.inputs.lifeExpectancy > (shown.inputs.yourLifeExpectancy ?? shown.inputs.lifeExpectancy)
-              ? `Of runs, lasts to ${shown.inputs.partner.name}’s ${shown.inputs.partner.lifeExpectancy}`
-              : `Of runs, money lasts to ${shown.inputs.lifeExpectancy}`
+            inputs.partner && inputs.lifeExpectancy > (inputs.yourLifeExpectancy ?? inputs.lifeExpectancy)
+              ? `Of runs, lasts to ${inputs.partner.name}’s ${inputs.partner.lifeExpectancy}`
+              : `Of runs, money lasts to ${inputs.lifeExpectancy}`
           }
         />
-        <StatTile label={`Median at ${milestone.age}`} value={milestone.balance.p50} caption="Half the runs end up above this" />
-        <StatTile label={`Bad case at ${milestone.age}`} value={milestone.balance.p10} caption="1 run in 10 ends up below this" />
+        <MiniStat
+          label={`Median at ${milestone.age}`}
+          value={formatWholeCurrency(milestone.balance.p50)}
+          caption="Half the runs end up above this"
+        />
+        <MiniStat
+          label={`Bad case at ${milestone.age}`}
+          value={formatWholeCurrency(milestone.balance.p10)}
+          caption="1 run in 10 ends up below this"
+        />
         {result.medianDepletionAge !== null && (
-          <StatTile
+          <MiniStat
             label="When it runs short"
             value={`Age ${result.medianDepletionAge}`}
             caption="Median, in the runs that run short"
           />
         )}
-      </TileRow>
-      <RetirementFan bands={result.bands} retirementAge={shown.inputs.retirementAge} partner={shown.inputs.partner ?? null} />
+      </View>
+      <RetirementFan
+        bands={result.bands}
+        retirementAge={inputs.retirementAge}
+        partner={inputs.partner ?? null}
+        activeAge={sim.saved ? undefined : activeAge}
+        onActiveAgeChange={sim.saved ? undefined : onActiveAgeChange}
+        highlightedSpan={sim.saved ? null : highlightedSpan}
+      />
       <ThemedText type="small" themeColor="textSecondary">
         The line is the median. The darker band holds half the runs and the lighter one 8 in 10. A run of bad years
         early in retirement hurts most, which a single average return can’t show.
       </ThemedText>
+    </View>
+  );
+}
 
-      {!saved && (
+/** Volatility presets, trial count, and saved runs rendered below the chart in Stress test mode. */
+export function MonteCarloControls({ sim, dirty }: { sim: MonteCarloState; dirty: boolean }) {
+  const theme = useTheme();
+
+  async function deleteRun(s: SavedSimulation) {
+    if (!(await confirm('Delete this run?', `The run from ${runDate(s.createdAt)} will be deleted.`, 'Delete'))) return;
+    if (sim.viewing === s.id) sim.setViewing(null);
+    sim.remove.mutate(s.id);
+  }
+
+  return (
+    <View style={[styles.controlsWrap, { borderTopColor: theme.border }]}>
+      {!sim.saved && (
         <>
           <Row>
-            <Field label="Volatility, %" invalid={invalidVolatility} tip={TIPS.volatility}>
+            <Field label="Volatility, %" invalid={sim.invalidVolatility} tip={TIPS.volatility}>
               <Input
-                value={volatilityText}
-                onChangeText={setVolatilityText}
+                value={sim.volatilityText}
+                onChangeText={sim.setVolatilityText}
                 placeholder={`${SIMULATION_DEFAULTS.volatility} · about 6–8 for a balanced mix`}
                 keyboardType="decimal-pad"
                 inputMode="decimal"
@@ -141,8 +232,8 @@ export function MonteCarlo({ scenarioId, inputs, dirty }: { scenarioId: string; 
             <Field label="Runs">
               <Dropdown
                 accessibilityLabel="Number of runs"
-                value={trials}
-                onChange={setTrials}
+                value={sim.trials}
+                onChange={sim.setTrials}
                 options={TRIALS.map((t) => ({ value: t, label: Number(t).toLocaleString() }))}
               />
             </Field>
@@ -152,8 +243,8 @@ export function MonteCarlo({ scenarioId, inputs, dirty }: { scenarioId: string; 
               <Chip
                 key={p.value}
                 label={p.label}
-                selected={!invalidVolatility && typed === p.value}
-                onPress={() => setVolatilityText(String(p.value))}
+                selected={!sim.invalidVolatility && sim.typed === p.value}
+                onPress={() => sim.setVolatilityText(String(p.value))}
               />
             ))}
           </View>
@@ -161,15 +252,15 @@ export function MonteCarlo({ scenarioId, inputs, dirty }: { scenarioId: string; 
             Volatility is how far a typical year strays from the average: about 15% for all stocks, 12% for a
             stock-heavy mix.
           </ThemedText>
-          {run.isError && <ThemedText themeColor="negative">{run.error.message}</ThemedText>}
+          {sim.run.isError && <ThemedText themeColor="negative">{sim.run.error.message}</ThemedText>}
           <View style={styles.buttons}>
             <Button
               label="Save this run"
               variant="secondary"
               size="small"
-              disabled={dirty || invalidVolatility}
-              loading={run.isPending}
-              onPress={() => run.mutate(settings, { onSuccess: (s) => setViewing(s.id) })}
+              disabled={dirty || sim.invalidVolatility}
+              loading={sim.run.isPending}
+              onPress={() => sim.run.mutate(sim.settings, { onSuccess: (s) => sim.setViewing(s.id) })}
             />
             {dirty && (
               <ThemedText type="small" themeColor="textSecondary">
@@ -180,10 +271,10 @@ export function MonteCarlo({ scenarioId, inputs, dirty }: { scenarioId: string; 
         </>
       )}
 
-      {!!simulations.data?.length && (
+      {!!sim.simulations.data?.length && (
         <View style={styles.runs}>
           <ThemedText type="smallBold">Saved runs</ThemedText>
-          {simulations.data.map((s) => {
+          {sim.simulations.data.map((s) => {
             const milestone = milestoneOf(s.inputs, s.result);
             return (
               <View key={s.id} style={[styles.run, { borderColor: theme.border }]}>
@@ -199,32 +290,49 @@ export function MonteCarlo({ scenarioId, inputs, dirty }: { scenarioId: string; 
                 </View>
                 <View style={styles.buttons}>
                   <Button
-                    label={viewing === s.id ? 'Showing' : 'View'}
-                    variant={viewing === s.id ? 'primary' : 'secondary'}
+                    label={sim.viewing === s.id ? 'Showing' : 'View'}
+                    variant={sim.viewing === s.id ? 'primary' : 'secondary'}
                     size="small"
-                    onPress={() => setViewing(viewing === s.id ? null : s.id)}
+                    onPress={() => sim.setViewing(sim.viewing === s.id ? null : s.id)}
                   />
                   <Button
                     label="Run again today"
                     variant="secondary"
                     size="small"
-                    disabled={run.isPending}
-                    onPress={() => run.mutate(s.settings, { onSuccess: (next) => setViewing(next.id) })}
+                    disabled={sim.run.isPending}
+                    onPress={() => sim.run.mutate(s.settings, { onSuccess: (next) => sim.setViewing(next.id) })}
                     accessibilityLabel={`Run again with today’s balances and the settings from ${runDate(s.createdAt)}`}
                   />
-                  <Button label="Delete" variant="secondary" size="small" onPress={() => deleteRun(s)} />
+                  <Button label="Delete" variant="secondary" size="small" onPress={() => void deleteRun(s)} />
                 </View>
               </View>
             );
           })}
         </View>
       )}
-    </Card>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  section: { gap: Spacing.three },
   banner: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.three, paddingBottom: Spacing.two, borderBottomWidth: StyleSheet.hairlineWidth },
+  miniRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two + Spacing.half },
+  miniTile: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 185,
+    maxWidth: '100%',
+    borderWidth: 1,
+    borderRadius: Spacing.three,
+    padding: Spacing.three,
+    gap: 2,
+  },
+  miniValue: { fontSize: 22, lineHeight: 28, fontWeight: 700, letterSpacing: -0.3, fontVariant: ['tabular-nums'] },
+  miniValueMedium: { fontSize: 20, lineHeight: 26 },
+  miniValueCompact: { fontSize: 18, lineHeight: 24 },
+  miniCaption: { fontSize: 12, lineHeight: 16 },
+  controlsWrap: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: Spacing.three, gap: Spacing.three },
   presets: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
   runs: { gap: Spacing.two },

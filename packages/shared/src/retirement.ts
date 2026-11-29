@@ -821,7 +821,7 @@ function stepDetailedYear(
   });
 }
 
-function projectRetirementDetailed(i: RetirementInputs, cfg: DetailedRetirementConfig): RetirementProjection {
+function runDetailedForwardPass(i: RetirementInputs, cfg: DetailedRetirementConfig) {
   const r = i.expectedReturn / 100;
   const firstRetire = firstRetireAge(i);
   const start = Math.max(firstRetire, i.currentAge);
@@ -862,6 +862,40 @@ function projectRetirementDetailed(i: RetirementInputs, cfg: DetailedRetirementC
       lifetimeOutflow += spendingAt(i, age) + step.estimatedTax;
     }
   }
+
+  return {
+    r,
+    start,
+    taxCtx,
+    points,
+    atRetirement,
+    atStartSnapshot,
+    depletionAge,
+    lifetimeTax,
+    lifetimeEarlyPenalty,
+    lifetimeRmd,
+    lifetimeRothConversions,
+    lifetimeOutflow,
+    endingBalance: points.at(-1)?.balance ?? 0,
+  };
+}
+
+function projectRetirementDetailed(i: RetirementInputs, cfg: DetailedRetirementConfig): RetirementProjection {
+  const {
+    r,
+    start,
+    taxCtx,
+    points,
+    atRetirement,
+    atStartSnapshot,
+    depletionAge,
+    lifetimeTax,
+    lifetimeEarlyPenalty,
+    lifetimeRmd,
+    lifetimeRothConversions,
+    lifetimeOutflow,
+  } = runDetailedForwardPass(i, cfg);
+  const firstRetire = firstRetireAge(i);
 
   // Solve minimum balance needed at `start` preserving the bucket composition at `start`.
   const snapTotal = totalBuckets(atStartSnapshot);
@@ -950,6 +984,155 @@ function projectRetirementDetailed(i: RetirementInputs, cfg: DetailedRetirementC
       lifetimeRothConversions: Math.round(lifetimeRothConversions),
       effectiveTaxRate: lifetimeOutflow > 0 ? Math.round((lifetimeTax / lifetimeOutflow) * 1000) / 1000 : 0,
     },
+  };
+}
+
+export const WITHDRAWAL_ORDERS: readonly WithdrawalOrder[] = ['taxable_first', 'bracket_fill', 'pretax_first', 'pro_rata'];
+export const ROTH_CONVERSION_BRACKETS: readonly (RothConversionBracket | null)[] = [null, 12, 22, 24];
+
+export type StrategyRankReason = 'lasts_longest' | 'avoids_penalty' | 'lowest_tax';
+
+export type DetailedStrategyOutcome = {
+  withdrawalOrder: WithdrawalOrder;
+  rothConversionBracket: RothConversionBracket | null;
+  depletionAge: number | null;
+  lifetimeTax: number;
+  lifetimeEarlyPenalty: number;
+  lifetimeRmd: number;
+  lifetimeRothConversions: number;
+  endingBalance: number;
+  effectiveTaxRate: number;
+};
+
+export type DetailedStrategyComparison = {
+  current: DetailedStrategyOutcome;
+  byOrder: DetailedStrategyOutcome[];
+  bestOrder: { order: WithdrawalOrder; reason: StrategyRankReason } | null;
+  byConversion: DetailedStrategyOutcome[];
+  bestConversion: { bracket: RothConversionBracket | null; reason: StrategyRankReason } | null;
+  bestOverall: { outcome: DetailedStrategyOutcome; reason: StrategyRankReason } | null;
+};
+
+const TAX_TIE_TOLERANCE = 1_000;
+const ORDER_PREFERENCE: Record<WithdrawalOrder, number> = {
+  bracket_fill: 0,
+  taxable_first: 1,
+  pretax_first: 2,
+  pro_rata: 3,
+};
+
+function survivalScore(o: DetailedStrategyOutcome): number {
+  return o.depletionAge === null ? Infinity : o.depletionAge;
+}
+
+function evaluateDetailedOutcome(
+  inputs: RetirementInputs,
+  cfg: DetailedRetirementConfig,
+  withdrawalOrder: WithdrawalOrder,
+  rothConversionBracket: RothConversionBracket | null,
+): DetailedStrategyOutcome {
+  const pass = runDetailedForwardPass(inputs, { ...cfg, withdrawalOrder, rothConversionBracket });
+  return {
+    withdrawalOrder,
+    rothConversionBracket,
+    depletionAge: pass.depletionAge,
+    lifetimeTax: Math.round(pass.lifetimeTax),
+    lifetimeEarlyPenalty: Math.round(pass.lifetimeEarlyPenalty),
+    lifetimeRmd: Math.round(pass.lifetimeRmd),
+    lifetimeRothConversions: Math.round(pass.lifetimeRothConversions),
+    endingBalance: pass.endingBalance,
+    effectiveTaxRate: pass.lifetimeOutflow > 0 ? Math.round((pass.lifetimeTax / pass.lifetimeOutflow) * 1000) / 1000 : 0,
+  };
+}
+
+function pickBestStrategy(
+  candidates: DetailedStrategyOutcome[],
+  prefer?: DetailedStrategyOutcome,
+): { best: DetailedStrategyOutcome; reason: StrategyRankReason } | null {
+  if (candidates.length === 0) return null;
+
+  const survivals = candidates.map(survivalScore);
+  const maxSurvival = Math.max(...survivals);
+  const minSurvival = Math.min(...survivals);
+  const survivalDiffers = minSurvival < maxSurvival;
+
+  const bestSurvivalTier = candidates.filter((c) => survivalScore(c) === maxSurvival);
+  const penaltyFreeInTier = bestSurvivalTier.filter((c) => c.lifetimeEarlyPenalty === 0);
+  const hasPenaltyFree = penaltyFreeInTier.length > 0;
+  const penaltyDiffersInTier = hasPenaltyFree && penaltyFreeInTier.length < bestSurvivalTier.length;
+
+  const tier = hasPenaltyFree ? penaltyFreeInTier : bestSurvivalTier;
+  const taxesInTier = tier.map((c) => c.lifetimeTax);
+  const minTax = Math.min(...taxesInTier);
+  const maxTax = Math.max(...taxesInTier);
+
+  // Skip badges when every option has identical survival, penalty status, and near-identical lifetime tax.
+  if (!survivalDiffers && !penaltyDiffersInTier && maxTax - minTax <= TAX_TIE_TOLERANCE) {
+    return null;
+  }
+
+  const nearMinTax = tier.filter((c) => c.lifetimeTax <= minTax + TAX_TIE_TOLERANCE);
+  const maxEnd = Math.max(...nearMinTax.map((c) => c.endingBalance));
+  const nearBestEnd = nearMinTax.filter((c) => c.endingBalance >= maxEnd - TAX_TIE_TOLERANCE);
+
+  const preferred =
+    prefer &&
+    nearBestEnd.find(
+      (c) =>
+        c.withdrawalOrder === prefer.withdrawalOrder &&
+        c.rothConversionBracket === prefer.rothConversionBracket,
+    );
+
+  const best =
+    preferred ??
+    [...nearBestEnd].sort((a, b) => {
+      const bracketDiff = (a.rothConversionBracket ?? 0) - (b.rothConversionBracket ?? 0);
+      if (bracketDiff !== 0) return bracketDiff;
+      return ORDER_PREFERENCE[a.withdrawalOrder] - ORDER_PREFERENCE[b.withdrawalOrder];
+    })[0]!;
+
+  const reason: StrategyRankReason = survivalDiffers
+    ? 'lasts_longest'
+    : penaltyDiffersInTier &&
+        bestSurvivalTier.some((c) => c.lifetimeEarlyPenalty > 0 && c.lifetimeTax <= best.lifetimeTax + TAX_TIE_TOLERANCE)
+      ? 'avoids_penalty'
+      : 'lowest_tax';
+
+  return { best, reason };
+}
+
+/**
+ * Evaluates all withdrawal orders and Roth conversion bracket caps in Detailed mode so the UI can
+ * surface per-option tax estimates and recommend the best strategy for the user's plan.
+ */
+export function compareDetailedTaxStrategies(inputs: RetirementInputs): DetailedStrategyComparison | null {
+  const cfg = inputs.detailed;
+  if (!cfg) return null;
+
+  const matrix = new Map<string, DetailedStrategyOutcome>();
+  const keyOf = (o: WithdrawalOrder, b: RothConversionBracket | null) => `${o}:${b ?? 'off'}`;
+  for (const order of WITHDRAWAL_ORDERS) {
+    for (const bracket of ROTH_CONVERSION_BRACKETS) {
+      matrix.set(keyOf(order, bracket), evaluateDetailedOutcome(inputs, cfg, order, bracket));
+    }
+  }
+
+  const current = matrix.get(keyOf(cfg.withdrawalOrder, cfg.rothConversionBracket))!;
+  const byOrder = WITHDRAWAL_ORDERS.map((o) => matrix.get(keyOf(o, cfg.rothConversionBracket))!);
+  const byConversion = ROTH_CONVERSION_BRACKETS.map((b) => matrix.get(keyOf(cfg.withdrawalOrder, b))!);
+  const all = [...matrix.values()];
+
+  const bestOrderPick = pickBestStrategy(byOrder, current);
+  const bestConvPick = pickBestStrategy(byConversion, current);
+  const bestOverallPick = pickBestStrategy(all, current);
+
+  return {
+    current,
+    byOrder,
+    bestOrder: bestOrderPick ? { order: bestOrderPick.best.withdrawalOrder, reason: bestOrderPick.reason } : null,
+    byConversion,
+    bestConversion: bestConvPick ? { bracket: bestConvPick.best.rothConversionBracket, reason: bestConvPick.reason } : null,
+    bestOverall: bestOverallPick ? { outcome: bestOverallPick.best, reason: bestOverallPick.reason } : null,
   };
 }
 

@@ -1,6 +1,7 @@
 import {
   buildRetirementNudges,
   calculateRmd,
+  compareDetailedTaxStrategies,
   PARTNER_AGE_ID,
   claimedAnnualBenefit,
   claimingFactor,
@@ -1424,5 +1425,110 @@ describe('Detailed mode (3-bucket tax-aware retirement engine)', () => {
     for (const n of nudges) {
       expect(n.explainer.length).toBeGreaterThan(60);
     }
+  });
+
+  it('compares withdrawal orders and Roth conversions in Detailed mode and handles ties/penalties/depletion', () => {
+    // Simple mode returns null.
+    expect(compareDetailedTaxStrategies(base)).toBeNull();
+
+    // 1. Pre-tax-heavy early retiree: recommends lower-tax strategy and avoids penalized pro_rata.
+    const mixedSummary = makeSummary([
+      acct('00000000-0000-4000-8000-000000000001', '401k', 2_000_000),
+      acct('00000000-0000-4000-8000-000000000002', 'roth', 500_000),
+      acct('00000000-0000-4000-8000-000000000003', 'brokerage', 4_000_000),
+    ], { currentAge: 39, birthYear: 1987, annualSpending: 180_000, annualIncome: 0, yourIncome: 0 });
+    const mixedInputs = resolvePlan(
+      {
+        ...EMPTY_RETIREMENT_PLAN,
+        planningMode: 'detailed',
+        retirementAge: 39,
+        lifeExpectancy: 95,
+        expectedReturn: 4,
+        spendingDeclinePercent: 1,
+        socialSecurityAnnual: 48_000,
+        socialSecurityAge: 67,
+        withdrawalOrder: 'taxable_first',
+        rothConversionBracket: null,
+      },
+      mixedSummary,
+    ).inputs!;
+    const proj = projectRetirement(mixedInputs);
+    const cmp = compareDetailedTaxStrategies(mixedInputs)!;
+    expect(cmp).not.toBeNull();
+    expect(cmp.current.lifetimeTax).toBe(proj.taxSummary!.lifetimeTax);
+    expect(cmp.current.depletionAge).toBe(proj.depletionAge);
+    // pro_rata has the lowest raw tax here only because it incurs early penalties before 59½; bestOrder must avoid it.
+    const proRataOff = cmp.byOrder.find((o) => o.withdrawalOrder === 'pro_rata')!;
+    expect(proRataOff.lifetimeEarlyPenalty).toBeGreaterThan(0);
+    expect(cmp.bestOrder).not.toBeNull();
+    expect(cmp.bestOrder!.order).not.toBe('pro_rata');
+    expect(cmp.bestOrder!.reason).toBe('avoids_penalty');
+    expect(cmp.bestConversion).not.toBeNull();
+    expect(cmp.bestConversion!.bracket).not.toBeNull();
+    expect(cmp.bestOverall).not.toBeNull();
+    expect(cmp.bestOverall!.outcome.lifetimeEarlyPenalty).toBe(0);
+    expect(cmp.bestOverall!.outcome.lifetimeTax).toBeLessThan(cmp.current.lifetimeTax);
+
+    // 2. Survival priority: bracket_fill survives to 95 while the other three orders deplete at 94 -> 'lasts_longest'.
+    const tightSummary = makeSummary(
+      [
+        acct('00000000-0000-4000-8000-000000000001', '401k', 1_500_000),
+        acct('00000000-0000-4000-8000-000000000002', 'roth', 200_000),
+        acct('00000000-0000-4000-8000-000000000003', 'brokerage', 300_000),
+      ],
+      {
+        currentAge: 62,
+        birthYear: 1964,
+        married: false,
+        filingStatus: 'single',
+        annualSpending: 108_000,
+        annualIncome: 0,
+        yourIncome: 0,
+        state: 'CA',
+        taxableBasisPercent: 25,
+      },
+    );
+    const tightInputs = resolvePlan(
+      {
+        ...EMPTY_RETIREMENT_PLAN,
+        planningMode: 'detailed',
+        retirementAge: 62,
+        lifeExpectancy: 95,
+        expectedReturn: 4,
+        spendingDeclinePercent: 0,
+        socialSecurityAnnual: 30_000,
+        socialSecurityAge: 67,
+        withdrawalOrder: 'taxable_first',
+        rothConversionBracket: null,
+      },
+      tightSummary,
+    ).inputs!;
+    const tightCmp = compareDetailedTaxStrategies(tightInputs)!;
+    expect(tightCmp.byOrder.some((o) => o.depletionAge !== null)).toBe(true);
+    expect(tightCmp.bestOrder).toEqual({ order: 'bracket_fill', reason: 'lasts_longest' });
+    expect(tightCmp.byOrder.find((o) => o.withdrawalOrder === 'bracket_fill')!.depletionAge).toBeNull();
+
+    // 3. 100% Roth accounts: all options produce identical $0 taxes -> returns null recommendations.
+    const rothOnlySummary = makeSummary([acct('00000000-0000-4000-8000-000000000002', 'roth', 2_000_000)], {
+      currentAge: 62,
+      birthYear: 1964,
+      annualSpending: 60_000,
+      annualIncome: 0,
+      yourIncome: 0,
+    });
+    const rothOnlyInputs = resolvePlan(
+      {
+        ...EMPTY_RETIREMENT_PLAN,
+        planningMode: 'detailed',
+        retirementAge: 62,
+        lifeExpectancy: 90,
+        socialSecurityAnnual: 0,
+      },
+      rothOnlySummary,
+    ).inputs!;
+    const rothCmp = compareDetailedTaxStrategies(rothOnlyInputs)!;
+    expect(rothCmp.bestOrder).toBeNull();
+    expect(rothCmp.bestConversion).toBeNull();
+    expect(rothCmp.bestOverall).toBeNull();
   });
 });

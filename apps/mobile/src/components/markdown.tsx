@@ -1,8 +1,9 @@
 import { Fragment } from 'react';
-import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, Platform, ScrollView, StyleSheet, Text, View, type TextStyle } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Fonts, Spacing } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 
 /**
@@ -95,6 +96,15 @@ export function parseMarkdown(source: string): Block[] {
   return blocks;
 }
 
+const DARK_WEB_SMOOTHING: TextStyle | undefined =
+  Platform.OS === 'web'
+    ? ({
+        letterSpacing: 0.1,
+        WebkitFontSmoothing: 'antialiased',
+        MozOsxFontSmoothing: 'grayscale',
+      } as TextStyle)
+    : { letterSpacing: 0.1 };
+
 function Inline({ text }: { text: string }) {
   const theme = useTheme();
   const parts = text.split(/(\[[^\]]+\]\([^)\s]+\)|\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*|_[^_\s][^_]*_)/g).filter(Boolean);
@@ -113,11 +123,15 @@ function Inline({ text }: { text: string }) {
           return <Fragment key={i}>{part.replace(/^\[([^\]]+)\]\([^)]*\)$/, '$1')}</Fragment>;
         }
         if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-          return <Text key={i} style={styles.bold}>{part.slice(2, -2)}</Text>;
+          return (
+            <Text key={i} style={[styles.bold, { color: theme.text }]}>
+              {part.slice(2, -2)}
+            </Text>
+          );
         }
         if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
           return (
-            <Text key={i} style={[styles.code, { backgroundColor: theme.backgroundSelected }]}>
+            <Text key={i} style={[styles.code, { color: theme.text, backgroundColor: theme.backgroundSelected }]}>
               {part.slice(1, -1)}
             </Text>
           );
@@ -131,14 +145,17 @@ function Inline({ text }: { text: string }) {
   );
 }
 
-function Table({ header, rows }: { header: string[]; rows: string[][] }) {
+function Table({ header, rows, dark }: { header: string[]; rows: string[][]; dark: boolean }) {
   const theme = useTheme();
   const columns = header.length;
   const renderRow = (row: string[], i: number, head = false) => (
     <View key={i} style={[styles.tableRow, { borderColor: theme.border }]}>
       {Array.from({ length: columns }, (_, c) => (
         <View key={c} style={styles.cell}>
-          <ThemedText type="small" style={head && styles.bold}>
+          <ThemedText
+            type="small"
+            themeColor={head ? 'text' : 'textProse'}
+            style={[head ? styles.tableHeaderText : styles.tableBodyText, dark && DARK_WEB_SMOOTHING]}>
             <Inline text={row[c] ?? ''} />
           </ThemedText>
         </View>
@@ -158,27 +175,34 @@ function Table({ header, rows }: { header: string[]; rows: string[][] }) {
 /** `document`: long-form text like release notes, with headings that stand above bold lines. Chat answers use the default. */
 export function Markdown({ text, variant = 'chat' }: { text: string; variant?: 'chat' | 'document' }) {
   const theme = useTheme();
+  const dark = useColorScheme() === 'dark';
   const doc = variant === 'document';
+  const proseStyle = [styles.prose, dark && DARK_WEB_SMOOTHING];
+
   return (
     <View style={[styles.root, doc && styles.docRoot]}>
       {parseMarkdown(text).map((block, i) => {
         switch (block.kind) {
           case 'heading':
             return (
-              <ThemedText key={i} type={doc ? 'cardTitle' : 'smallBold'} style={doc ? styles.docHeading : styles.heading}>
+              <ThemedText
+                key={i}
+                type={doc ? 'cardTitle' : 'smallBold'}
+                themeColor="text"
+                style={[doc ? styles.docHeading : styles.chatHeading, dark && DARK_WEB_SMOOTHING]}>
                 <Inline text={block.text} />
               </ThemedText>
             );
           case 'paragraph':
             return (
-              <ThemedText key={i}>
+              <ThemedText key={i} themeColor="textProse" style={proseStyle}>
                 <Inline text={block.text} />
               </ThemedText>
             );
           case 'quote':
             return (
               <View key={i} style={[styles.quote, { borderColor: theme.border }]}>
-                <ThemedText themeColor="textSecondary">
+                <ThemedText themeColor="textSecondary" style={proseStyle}>
                   <Inline text={block.text} />
                 </ThemedText>
               </View>
@@ -188,8 +212,10 @@ export function Markdown({ text, variant = 'chat' }: { text: string; variant?: '
               <View key={i} style={styles.list}>
                 {block.items.map((item, j) => (
                   <View key={j} style={styles.listItem}>
-                    <ThemedText style={styles.marker}>{block.ordered ? `${j + 1}.` : '•'}</ThemedText>
-                    <ThemedText style={styles.shrink}>
+                    <ThemedText themeColor="textSecondary" style={[styles.prose, styles.marker]}>
+                      {block.ordered ? `${j + 1}.` : '•'}
+                    </ThemedText>
+                    <ThemedText themeColor="textProse" style={[proseStyle, styles.shrink]}>
                       <Inline text={item} />
                     </ThemedText>
                   </View>
@@ -197,7 +223,7 @@ export function Markdown({ text, variant = 'chat' }: { text: string; variant?: '
               </View>
             );
           case 'table':
-            return <Table key={i} header={block.header} rows={block.rows} />;
+            return <Table key={i} header={block.header} rows={block.rows} dark={dark} />;
         }
       })}
     </View>
@@ -205,20 +231,23 @@ export function Markdown({ text, variant = 'chat' }: { text: string; variant?: '
 }
 
 const styles = StyleSheet.create({
-  root: { gap: Spacing.two },
-  heading: { marginTop: Spacing.one },
-  docRoot: { gap: Spacing.two + Spacing.one },
+  root: { gap: 12 },
+  prose: { fontSize: 15, lineHeight: 25, fontWeight: '400' },
+  chatHeading: { fontSize: 15.5, lineHeight: 23, fontWeight: '600', marginTop: Spacing.two },
+  docRoot: { gap: 14 },
   docHeading: { marginTop: Spacing.two },
-  bold: { fontWeight: '700' },
+  bold: { fontWeight: '600' },
   italic: { fontStyle: 'italic' },
-  code: { fontFamily: Fonts?.mono, borderRadius: 4, paddingHorizontal: 3 },
-  list: { gap: Spacing.one },
-  quote: { borderLeftWidth: 3, paddingLeft: Spacing.three },
+  code: { fontFamily: Fonts?.mono, fontSize: 13.5, borderRadius: 4, paddingHorizontal: 5, paddingVertical: 1 },
+  list: { gap: 8, paddingLeft: 4 },
+  quote: { borderLeftWidth: 3, paddingLeft: Spacing.three, paddingVertical: 2 },
   listItem: { flexDirection: 'row', gap: Spacing.two },
   marker: { minWidth: 16 },
   shrink: { flexShrink: 1 },
   tableScroll: { flexGrow: 0 },
   table: { minWidth: '100%' },
   tableRow: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth },
-  cell: { minWidth: 96, flex: 1, paddingVertical: Spacing.one, paddingRight: Spacing.three },
+  cell: { minWidth: 96, flex: 1, paddingVertical: 7, paddingRight: Spacing.three },
+  tableHeaderText: { fontWeight: '600', lineHeight: 21 },
+  tableBodyText: { fontWeight: '400', lineHeight: 21, fontVariant: ['tabular-nums'] },
 });

@@ -629,7 +629,7 @@
     "group": "Features & Guide",
     "heading": "The projection",
     "url": "features/retirement/#the-projection",
-    "text": "Plan → Retirement projects your savings to retirement age, compares that with what you'll need for your money to last to the age you plan for, and shows the gap and the extra monthly saving that closes it. The chart shows your balance by age, growing until you retire and drawn down after. Everything is in today's dollars: the return is after inflation (5% by default), and spending, contributions, Social Security and pensions are today's amounts."
+    "text": "Plan → Retirement projects your savings to retirement age, compares that with what you'll need for your money to last to the age you plan for, and shows the gap and the extra monthly saving that closes it. The main chart toggles between Balance, Cash flow, and Stress test (Monte Carlo), synced with the Chance of success tile and the interactive life-event timeline. Everything is in today's dollars: the return is after inflation (5% by default), and spending, contributions, Social Security and pensions are today's amounts."
   },
   {
     "isPage": false,
@@ -677,7 +677,7 @@
     "group": "Features & Guide",
     "heading": "Withdrawal order strategies",
     "url": "features/retirement/#withdrawal-order-strategies",
-    "text": "In Taxes & withdrawals, choose which bucket Meld taps first when you need spending money (after any mandatory RMDs are satisfied): Taxable → Pre-tax → Roth (Taxable first, default): Spends brokerage accounts first, letting tax-advantaged accounts keep compounding, then draws pre-tax, saving tax-free Roth for last. Simple and classic—though if your pre-tax balance is very large, waiting until RMD age can cause a tax spike in your 70s. Fill low tax bracket first (Bracket fill): Pulls from pre-tax accounts up to the top of the 12% federal tax bracket (or your Roth conversion ceiling if set), then covers the rest of your spending from taxable and Roth. Smooths taxes across retirement and reduces future RMD spikes. Pre-tax → Taxable → Roth (Pre-tax first): Draws down pre-tax accounts early while your income is lower, shrinking future RMDs and preserving taxable and Roth balances for later. Proportional across buckets (Pro-rata): Pulls from all three buckets in proportion to their balances each year for a steady blended tax rate."
+    "text": "In Taxes & withdrawals, Meld compares all four orders and Roth conversion caps, shows estimated lifetime tax per option, and highlights the best choice with one-click Apply: Taxable → Pre-tax → Roth (Taxable first, default): Spends brokerage accounts first, letting tax-advantaged accounts keep compounding, then draws pre-tax, saving tax-free Roth for last. Simple and classic—though if your pre-tax balance is very large, waiting until RMD age can cause a tax spike in your 70s. Fill low tax bracket first (Bracket fill): Pulls from pre-tax accounts up to the top of the 12% federal tax bracket (or your Roth conversion ceiling if set), then covers the rest of your spending from taxable and Roth. Smooths taxes across retirement and reduces future RMD spikes. Pre-tax → Taxable → Roth (Pre-tax first): Draws down pre-tax accounts early while your income is lower, shrinking future RMDs and preserving taxable and Roth balances for later. Proportional across buckets (Pro-rata): Pulls from all three buckets in proportion to their balances each year for a steady blended tax rate."
   },
   {
     "isPage": false,
@@ -925,7 +925,7 @@
     "group": "Features & Guide",
     "heading": "Where to find it",
     "url": "features/ask-meld/#where-to-find-it",
-    "text": "Ask Meld tab — searchable, time-grouped past conversations, topic-grouped example prompts, and inline chat on desktop Sparkle button next to your name (web) — side panel for the page you're on Home's question box Settings → AI — Claude, ChatGPT plan, OpenRouter, Ollama"
+    "text": "Ask Meld tab — searchable, time-grouped past conversations in a resizable sidebar with wrapped titles, topic-grouped example prompts, and inline chat on desktop Sparkle button next to your name (web) — side panel for the page you're on Home's question box Settings → AI — Claude, ChatGPT plan, OpenRouter, Ollama"
   },
   {
     "isPage": false,
@@ -941,7 +941,7 @@
     "group": "Features & Guide",
     "heading": "What it answers",
     "url": "features/ask-meld/#what-it-answers",
-    "text": "Ask Meld answers questions about both your money (spending, debt payoff, investments, tax moves, insurance gaps) and how to use Meld itself (features, screens, calculations, settings, Plaid, phone access, Docker, privacy and security). Answers stream in and conversations are saved. The Ask Meld page organizes past conversations by date with search and quick delete, pairs the composer with topic-grouped starters for your finances, planning, and how to use Meld, and lets you switch or continue chats inline on desktop. On web, the sparkle button next to your name opens a chat panel beside the page you're on, with financial and \"How Meld works\" questions about that page."
+    "text": "Ask Meld answers questions about both your money (spending, debt payoff, investments, tax moves, insurance gaps) and how to use Meld itself (features, screens, calculations, settings, Plaid, phone access, Docker, privacy and security). Answers stream in and conversations are saved. The Ask Meld page organizes past conversations by date in a resizable sidebar with wrapped titles, search, and quick delete, pairs the composer with topic-grouped starters for your finances, planning, and how to use Meld, and lets you switch or continue chats inline on desktop. On web, the sparkle button next to your name opens a chat panel beside the page you're on, with financial and \"How Meld works\" questions about that page."
   },
   {
     "isPage": false,
