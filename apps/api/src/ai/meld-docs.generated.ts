@@ -1418,7 +1418,7 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "doc": "features/ask-meld",
     "docTitle": "Ask Meld",
     "heading": "Where to find it",
-    "content": "- **Ask Meld** tab — past conversations and example questions\n- Sparkle button next to your name (web) — side panel for the page you're on\n- Home's question box\n- **Settings → AI** — Claude, ChatGPT plan, OpenRouter, Ollama"
+    "content": "- **Ask Meld** tab — searchable, time-grouped past conversations, topic-grouped example prompts, and inline chat on desktop\n- Sparkle button next to your name (web) — side panel for the page you're on\n- Home's question box\n- **Settings → AI** — Claude, ChatGPT plan, OpenRouter, Ollama"
   },
   {
     "id": "features/ask-meld#choosing-a-model",
@@ -1432,7 +1432,7 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "doc": "features/ask-meld",
     "docTitle": "Ask Meld",
     "heading": "What it answers",
-    "content": "**Ask Meld** answers questions about both your money (spending, debt payoff, investments, tax moves, insurance gaps) and how to use Meld itself (features, screens, calculations, settings, Plaid, phone access, Docker, privacy and security). Answers stream in and conversations are saved. The Ask Meld page lists past conversations with clickable examples for both your finances and how to use Meld. On web, the sparkle button next to your name opens a chat panel beside the page you're on, with financial and \"How Meld works\" questions about that page."
+    "content": "**Ask Meld** answers questions about both your money (spending, debt payoff, investments, tax moves, insurance gaps) and how to use Meld itself (features, screens, calculations, settings, Plaid, phone access, Docker, privacy and security). Answers stream in and conversations are saved. The Ask Meld page organizes past conversations by date with search and quick delete, pairs the composer with topic-grouped starters for your finances, planning, and how to use Meld, and lets you switch or continue chats inline on desktop. On web, the sparkle button next to your name opens a chat panel beside the page you're on, with financial and \"How Meld works\" questions about that page."
   },
   {
     "id": "features/ask-meld#progressive-context--tools",

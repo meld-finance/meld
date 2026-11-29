@@ -2,17 +2,19 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Button } from '@/components/button';
 import { chatColumn, Conversation } from '@/components/chat/conversation';
+import { Icon } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { confirm } from '@/lib/confirm';
 import { useDeleteChatSession } from '@/lib/queries';
 
 const goBack = () => (router.canGoBack() ? router.back() : router.replace('/ask'));
 
 export default function ChatScreen() {
+  const theme = useTheme();
   const { id, q } = useLocalSearchParams<{ id: string; q?: string }>();
   const remove = useDeleteChatSession();
 
@@ -31,14 +33,40 @@ export default function ChatScreen() {
             initialQuestion={q}
             onInitialSent={() => router.setParams({ q: undefined })}
             header={({ title, streaming }) => (
-              <View style={styles.header}>
-                <Pressable onPress={goBack}>
-                  <ThemedText type="linkPrimary">‹ Ask</ThemedText>
-                </Pressable>
-                <ThemedText type="smallBold" numberOfLines={1} style={styles.title}>
-                  {title}
-                </ThemedText>
-                <Button label="Delete" variant="secondary" size="small" onPress={() => void del()} disabled={streaming} />
+              <View
+                style={[
+                  styles.headerBar,
+                  { backgroundColor: theme.backgroundElement, borderBottomColor: theme.border },
+                ]}>
+                <View style={styles.header}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={goBack}
+                    style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}>
+                    <Icon name="chevronLeft" size={18} themeColor="tint" />
+                    <ThemedText type="smallBold" themeColor="tint">
+                      Ask Meld
+                    </ThemedText>
+                  </Pressable>
+                  <ThemedText type="smallBold" numberOfLines={1} style={styles.title}>
+                    {title}
+                  </ThemedText>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Delete conversation"
+                    disabled={streaming || remove.isPending}
+                    onPress={() => void del()}
+                    style={({ hovered, pressed }) => [
+                      styles.deleteBtn,
+                      hovered && { backgroundColor: theme.backgroundSelected },
+                      (streaming || remove.isPending) && styles.disabled,
+                      pressed && styles.pressed,
+                    ]}>
+                    {({ hovered }) => (
+                      <Icon name="trash" size={16} color={hovered ? theme.negative : theme.textSecondary} />
+                    )}
+                  </Pressable>
+                </View>
               </View>
             )}
           />
@@ -50,13 +78,18 @@ export default function ChatScreen() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  headerBar: { borderBottomWidth: 1 },
   header: {
     ...chatColumn,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.three,
     paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.three,
+    paddingVertical: Spacing.two + Spacing.half,
   },
-  title: { flex: 1 },
+  backBtn: { flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 },
+  title: { flex: 1, minWidth: 0 },
+  deleteBtn: { width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  disabled: { opacity: 0.4 },
+  pressed: { opacity: 0.7 },
 });

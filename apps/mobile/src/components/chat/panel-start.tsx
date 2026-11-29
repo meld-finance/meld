@@ -13,6 +13,7 @@ import { useAccents } from '@/hooks/use-accents';
 import { useStartChat } from '@/hooks/use-start-chat';
 import { useTheme } from '@/hooks/use-theme';
 import { useChatModel } from '@/lib/chat-model';
+import { useChatPanel } from '@/lib/chat-panel';
 import { usePageQuestions } from '@/lib/page-questions';
 
 /** The chat panel before a conversation starts: questions about the page beside it. */
@@ -20,6 +21,7 @@ export function PanelStart() {
   const theme = useTheme();
   const accent = useAccents().blue;
   const chat = useStartChat();
+  const panel = useChatPanel();
   const { current } = useChatModel();
   const { page, questions, helpQuestion } = usePageQuestions();
   const [question, setQuestion] = useState('');
@@ -96,7 +98,12 @@ export function PanelStart() {
         </ThemedText>
       )}
 
-      <Pressable onPress={() => router.push('/ask')} style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
+      <Pressable
+        onPress={() => {
+          panel?.close();
+          router.push('/ask');
+        }}
+        style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
         <ThemedText type="small" themeColor="tint">
           Past conversations
         </ThemedText>
