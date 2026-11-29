@@ -55,7 +55,7 @@ Pure rules in `apps/api/src/lib/estate.ts`, shown on the row they're about:
 
 ## Family packet
 
-**Export PDF** builds a PDF from today's data on your machine, optionally encrypted (AES-256) with a password. It holds instructions, who to call, first steps, every document and who it names, each account and policy with how it passes and its beneficiaries, property, debts, and bills on autopay or to cancel. Print it or keep it with your will. Meld remembers what it contained (a hash, not a copy) and flags it as out of date when beneficiaries, documents, contacts or accounts change, or after a year. Balance changes alone don't count. Export works in the web app for now.
+**Export PDF** builds a printable PDF from today's data on your machine, optionally encrypted (AES-256) with a password. It starts with an overview, instructions, who to call, a First steps checklist, and estate documents, then lays out accounts, life insurance, property, debts, and bills or subscriptions in checklist tables grouped by category—showing the institution, account name, account or policy number, how it passes and beneficiaries, and balance. Print it or keep it with your will. Meld remembers what it contained (a hash, not a copy) and flags it as out of date when beneficiaries, documents, contacts or accounts change, or after a year. Balance changes alone don't count. Export works in the web app for now.
 
 ## Alerts
 
