@@ -2,6 +2,14 @@
   "name": "meld",
   "private": true,
   "license": "AGPL-3.0-only",
+  "homepage": "https://meld-finance.github.io/meld/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/meld-finance/meld.git"
+  },
+  "bugs": {
+    "url": "https://github.com/meld-finance/meld/issues"
+  },
   "workspaces": [
     "apps/*",
     "packages/*"

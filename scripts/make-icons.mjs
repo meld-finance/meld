@@ -22,6 +22,7 @@ const icons = [
   ['apps/mobile/public/icon-192.png', 192, 'full'],
   ['apps/mobile/public/apple-touch-icon.png', 180, 'full'],
   ['site/apple-touch-icon.png', 180, 'full'],
+  ['site/github-avatar.png', 512, 'full'],
   ['site/icon.png', 256, 'mark'],
   ['site/favicon.png', 48, 'mark'],
   ['apps/mobile/assets/images/favicon.png', 48, 'mark'],
