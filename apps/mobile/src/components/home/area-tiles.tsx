@@ -99,7 +99,10 @@ function buildTiles(s: AreaSources): Tile[] {
             title: `${t.year} taxes`,
             value: '—',
             setupHeadline: `Estimate ${t.year} taxes`,
-            caption: 'Add income and filing status to see brackets and tax moves.',
+            caption:
+              t.missing.length === 1 && t.missing[0] === 'filingStatus'
+                ? 'Add your filing status to see brackets and tax moves.'
+                : 'Add your filing status and income to see brackets and tax moves.',
             status: 'setup',
             progress: null,
             href: '/plan?tab=tax',

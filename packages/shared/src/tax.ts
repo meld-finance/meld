@@ -8,7 +8,9 @@ const amount = z.number().nonnegative().nullable();
  * optional; null means "use what Meld detected" where there's something to detect, else nothing.
  */
 export const TaxSettings = z.object({
-  /** The part of the profile's household gross income that is self-employment (1099) profit. */
+  /** Per-year override for gross W-2 cash wages (salary & bonus, before 401(k)/HSA, excluding RSUs); null uses Profile W-2 or auto-estimates from detected paychecks. */
+  wagesOverride: amount.default(null),
+  /** Per-year override for net self-employment (1099) profit (added on top of W-2 wages); null uses Profile self-employment profit or $0. */
   selfEmploymentIncome: amount,
   /** Taxable income not in gross pay or synced accounts: IRA distributions, Roth conversions, rental profit. */
   otherIncome: amount,
@@ -32,12 +34,11 @@ export const TaxSettings = z.object({
   stateFlatRate: z.number().min(0).max(20).nullable(),
   /** Realized gains from your broker's statements, in place of Meld's estimate. */
   realizedGainsOverride: z.object({ shortTerm: z.number(), longTerm: z.number() }).nullable(),
-  /** True when the user's Profile gross income already includes RSU vests for the year. */
-  profileIncludesRsus: z.boolean().default(false),
 });
 export type TaxSettings = z.infer<typeof TaxSettings>;
 
 export const EMPTY_TAX_SETTINGS: TaxSettings = {
+  wagesOverride: null,
   selfEmploymentIncome: null,
   otherIncome: null,
   pretax401k: null,
@@ -52,8 +53,13 @@ export const EMPTY_TAX_SETTINGS: TaxSettings = {
   otherItemized: null,
   stateFlatRate: null,
   realizedGainsOverride: null,
-  profileIncludesRsus: false,
 };
+
+export const WagesSource = z.enum(['override', 'profile', 'estimated', 'none']);
+export type WagesSource = z.infer<typeof WagesSource>;
+
+export const SelfEmploymentSource = z.enum(['override', 'profile', 'none']);
+export type SelfEmploymentSource = z.infer<typeof SelfEmploymentSource>;
 
 /** Income for the full year, as projected. */
 export const TaxIncome = z.object({
@@ -182,7 +188,10 @@ export const TaxPlan = z.object({
   /** What Meld found in synced accounts so far this year (your ownership share). */
   detected: z.object({
     paychecks: z.number(),
+    projectedPaychecks: z.number().default(0),
+    estimatedGrossWages: z.number().default(0),
     contractorDeposits: z.number(),
+    projectedContractorDeposits: z.number().default(0),
     interest: z.number(),
     ordinaryDividends: z.number(),
     qualifiedDividends: z.number(),
@@ -214,6 +223,13 @@ export const TaxPlan = z.object({
     rsuProjectedWithholdingRemaining: z.number(),
     rsuWithholdingGap: z.number(),
     rsuZeroBasisTickers: z.array(z.string()),
+  }),
+  /** Where the earned income figures came from. */
+  incomeSources: z.object({
+    wages: WagesSource,
+    selfEmployment: SelfEmploymentSource,
+    profileWages: z.number().nullable(),
+    profileSelfEmployment: z.number().nullable(),
   }),
   income: TaxIncome.nullable(),
   federal: FederalTax.nullable(),

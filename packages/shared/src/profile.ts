@@ -29,7 +29,10 @@ export function childName(children: Child[], id: string): string {
 export const Partner = z.object({
   name: z.string().trim().max(60).nullable(),
   birthYear: z.number().int().min(1900).max(2100).nullable(),
+  /** Annual W-2 cash pay (salary & bonus, gross; excludes tracked RSU vests and self-employment). */
   annualGrossIncome: z.number().nonnegative().nullable(),
+  /** Annual self-employment / 1099 net profit (added on top of W-2 pay). */
+  annualSelfEmploymentIncome: z.number().nonnegative().nullable().default(null),
 });
 export type Partner = z.infer<typeof Partner>;
 
@@ -52,7 +55,10 @@ export const UserProfile = z.object({
     .nullable(),
   dependents: z.number().int().min(0).max(20).nullable(),
   children: z.array(Child).max(20),
+  /** Annual W-2 cash pay (salary & bonus, gross; excludes tracked RSU vests and self-employment). */
   annualGrossIncome: z.number().nonnegative().nullable(),
+  /** Annual self-employment / 1099 net profit (added on top of W-2 pay). */
+  annualSelfEmploymentIncome: z.number().nonnegative().nullable().default(null),
   partner: Partner.nullable().default(null),
   occupation: z.string().trim().max(200).nullable(),
   /** Free-form: 401k match, HSA eligibility, ESPP, etc. */
@@ -61,9 +67,45 @@ export const UserProfile = z.object({
 });
 export type UserProfile = z.infer<typeof UserProfile>;
 
-/** Combined household gross income across you and your partner, or null if neither is entered. */
-export function householdGrossIncome(profile: Pick<UserProfile, 'annualGrossIncome' | 'partner'>): number | null {
-  const partnerIncome = profile.partner?.annualGrossIncome ?? null;
-  if (profile.annualGrossIncome === null && partnerIncome === null) return null;
-  return (profile.annualGrossIncome ?? 0) + (partnerIncome ?? 0);
+function sumNullable(...values: (number | null | undefined)[]): number | null {
+  const present = values.filter((v): v is number => v !== null && v !== undefined);
+  return present.length ? present.reduce((sum, v) => sum + v, 0) : null;
+}
+
+/** Your combined W-2 + self-employment earned income, or null if neither is entered. */
+export function yourEarnedIncome(
+  profile: Pick<UserProfile, 'annualGrossIncome'> & { annualSelfEmploymentIncome?: number | null },
+): number | null {
+  return sumNullable(profile.annualGrossIncome, profile.annualSelfEmploymentIncome);
+}
+
+/** Partner's combined W-2 + self-employment earned income, or null if neither is entered. */
+export function partnerEarnedIncome(
+  partner: (Pick<Partner, 'annualGrossIncome'> & { annualSelfEmploymentIncome?: number | null }) | null | undefined,
+): number | null {
+  if (!partner) return null;
+  return sumNullable(partner.annualGrossIncome, partner.annualSelfEmploymentIncome);
+}
+
+/** Combined household W-2 cash pay across you and your partner, or null if neither is entered. */
+export function householdW2Income(profile: Pick<UserProfile, 'annualGrossIncome' | 'partner'>): number | null {
+  return sumNullable(profile.annualGrossIncome, profile.partner?.annualGrossIncome);
+}
+
+/** Combined household self-employment / 1099 profit across you and your partner, or null if neither is entered. */
+export function householdSelfEmploymentIncome(profile: {
+  annualSelfEmploymentIncome?: number | null;
+  partner?: { annualSelfEmploymentIncome?: number | null } | null;
+}): number | null {
+  return sumNullable(profile.annualSelfEmploymentIncome, profile.partner?.annualSelfEmploymentIncome);
+}
+
+/** Combined household earned income (W-2 + self-employment across you and your partner), or null if none is entered. */
+export function householdGrossIncome(
+  profile: Pick<UserProfile, 'annualGrossIncome'> & {
+    annualSelfEmploymentIncome?: number | null;
+    partner?: (Pick<Partner, 'annualGrossIncome'> & { annualSelfEmploymentIncome?: number | null }) | null;
+  },
+): number | null {
+  return sumNullable(yourEarnedIncome(profile), partnerEarnedIncome(profile.partner));
 }

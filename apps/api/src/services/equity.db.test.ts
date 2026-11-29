@@ -300,11 +300,11 @@ describe.skipIf(!testDatabaseUrl)('equity grants, vested guard & tax integration
     expect(plan.suggestions.map((s) => s.id)).toEqual(expect.arrayContaining(['rsu-withholding-gap', 'rsu-cost-basis']));
     expect(plan.harvest[0]).toMatchObject({ recentVest: '2026-06-15', upcomingVest: '2026-07-15' });
 
-    // Flipping profileIncludesRsus carves the $100k RSUs out of profile gross income so total income stays $300k.
-    await saveTaxSettings(ctx.db, 2026, { ...EMPTY_TAX_SETTINGS, profileIncludesRsus: true });
-    const carved = await getTaxPlan(ctx.db, 2026, TODAY);
-    expect(carved.income?.wages).toBe(200_000);
-    expect(carved.income?.rsuVesting).toBe(100_000);
+    // Per-year wagesOverride replaces Profile W-2 cash pay while RSU vests remain additive.
+    await saveTaxSettings(ctx.db, 2026, { ...EMPTY_TAX_SETTINGS, wagesOverride: 200_000 });
+    const overridden = await getTaxPlan(ctx.db, 2026, TODAY);
+    expect(overridden.income?.wages).toBe(200_000);
+    expect(overridden.income?.rsuVesting).toBe(100_000);
 
     // Ask Meld / MCP tool exposes the grant summary cleanly.
     const tools = createChatTools(ctx.db);

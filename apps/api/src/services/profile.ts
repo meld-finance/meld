@@ -11,6 +11,7 @@ const EMPTY: UserProfile = {
   dependents: null,
   children: [],
   annualGrossIncome: null,
+  annualSelfEmploymentIncome: null,
   partner: null,
   occupation: null,
   employerBenefits: null,

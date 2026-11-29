@@ -27,7 +27,7 @@ export function KpiTiles({ period, p }: { period: CashflowPeriod; p: Period }) {
   const kpis: Kpi[] = [
     { label: 'Total Spending', value: period.spending, previous: period.previousSpending, icon: 'card', accent: 'blue', lowerIsBetter: true },
     {
-      label: 'Total Income',
+      label: 'Income (Net)',
       value: period.income,
       previous: period.previousIncome,
       icon: 'wallet',
@@ -112,8 +112,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   badge: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
-  text: { flexShrink: 1, gap: Spacing.one },
-  value: { fontSize: 28, lineHeight: 36, fontWeight: 700, letterSpacing: -0.4 },
+  text: { flex: 1, minWidth: 0, gap: Spacing.one },
+  value: { fontSize: 25, lineHeight: 32, fontWeight: 700, letterSpacing: -0.4, fontVariant: ['tabular-nums'] },
   change: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
   caption: { fontSize: 13 },
   pressed: { opacity: 0.7 },

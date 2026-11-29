@@ -2,9 +2,11 @@ import type { HarvestCandidate, TaxPlan } from '@meld/shared';
 import { EMPTY_TAX_SETTINGS, NO_INCOME_TAX_STATES, US_STATES, UserProfile } from '@meld/shared';
 import { describe, expect, it } from 'vitest';
 import {
+  annualizeYtd,
   buildChecklist,
   buildSuggestions,
   businessDay,
+  estimateGrossFromTakeHome,
   paychecksLeft,
   estimateTax,
   marginalRate,
@@ -23,7 +25,7 @@ function inputs(over: Partial<TaxInputs>): TaxInputs {
     state: null,
     childrenUnder17: 0,
     dependents: 0,
-    grossIncome: 0,
+    wagesGross: 0,
     selfEmployment: 0,
     otherIncome: 0,
     pretax401k: 0,
@@ -44,7 +46,7 @@ function inputs(over: Partial<TaxInputs>): TaxInputs {
 
 describe('estimateTax', () => {
   it('runs wages through the 2026 joint brackets', () => {
-    const e = estimateTax(inputs({ filingStatus: 'married_joint', grossIncome: 200_000 }));
+    const e = estimateTax(inputs({ filingStatus: 'married_joint', wagesGross: 200_000 }));
     // 10% of 24,800 + 12% of 76,000 + 22% of 67,000 on 167,800 taxable.
     expect(e.federal).toMatchObject({ agi: 200_000, deduction: 32_200, taxableIncome: 167_800, ordinaryTax: 26_340, total: 26_340 });
     expect(e.federal.bracketRate).toBe(0.22);
@@ -53,69 +55,74 @@ describe('estimateTax', () => {
   });
 
   it('takes pre-tax 401(k) and HSA money off wages', () => {
-    const e = estimateTax(inputs({ filingStatus: 'married_joint', grossIncome: 200_000, pretax401k: 20_000, hsa: 5_000 }));
+    const e = estimateTax(inputs({ filingStatus: 'married_joint', wagesGross: 200_000, pretax401k: 20_000, hsa: 5_000 }));
     expect(e.income.wages).toBe(180_000);
     expect(e.federal.agi).toBe(175_000);
   });
 
   it('stacks long-term gains on ordinary income at 0% then 15%', () => {
-    const e = estimateTax(inputs({ grossIncome: 60_000, longTermGains: 30_000 }));
+    const e = estimateTax(inputs({ wagesGross: 60_000, longTermGains: 30_000 }));
     // 73,900 taxable: 43,900 ordinary; 5,550 of gains at 0% and 24,450 at 15%.
     expect(e.federal).toMatchObject({ taxableIncome: 73_900, ordinaryIncome: 43_900, ordinaryTax: 5_020, capitalGainsTax: 3_667.5 });
     expect(e.federal.zeroRateGainRoom).toBe(0);
   });
 
   it('shows the room left for 0% gains', () => {
-    const e = estimateTax(inputs({ filingStatus: 'married_joint', grossIncome: 80_000 }));
+    const e = estimateTax(inputs({ filingStatus: 'married_joint', wagesGross: 80_000 }));
     expect(e.federal.zeroRateGainRoom).toBe(98_900 - 47_800);
   });
 
   it('adds net investment income tax and additional Medicare tax over the thresholds', () => {
-    const e = estimateTax(inputs({ grossIncome: 250_000, qualifiedDividends: 20_000 }));
+    const e = estimateTax(inputs({ wagesGross: 250_000, qualifiedDividends: 20_000 }));
     expect(e.federal.netInvestmentIncomeTax).toBe(760);
     expect(e.federal.additionalMedicareTax).toBe(450);
   });
 
   it('nets losses against gains and caps the rest at $3,000', () => {
-    const e = estimateTax(inputs({ grossIncome: 60_000, shortTermGains: -10_000, longTermGains: 2_000 }));
+    const e = estimateTax(inputs({ wagesGross: 60_000, shortTermGains: -10_000, longTermGains: 2_000 }));
     expect(e.income).toMatchObject({ shortTermGains: -8_000, longTermGains: 0 });
     expect(e.federal.agi).toBe(57_000);
   });
 
-  it('charges self-employment tax and deducts half of it', () => {
-    const e = estimateTax(inputs({ grossIncome: 100_000, selfEmployment: 100_000 }));
+  it('charges self-employment tax, deducts half of it, and adds SE on top of W-2 wages', () => {
+    const e = estimateTax(inputs({ wagesGross: 0, selfEmployment: 100_000 }));
     const se = 100_000 * 0.9235 * 0.153;
     expect(e.federal.selfEmploymentTax).toBeCloseTo(se, 1);
     expect(e.federal.agi).toBeCloseTo(100_000 - se / 2, 1);
+
+    const combined = estimateTax(inputs({ wagesGross: 100_000, selfEmployment: 50_000 }));
+    expect(combined.income.wages).toBe(100_000);
+    expect(combined.income.selfEmployment).toBe(50_000);
+    expect(combined.federal.agi).toBeCloseTo(150_000 - combined.federal.selfEmploymentTax / 2, 1);
   });
 
   it('phases out the child tax credit', () => {
-    expect(estimateTax(inputs({ filingStatus: 'married_joint', grossIncome: 300_000, childrenUnder17: 2 })).federal.childTaxCredit).toBe(4_400);
+    expect(estimateTax(inputs({ filingStatus: 'married_joint', wagesGross: 300_000, childrenUnder17: 2 })).federal.childTaxCredit).toBe(4_400);
     // $10,000 over: $500 less.
-    expect(estimateTax(inputs({ filingStatus: 'married_joint', grossIncome: 410_000, childrenUnder17: 2 })).federal.childTaxCredit).toBe(3_900);
+    expect(estimateTax(inputs({ filingStatus: 'married_joint', wagesGross: 410_000, childrenUnder17: 2 })).federal.childTaxCredit).toBe(3_900);
   });
 
   it('uses California 2025 and 2026 tables, with HSA added back and exemption credits', () => {
     // FTB's 2025 worked example: $125,000 taxable on Schedule Y is $4,768.10, less the $307 joint credit.
-    const e25 = estimateTax(inputs({ year: 2025, filingStatus: 'married_joint', state: 'CA', grossIncome: 136_412, hsa: 5_000 }));
+    const e25 = estimateTax(inputs({ year: 2025, filingStatus: 'married_joint', state: 'CA', wagesGross: 136_412, hsa: 5_000 }));
     expect(e25.state).toMatchObject({ state: 'CA', method: 'tables', tablesYear: null, taxableIncome: 125_000, total: 4_461.1, bracketRate: 0.08 });
     expect(e25.total).toBeCloseTo(e25.federal.total + 4_461.1, 2);
 
     // 2026 indexed MFJ standard deduction ($11,800) and personal credit ($316).
-    const e26 = estimateTax(inputs({ year: 2026, filingStatus: 'married_joint', state: 'CA', grossIncome: 136_800, hsa: 5_000 }));
+    const e26 = estimateTax(inputs({ year: 2026, filingStatus: 'married_joint', state: 'CA', wagesGross: 136_800, hsa: 5_000 }));
     expect(e26.state).toMatchObject({ state: 'CA', method: 'tables', tablesYear: null, taxableIncome: 125_000, total: 4_274.24, bracketRate: 0.08 });
   });
 
   it('adds California’s 1% surcharge over $1M', () => {
-    const lower = estimateTax(inputs({ year: 2025, state: 'CA', grossIncome: 1_005_706 }));
+    const lower = estimateTax(inputs({ year: 2025, state: 'CA', wagesGross: 1_005_706 }));
     expect(lower.state!.taxableIncome).toBe(1_000_000);
-    const higher = estimateTax(inputs({ year: 2025, state: 'CA', grossIncome: 1_105_706 }));
+    const higher = estimateTax(inputs({ year: 2025, state: 'CA', wagesGross: 1_105_706 }));
     expect(higher.state!.total - lower.state!.total).toBeCloseTo(100_000 * (0.123 + 0.01), 2);
     expect(higher.state!.bracketRate).toBeCloseTo(0.133);
   });
 
   it('caps state and local taxes when itemizing', () => {
-    const e = estimateTax(inputs({ filingStatus: 'married_joint', state: 'CA', grossIncome: 400_000, propertyTax: 20_000, otherItemized: 10_000 }));
+    const e = estimateTax(inputs({ filingStatus: 'married_joint', state: 'CA', wagesGross: 400_000, propertyTax: 20_000, otherItemized: 10_000 }));
     expect(e.federal.itemized).toBe(true);
     expect(e.federal.deduction).toBe(40_400 + 10_000);
   });
@@ -124,7 +131,7 @@ describe('estimateTax', () => {
     expect(US_STATES).toHaveLength(51);
     for (const year of [2025, 2026]) {
       for (const { code } of US_STATES) {
-        const res = estimateTax(inputs({ year, state: code, filingStatus: 'married_joint', grossIncome: 150_000, dependents: 1 }));
+        const res = estimateTax(inputs({ year, state: code, filingStatus: 'married_joint', wagesGross: 150_000, dependents: 1 }));
         expect(res.state).not.toBeNull();
         expect(res.state!.state).toBe(code);
         expect(res.state!.tablesYear).toBeNull();
@@ -142,47 +149,47 @@ describe('estimateTax', () => {
 
   it('models progressive, flat, HSA-nonconforming, and surcharge states accurately', () => {
     // NY 2025 -> 2026 middle-class rate reduction.
-    const ny25 = estimateTax(inputs({ year: 2025, state: 'NY', grossIncome: 100_000 })).state!;
-    const ny26 = estimateTax(inputs({ year: 2026, state: 'NY', grossIncome: 100_000 })).state!;
+    const ny25 = estimateTax(inputs({ year: 2025, state: 'NY', wagesGross: 100_000 })).state!;
+    const ny26 = estimateTax(inputs({ year: 2026, state: 'NY', wagesGross: 100_000 })).state!;
     expect(ny25.method).toBe('tables');
     expect(ny26.total).toBeLessThan(ny25.total);
 
     // NJ adds HSA back to state AGI and uses personal exemptions.
-    const njNoHsa = estimateTax(inputs({ state: 'NJ', grossIncome: 100_000, hsa: 0 })).state!;
-    const njWithHsa = estimateTax(inputs({ state: 'NJ', grossIncome: 100_000, hsa: 4_000 })).state!;
+    const njNoHsa = estimateTax(inputs({ state: 'NJ', wagesGross: 100_000, hsa: 0 })).state!;
+    const njWithHsa = estimateTax(inputs({ state: 'NJ', wagesGross: 100_000, hsa: 4_000 })).state!;
     expect(njWithHsa.taxableIncome).toBe(njNoHsa.taxableIncome);
     expect(njWithHsa.total).toBe(njNoHsa.total);
 
     // MA 5% base + 4% surtax above $1,107,750 in 2026.
-    const maHigh = estimateTax(inputs({ year: 2026, state: 'MA', grossIncome: 1_212_150 })).state!;
+    const maHigh = estimateTax(inputs({ year: 2026, state: 'MA', wagesGross: 1_212_150 })).state!;
     expect(maHigh.taxableIncome).toBe(1_207_750);
     expect(maHigh.bracketRate).toBeCloseTo(0.09);
     expect(maHigh.total).toBeCloseTo(1_207_750 * 0.05 + 100_000 * 0.04, 2);
 
     // Flat states: IL, PA, CO, UT, NC (2025 -> 2026 cut), OH (2025 -> 2026 2.75% flat above $26,050).
-    expect(estimateTax(inputs({ state: 'PA', grossIncome: 100_000 })).state).toMatchObject({ method: 'tables', taxableIncome: 100_000, total: 3_070 });
-    expect(estimateTax(inputs({ state: 'IL', grossIncome: 100_000 })).state).toMatchObject({ method: 'tables', taxableIncome: 97_075 });
-    expect(estimateTax(inputs({ state: 'CO', grossIncome: 100_000 })).state).toMatchObject({ method: 'tables', taxableIncome: 83_900 });
-    expect(estimateTax(inputs({ state: 'UT', grossIncome: 50_000 })).state!.total).toBeLessThan(2_250);
-    expect(estimateTax(inputs({ state: 'UT', grossIncome: 100_000 })).state!.total).toBe(4_500);
-    expect(estimateTax(inputs({ year: 2026, state: 'NC', grossIncome: 100_000 })).state!.total).toBeLessThan(
-      estimateTax(inputs({ year: 2025, state: 'NC', grossIncome: 100_000 })).state!.total,
+    expect(estimateTax(inputs({ state: 'PA', wagesGross: 100_000 })).state).toMatchObject({ method: 'tables', taxableIncome: 100_000, total: 3_070 });
+    expect(estimateTax(inputs({ state: 'IL', wagesGross: 100_000 })).state).toMatchObject({ method: 'tables', taxableIncome: 97_075 });
+    expect(estimateTax(inputs({ state: 'CO', wagesGross: 100_000 })).state).toMatchObject({ method: 'tables', taxableIncome: 83_900 });
+    expect(estimateTax(inputs({ state: 'UT', wagesGross: 50_000 })).state!.total).toBeLessThan(2_250);
+    expect(estimateTax(inputs({ state: 'UT', wagesGross: 100_000 })).state!.total).toBe(4_500);
+    expect(estimateTax(inputs({ year: 2026, state: 'NC', wagesGross: 100_000 })).state!.total).toBeLessThan(
+      estimateTax(inputs({ year: 2025, state: 'NC', wagesGross: 100_000 })).state!.total,
     );
-    expect(estimateTax(inputs({ year: 2026, state: 'OH', grossIncome: 200_000 })).state!.bracketRate).toBeCloseTo(0.0275);
-    expect(estimateTax(inputs({ year: 2025, state: 'OH', grossIncome: 200_000 })).state!.bracketRate).toBeCloseTo(0.03125);
+    expect(estimateTax(inputs({ year: 2026, state: 'OH', wagesGross: 200_000 })).state!.bracketRate).toBeCloseTo(0.0275);
+    expect(estimateTax(inputs({ year: 2025, state: 'OH', wagesGross: 200_000 })).state!.bracketRate).toBeCloseTo(0.03125);
 
     // Representative progressive states: OR, MN, VA, DC.
     for (const st of ['OR', 'MN', 'VA', 'DC']) {
-      expect(estimateTax(inputs({ state: st, grossIncome: 120_000 })).state).toMatchObject({ state: st, method: 'tables' });
+      expect(estimateTax(inputs({ state: st, wagesGross: 120_000 })).state).toMatchObject({ state: st, method: 'tables' });
     }
 
     // No-income-tax states and custom rate overrides (e.g. NYC local rate).
-    expect(estimateTax(inputs({ state: 'TX', grossIncome: 100_000 })).state).toMatchObject({ method: 'none', total: 0 });
-    expect(estimateTax(inputs({ state: 'WA', grossIncome: 100_000 })).state).toMatchObject({ method: 'none', total: 0 });
-    expect(estimateTax(inputs({ state: 'FL', grossIncome: 100_000 })).state).toMatchObject({ method: 'none', total: 0 });
-    expect(estimateTax(inputs({ state: 'NY', stateFlatRate: 9.5, grossIncome: 100_000 })).state).toMatchObject({ method: 'flat', total: 9_500 });
-    expect(estimateTax(inputs({ state: 'CA', stateFlatRate: 8, grossIncome: 100_000 })).state).toMatchObject({ method: 'flat', total: 8_000 });
-    expect(estimateTax(inputs({ state: null, grossIncome: 100_000 })).state).toBeNull();
+    expect(estimateTax(inputs({ state: 'TX', wagesGross: 100_000 })).state).toMatchObject({ method: 'none', total: 0 });
+    expect(estimateTax(inputs({ state: 'WA', wagesGross: 100_000 })).state).toMatchObject({ method: 'none', total: 0 });
+    expect(estimateTax(inputs({ state: 'FL', wagesGross: 100_000 })).state).toMatchObject({ method: 'none', total: 0 });
+    expect(estimateTax(inputs({ state: 'NY', stateFlatRate: 9.5, wagesGross: 100_000 })).state).toMatchObject({ method: 'flat', total: 9_500 });
+    expect(estimateTax(inputs({ state: 'CA', stateFlatRate: 8, wagesGross: 100_000 })).state).toMatchObject({ method: 'flat', total: 8_000 });
+    expect(estimateTax(inputs({ state: null, wagesGross: 100_000 })).state).toBeNull();
   });
 
   it('validates US state codes on UserProfile', () => {
@@ -193,6 +200,7 @@ describe('estimateTax', () => {
       dependents: null,
       children: [],
       annualGrossIncome: null,
+      annualSelfEmploymentIncome: null,
       partner: null,
       occupation: null,
       employerBenefits: null,
@@ -204,21 +212,60 @@ describe('estimateTax', () => {
   });
 
   it('finds the combined marginal rate', () => {
-    const i = inputs({ filingStatus: 'married_joint', grossIncome: 200_000, state: 'NY', stateFlatRate: 5 });
+    const i = inputs({ filingStatus: 'married_joint', wagesGross: 200_000, state: 'NY', stateFlatRate: 5 });
     expect(marginalRate(i)).toBeCloseTo(0.27, 3);
   });
 
-  it('adds RSU vesting on top of cash pay, or carves it out when profileIncludesRsus is true', () => {
-    const added = estimateTax(inputs({ grossIncome: 150_000, rsuVesting: 50_000, profileIncludesRsus: false }));
+  it('adds RSU vesting on top of W-2 cash pay', () => {
+    const added = estimateTax(inputs({ wagesGross: 150_000, rsuVesting: 50_000 }));
     expect(added.income.wages).toBe(150_000);
     expect(added.income.rsuVesting).toBe(50_000);
     expect(added.federal.agi).toBe(200_000);
+  });
 
-    const included = estimateTax(inputs({ grossIncome: 200_000, rsuVesting: 50_000, profileIncludesRsus: true }));
-    expect(included.income.wages).toBe(150_000);
-    expect(included.income.rsuVesting).toBe(50_000);
-    expect(included.federal.agi).toBe(200_000);
-    expect(included.total).toBe(added.total);
+  it('annualizes YTD deposits while clamping early-year elapsed shares', () => {
+    expect(annualizeYtd(0, 0.5)).toBe(0);
+    expect(annualizeYtd(-200, 0.5)).toBe(0);
+    expect(annualizeYtd(50_000, 1)).toBe(50_000);
+    expect(annualizeYtd(25_000, 0.5)).toBe(50_000);
+    expect(annualizeYtd(5_000, 0.01)).toBe(60_000);
+  });
+
+  it('estimates gross W-2 wages from take-home paychecks across filing statuses and states', () => {
+    const cases = [
+      { wagesGross: 150_000, filingStatus: 'single' as const, state: 'CA', pretax401k: 20_000, hsa: 4_000, afterTaxPayroll: 0 },
+      { wagesGross: 240_000, filingStatus: 'married_joint' as const, state: 'TX', pretax401k: 24_500, hsa: 8_000, afterTaxPayroll: 5_000 },
+      { wagesGross: 110_000, filingStatus: 'single' as const, state: 'NY', pretax401k: 0, hsa: 0, afterTaxPayroll: 0 },
+    ];
+    for (const c of cases) {
+      const est = estimateTax(inputs({ year: 2026, filingStatus: c.filingStatus, state: c.state, wagesGross: c.wagesGross, pretax401k: c.pretax401k, hsa: c.hsa }));
+      const fica = 0.062 * Math.min(c.wagesGross, 184_500) + 0.0145 * c.wagesGross + est.federal.additionalMedicareTax;
+      const takeHome = c.wagesGross - c.pretax401k - c.hsa - c.afterTaxPayroll - est.total - fica;
+      const recovered = estimateGrossFromTakeHome({
+        annualTakeHome: takeHome,
+        year: 2026,
+        filingStatus: c.filingStatus,
+        state: c.state,
+        stateFlatRate: null,
+        dependents: 0,
+        pretax401k: c.pretax401k,
+        hsa: c.hsa,
+        afterTaxPayroll: c.afterTaxPayroll,
+      });
+      expect(Math.abs(recovered - c.wagesGross)).toBeLessThanOrEqual(200);
+    }
+    expect(
+      estimateGrossFromTakeHome({
+        annualTakeHome: 0,
+        year: 2026,
+        filingStatus: 'single',
+        state: null,
+        stateFlatRate: null,
+        dependents: 0,
+        pretax401k: 0,
+        hsa: 0,
+      }),
+    ).toBe(0);
   });
 });
 
@@ -307,7 +354,10 @@ describe('investment income helpers', () => {
 
 const DETECTED: TaxPlan['detected'] = {
   paychecks: 0,
+  projectedPaychecks: 0,
+  estimatedGrossWages: 0,
   contractorDeposits: 0,
+  projectedContractorDeposits: 0,
   interest: 0,
   ordinaryDividends: 0,
   qualifiedDividends: 0,
@@ -367,18 +417,18 @@ const candidate = (over: Partial<HarvestCandidate>): HarvestCandidate => ({
 
 describe('buildSuggestions', () => {
   it('prices a loss harvest against this year’s gains', () => {
-    const s = suggest(inputs({ grossIncome: 100_000, longTermGains: 10_000 }), { harvest: [candidate({})] });
+    const s = suggest(inputs({ wagesGross: 100_000, longTermGains: 10_000 }), { harvest: [candidate({})] });
     const harvest = s.find((x) => x.id === 'harvest-losses');
     expect(harvest?.impact).toBe(750);
   });
 
   it('warns about wash sales for recent purchases', () => {
-    const s = suggest(inputs({ grossIncome: 100_000 }), { harvest: [candidate({ recentPurchase: '2026-10-20' })] });
+    const s = suggest(inputs({ wagesGross: 100_000 }), { harvest: [candidate({ recentPurchase: '2026-10-20' })] });
     expect(s.find((x) => x.id === 'harvest-losses')?.detail).toMatch(/wash sale/);
   });
 
   it('points high earners to a backdoor Roth and warns about pro-rata', () => {
-    const i = inputs({ filingStatus: 'married_joint', grossIncome: 400_000 });
+    const i = inputs({ filingStatus: 'married_joint', wagesGross: 400_000 });
     expect(suggest(i).find((x) => x.id === 'backdoor-roth')?.kind).toBe('save');
     const warned = suggest(i, { detected: { ...DETECTED, traditionalIraBalance: 50_000 } }).find((x) => x.id === 'backdoor-roth');
     expect(warned?.kind).toBe('warning');
@@ -386,13 +436,13 @@ describe('buildSuggestions', () => {
   });
 
   it('suggests a direct Roth IRA under the income limit', () => {
-    const s = suggest(inputs({ grossIncome: 80_000 }));
+    const s = suggest(inputs({ wagesGross: 80_000 }));
     expect(s.find((x) => x.id === 'roth-ira')?.title).toMatch(/\$7,500/);
     expect(s.some((x) => x.id === 'backdoor-roth')).toBe(false);
   });
 
   it('prices the 401(k) room left and counts Roth 401(k) deferrals against the shared cap', () => {
-    const i = inputs({ grossIncome: 150_000, pretax401k: 10_000 });
+    const i = inputs({ wagesGross: 150_000, pretax401k: 10_000 });
     const k = suggest(i, { detected: { ...DETECTED, k401Accounts: 1 } }).find((x) => x.id === '401k');
     expect(k?.title).toMatch(/\$14,500/);
     expect(k?.impact).toBe(Math.round(estimateTax(i).total - estimateTax({ ...i, pretax401k: 24_500 }).total));
@@ -404,7 +454,7 @@ describe('buildSuggestions', () => {
   });
 
   it('tracks governmental 457(b) headroom separately from 401(k)/403(b)', () => {
-    const i = inputs({ grossIncome: 200_000, pretax401k: 24_500 });
+    const i = inputs({ wagesGross: 200_000, pretax401k: 24_500 });
     const s = suggest(i, { detected: { ...DETECTED, k401Accounts: 1, k457bAccounts: 1, k457bContributions: 5_000 } });
     expect(s.some((x) => x.id === '401k')).toBe(false);
     const k457 = s.find((x) => x.id === '457b');
@@ -414,18 +464,18 @@ describe('buildSuggestions', () => {
   });
 
   it('puts an underpayment warning first and finds room for 0% gains', () => {
-    const s = suggest(inputs({ filingStatus: 'married_joint', grossIncome: 80_000 }), { balanceDue: 5_000 });
+    const s = suggest(inputs({ filingStatus: 'married_joint', wagesGross: 80_000 }), { balanceDue: 5_000 });
     expect(s[0]?.id).toBe('underpayment');
     expect(s.some((x) => x.id === 'harvest-gains')).toBe(true);
   });
 
   it('offers a SEP IRA or solo 401(k) for self-employment income', () => {
-    const s = suggest(inputs({ grossIncome: 200_000, selfEmployment: 100_000 }));
+    const s = suggest(inputs({ wagesGross: 200_000, selfEmployment: 100_000 }));
     expect(s.find((x) => x.id === 'self-employed-retirement')?.impact).toBeGreaterThan(0);
   });
 
   it('warns on RSU withholding shortfall, zero cost basis, and ±30d RSU wash sales', () => {
-    const s = suggest(inputs({ grossIncome: 200_000, rsuVesting: 100_000 }), {
+    const s = suggest(inputs({ wagesGross: 200_000, rsuVesting: 100_000 }), {
       detected: {
         ...DETECTED,
         rsuVestedYtd: 50_000,
@@ -444,9 +494,9 @@ describe('buildSuggestions', () => {
 
   it('notes HSA state taxation only for nonconforming states (CA and NJ)', () => {
     const withHsa = { settings: { ...EMPTY_TAX_SETTINGS, hsaCoverage: 'self' as const } };
-    const caHsa = suggest(inputs({ state: 'CA', grossIncome: 120_000 }), withHsa).find((x) => x.id === 'hsa');
-    const njHsa = suggest(inputs({ state: 'NJ', grossIncome: 120_000 }), withHsa).find((x) => x.id === 'hsa');
-    const nyHsa = suggest(inputs({ state: 'NY', grossIncome: 120_000 }), withHsa).find((x) => x.id === 'hsa');
+    const caHsa = suggest(inputs({ state: 'CA', wagesGross: 120_000 }), withHsa).find((x) => x.id === 'hsa');
+    const njHsa = suggest(inputs({ state: 'NJ', wagesGross: 120_000 }), withHsa).find((x) => x.id === 'hsa');
+    const nyHsa = suggest(inputs({ state: 'NY', wagesGross: 120_000 }), withHsa).find((x) => x.id === 'hsa');
     expect(caHsa?.detail).toContain('California taxes them');
     expect(njHsa?.detail).toContain('New Jersey taxes them');
     expect(nyHsa?.detail).not.toContain('taxes them');
@@ -487,7 +537,7 @@ describe('buildChecklist', () => {
   });
 
   it('dates the suggestions and sorts soonest first', () => {
-    const i = inputs({ grossIncome: 150_000, pretax401k: 10_000, longTermGains: 10_000 });
+    const i = inputs({ wagesGross: 150_000, pretax401k: 10_000, longTermGains: 10_000 });
     const c = checklist(i, { detected: { ...DETECTED, k401Accounts: 1 }, harvest: [candidate({})] });
     const harvest = c.find((x) => x.id === 'harvest-losses');
     expect(harvest?.due).toBe('2026-12-31');
@@ -501,16 +551,16 @@ describe('buildChecklist', () => {
   });
 
   it('puts a Q4 estimate on Jan 15 when tax is owed', () => {
-    const c = checklist(inputs({ grossIncome: 150_000 }), { balanceDue: 4_000 });
+    const c = checklist(inputs({ wagesGross: 150_000 }), { balanceDue: 4_000 });
     const q4 = c.find((x) => x.id === 'q4-estimate');
     expect(q4?.due).toBe('2027-01-15');
     expect(q4?.title).toMatch(/\$4,000/);
     expect(c.some((x) => x.id === 'withholding-check')).toBe(false);
-    expect(checklist(inputs({ grossIncome: 150_000 })).some((x) => x.id === 'withholding-check')).toBe(true);
+    expect(checklist(inputs({ wagesGross: 150_000 })).some((x) => x.id === 'withholding-check')).toBe(true);
   });
 
   it('suggests bunching gifts when itemized deductions fall a little short', () => {
-    const i = inputs({ filingStatus: 'married_joint', grossIncome: 250_000, propertyTax: 12_000, otherItemized: 8_000 });
+    const i = inputs({ filingStatus: 'married_joint', wagesGross: 250_000, propertyTax: 12_000, otherItemized: 8_000 });
     const charity = checklist(i).find((x) => x.id === 'charity');
     expect(charity?.title).toMatch(/Bunch gifts/);
     const itemizing = checklist({ ...i, otherItemized: 30_000 }).find((x) => x.id === 'charity');
@@ -518,7 +568,7 @@ describe('buildChecklist', () => {
   });
 
   it('keeps ticks and drops what has passed', () => {
-    const i = inputs({ grossIncome: 150_000 });
+    const i = inputs({ wagesGross: 150_000 });
     expect(checklist(i, { done: new Set(['fsa']) }).find((x) => x.id === 'fsa')?.done).toBe(true);
     const january = checklist(i, { today: '2027-01-10', balanceDue: 4_000 });
     expect(january.some((x) => x.due < '2027-01-10')).toBe(false);
@@ -526,7 +576,7 @@ describe('buildChecklist', () => {
   });
 
   it('reminds people at their SECURE 2.0 RMD age (73 vs 75) and includes workplace pre-tax balances', () => {
-    const c = checklist(inputs({ grossIncome: 80_000 }), {
+    const c = checklist(inputs({ wagesGross: 80_000 }), {
       age: 75,
       birthYear: 1951,
       detected: { ...DETECTED, traditionalIraBalance: 300_000, pretaxRetirementBalance: 300_000 },
@@ -537,7 +587,7 @@ describe('buildChecklist', () => {
     expect(c.find((x) => x.id === 'charity')?.detail).toMatch(/qualified charitable distribution/);
 
     // Born 1960 -> RMD starts at 75, not 73.
-    const born1960At73 = checklist(inputs({ year: 2033, grossIncome: 80_000 }), {
+    const born1960At73 = checklist(inputs({ year: 2033, wagesGross: 80_000 }), {
       today: '2033-06-01',
       age: 73,
       birthYear: 1960,
@@ -546,7 +596,7 @@ describe('buildChecklist', () => {
     expect(born1960At73.some((x) => x.id === 'rmd')).toBe(false);
 
     // Workplace 401(k) balance triggers RMD even when traditionalIraBalance is 0.
-    const workplaceOnly = checklist(inputs({ grossIncome: 80_000 }), {
+    const workplaceOnly = checklist(inputs({ wagesGross: 80_000 }), {
       age: 73,
       birthYear: 1953,
       detected: { ...DETECTED, pretaxRetirementBalance: 530_000 },

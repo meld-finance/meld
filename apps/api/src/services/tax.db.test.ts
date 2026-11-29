@@ -1,5 +1,6 @@
 import { EMPTY_TAX_SETTINGS } from '@meld/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { accounts, holdings, investmentTransactions, securities, transactions, userProfile } from '../db/schema';
 import { setupTestDb, testDatabaseUrl } from '../test/db';
 import { getChecklistDone, getTaxPlan, getTaxSettings, saveTaxSettings, setChecklistDone } from './tax';
@@ -108,7 +109,15 @@ describe.skipIf(!testDatabaseUrl)('tax plan (Postgres)', () => {
     expect(plan.checklist.find((c) => c.id === 'fsa')?.done).toBe(false);
   });
 
-  it('asks for a filing status and income before estimating', async () => {
+  it('auto-estimates W-2 wages from paychecks when Profile is blank, and asks when neither exists', async () => {
+    await ctx.db.update(userProfile).set({ annualGrossIncome: null });
+    const estimated = await getTaxPlan(ctx.db, 2026, TODAY);
+    expect(estimated.missing).toEqual([]);
+    expect(estimated.incomeSources.wages).toBe('estimated');
+    expect(estimated.detected.projectedPaychecks).toBeGreaterThan(15_000);
+    expect(estimated.income?.wages).toBeGreaterThan(estimated.detected.projectedPaychecks - (estimated.income?.pretax401k ?? 0));
+
+    await ctx.db.delete(transactions).where(eq(transactions.plaidCategoryDetailed, 'INCOME_SALARY'));
     await ctx.db.update(userProfile).set({ filingStatus: null, annualGrossIncome: null });
     const plan = await getTaxPlan(ctx.db, 2026, TODAY);
     expect(plan.missing).toEqual(['filingStatus', 'income']);
@@ -131,12 +140,56 @@ describe.skipIf(!testDatabaseUrl)('tax plan (Postgres)', () => {
     await saveTaxSettings(ctx.db, 2026, { ...EMPTY_TAX_SETTINGS, pretax401k: 0 });
     await ctx.db
       .update(userProfile)
-      .set({ filingStatus: 'married_joint', annualGrossIncome: 200_000, partner: { name: 'Jordan', birthYear: 1989, annualGrossIncome: 100_000 } });
+      .set({
+        filingStatus: 'married_joint',
+        annualGrossIncome: 200_000,
+        annualSelfEmploymentIncome: 25_000,
+        partner: { name: 'Jordan', birthYear: 1989, annualGrossIncome: 100_000, annualSelfEmploymentIncome: 15_000 },
+      });
     const joint = await getTaxPlan(ctx.db, 2026, TODAY);
     expect(joint.income?.wages).toBe(300_000);
+    expect(joint.income?.selfEmployment).toBe(40_000);
+    expect(joint.incomeSources).toMatchObject({ wages: 'profile', selfEmployment: 'profile', profileWages: 300_000, profileSelfEmployment: 40_000 });
 
     await ctx.db.update(userProfile).set({ filingStatus: 'married_separate' });
     const separate = await getTaxPlan(ctx.db, 2026, TODAY);
     expect(separate.income?.wages).toBe(200_000);
+    expect(separate.income?.selfEmployment).toBe(25_000);
+  });
+
+  it('detects contractor deposits via effectiveSubcategory without auto-applying, and applies additive overrides per year', async () => {
+    const [checking] = await ctx.db.select({ id: accounts.id }).from(accounts).where(eq(accounts.type, 'depository'));
+    await ctx.db.insert(transactions).values({
+      accountId: checking!.id,
+      date: '2026-04-01',
+      name: 'Client Wire',
+      amount: -20_000,
+      plaidCategoryPrimary: 'TRANSFER_IN',
+      plaidCategoryDetailed: 'TRANSFER_IN_DEPOSIT',
+      category: 'INCOME',
+      subcategory: 'INCOME_CONTRACTOR',
+    });
+
+    const before = await getTaxPlan(ctx.db, 2026, TODAY);
+    expect(before.detected.contractorDeposits).toBe(20_000);
+    expect(before.detected.projectedContractorDeposits).toBeGreaterThan(39_000);
+    expect(before.income?.selfEmployment).toBe(0);
+    expect(before.incomeSources.selfEmployment).toBe('none');
+
+    await saveTaxSettings(ctx.db, 2026, {
+      ...EMPTY_TAX_SETTINGS,
+      wagesOverride: 180_000,
+      selfEmploymentIncome: 40_000,
+      pretax401k: 0,
+    });
+    const overridden = await getTaxPlan(ctx.db, 2026, TODAY);
+    expect(overridden.income?.wages).toBe(180_000);
+    expect(overridden.income?.selfEmployment).toBe(40_000);
+    expect(overridden.incomeSources).toMatchObject({ wages: 'override', selfEmployment: 'override' });
+
+    const prevYear = await getTaxPlan(ctx.db, 2025, TODAY);
+    expect(prevYear.income?.wages).toBe(200_000);
+    expect(prevYear.income?.selfEmployment).toBe(0);
+    expect(prevYear.incomeSources).toMatchObject({ wages: 'profile', selfEmployment: 'none' });
   });
 });

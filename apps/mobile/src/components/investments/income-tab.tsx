@@ -42,7 +42,7 @@ export function IncomeTab({ income, summary }: { income: InvestmentIncome; summa
     <>
       <TabHeading
         title="Investment income"
-        subtitle="What your portfolio earns, how much of it is reinvested, and which accounts it comes from."
+        subtitle="Dividends and interest across all investment accounts (taxable and retirement), how much is reinvested, and which accounts it comes from."
       />
       <TileRow>
         <StatTile label="Dividends received (YTD)" value={ytd.dividends} change={{ previous: previousYtd.dividends, against: 'last year' }} />

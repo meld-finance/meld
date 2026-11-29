@@ -9,8 +9,8 @@ Get a simple ballpark estimate of this year's (or last year's) US federal and st
 ## Where to find it
 
 - **Plan → Tax**
-- Household income, filing status, and optional US state under **Plan → Profile**
-- Per-year overrides in **Tax inputs** on the Tax page
+- Baseline W-2 cash pay, self-employment profit, filing status, and optional US state under **Plan → Profile**
+- Per-year overrides and deductions in **Tax inputs** on the Tax page
 
 ## The estimate
 
@@ -20,16 +20,23 @@ If you set your US state under **Plan → Profile**, Meld estimates state tax fo
 
 ## Income and gains
 
-**Income** starts from your profile's household gross income (yours plus your partner's when filing jointly, or your own when filing separately) and filing status. Tracked RSU vests for the year (vested YTD plus remaining scheduled tranches) are added as their own `RSU vesting` line item, with a toggle in Tax inputs if your Profile figure already includes RSUs. Pre-tax 401(k) deferrals and HSA contributions are projected from what your 401(k) and HSA accounts report. Dividends, interest and fund distributions come from taxable accounts and bank interest. The year is projected as this year so far plus whatever came in over the rest of last year, so December distributions count. A dividend's qualified share comes from what the fund holds: its stocks, apart from REITs.
+**Income** is strictly additive across your sources:
+
+- **W-2 cash pay:** Uses your per-year **W-2 cash pay** override in **Tax inputs** if set, else your **Profile** W-2 cash pay. If both are blank and paycheck deposits are synced, Meld automatically estimates your annual gross W-2 pay from your net take-home paychecks (grossing up for estimated federal/state/FICA taxes plus detected 401(k) and HSA deferrals). If your entered W-2 gross is lower than detected take-home paychecks, Meld highlights the mismatch with a 1-click button to apply the gross estimate.
+- **RSU vesting:** Tracked RSU vests for the year from **Accounts → Investments → Equity** (vested YTD plus remaining scheduled tranches) are always added as their own `RSU vesting` line item.
+- **Self-employment profit:** Uses your per-year **Self-employment profit** override in **Tax inputs** if set, else your **Profile** self-employment profit, added on top of W-2 pay (never subtracted). When contractor deposits (`INCOME_CONTRACTOR`) are detected in synced bank accounts, Meld does not add them automatically (since business expenses aren't visible) and shows a 1-click **Use detected** button to apply the annualized total or pre-fill it for editing.
+- **Pre-tax savings & investment income:** Pre-tax 401(k) deferrals and HSA contributions are projected from what your 401(k) and HSA accounts report. Dividends, interest and fund distributions come from taxable accounts and bank interest. The year is projected as this year so far plus whatever came in over the rest of last year, so December distributions count. A dividend's qualified share comes from what the fund holds: its stocks, apart from REITs.
 
 **Realized gains** are rebuilt from buys and sells with average cost, because Plaid reports one cost basis per holding and no lots. Holding periods follow shares in the order they were bought. Enter your broker's figures to replace the estimate.
 
 ## Tax inputs
 
-**Tax inputs** (per year, in `tax_settings`) cover what Meld can't see:
+**Tax inputs** (per year, in `tax_settings`) let you override Profile baselines for one year and enter what Meld can't see:
 
-- self-employment profit
+- W-2 cash pay override for that year
+- self-employment profit for that year (with a **Fill detected** button when contractor deposits are seen)
 - other income
+- pre-tax 401(k) and HSA contribution overrides
 - withholding and estimated payments
 - property tax and other itemized deductions
 - HSA coverage

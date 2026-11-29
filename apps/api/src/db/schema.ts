@@ -402,6 +402,7 @@ export const userProfile = pgTable('user_profile', {
   /** Child[]: each child's birth year. */
   children: jsonb('children').$type<Child[]>().notNull().default([]),
   annualGrossIncome: money('annual_gross_income'),
+  annualSelfEmploymentIncome: money('annual_self_employment_income'),
   partner: jsonb('partner').$type<Partner | null>(),
   occupation: text('occupation'),
   employerBenefits: text('employer_benefits'),

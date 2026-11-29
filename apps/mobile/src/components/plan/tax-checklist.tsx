@@ -10,7 +10,7 @@ import { useAccents } from '@/hooks/use-accents';
 import { useStartChat } from '@/hooks/use-start-chat';
 import { useTheme } from '@/hooks/use-theme';
 import { formatWholeCurrency } from '@/lib/format';
-import { useSetChecklistDone } from '@/lib/queries';
+import { useSaveTaxSettings, useSetChecklistDone } from '@/lib/queries';
 
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 const longDate = (date: string) =>
@@ -19,7 +19,10 @@ const countdown = (days: number) => (days === 0 ? 'today' : days === 1 ? 'tomorr
 
 const MISSING: Record<TaxPlan['missing'][number], { label: string; why: string }> = {
   filingStatus: { label: 'Filing status', why: 'sets your brackets, standard deduction and contribution limits' },
-  income: { label: 'Household gross income', why: 'the base of the estimate that each move is priced against' },
+  income: {
+    label: 'Earned income',
+    why: 'the base of the estimate (W-2 is auto-estimated when paychecks are detected, or add W-2 / self-employment profit in Profile)',
+  },
 };
 
 /**
@@ -33,6 +36,7 @@ export function showsChecklist(plan: TaxPlan) {
 /** The year's tax moves with a deadline, grouped by date and counting down. */
 export function TaxChecklist({ plan, onShowProfile }: { plan: TaxPlan; onShowProfile: () => void }) {
   const theme = useTheme();
+  const save = useSaveTaxSettings(plan.year);
   const items = plan.checklist;
   if (!showsChecklist(plan)) return null;
   const yearEnd = `${plan.year}-12-31`;
@@ -40,6 +44,8 @@ export function TaxChecklist({ plan, onShowProfile }: { plan: TaxPlan; onShowPro
   const done = items.filter((i) => i.done).length;
   const groups = new Map<string, ChecklistItem[]>();
   for (const item of items) groups.set(item.due, [...(groups.get(item.due) ?? []), item]);
+  const contractorProjected = Math.round(plan.detected.projectedContractorDeposits);
+  const showUseContractor = plan.missing.includes('income') && contractorProjected > 0;
 
   return (
     <Card
@@ -81,8 +87,28 @@ export function TaxChecklist({ plan, onShowProfile }: { plan: TaxPlan; onShowPro
             With them, the checklist adds dated moves priced off your estimate: loss and gain harvesting, 401(k), IRA and HSA room, Roth conversions,
             charity, and the Q4 estimated payment or a withholding check.{items.length > 0 ? ' Until then, only deadlines that don’t depend on the estimate are listed.' : ''}
           </ThemedText>
+          {showUseContractor && (
+            <ThemedText type="small" themeColor="textSecondary">
+              Detected {formatWholeCurrency(plan.detected.contractorDeposits)} in contractor deposits
+              {plan.elapsed < 1 ? ` (~${formatWholeCurrency(contractorProjected)}/yr pace)` : ''} before business expenses.
+            </ThemedText>
+          )}
+          {save.isError && (
+            <ThemedText type="small" themeColor="negative">
+              {save.error.message}
+            </ThemedText>
+          )}
           <View style={styles.missingActions}>
             <Button label="Open profile" size="small" onPress={onShowProfile} />
+            {showUseContractor && (
+              <Button
+                label={`Use detected (${formatWholeCurrency(contractorProjected)})`}
+                variant="secondary"
+                size="small"
+                loading={save.isPending}
+                onPress={() => save.mutate({ ...plan.settings, selfEmploymentIncome: contractorProjected })}
+              />
+            )}
           </View>
         </View>
       )}
@@ -168,7 +194,7 @@ const styles = StyleSheet.create({
   hero: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: Spacing.three },
   big: { fontSize: 28, lineHeight: 36, fontWeight: 700, letterSpacing: -0.4, fontVariant: ['tabular-nums'] },
   missing: { gap: Spacing.one, padding: Spacing.three, borderRadius: Spacing.three, borderWidth: 1 },
-  missingActions: { flexDirection: 'row', paddingTop: Spacing.one },
+  missingActions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, paddingTop: Spacing.one },
   group: { gap: Spacing.one },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.three, paddingVertical: Spacing.two, borderTopWidth: StyleSheet.hairlineWidth },
   done: { opacity: 0.6 },
