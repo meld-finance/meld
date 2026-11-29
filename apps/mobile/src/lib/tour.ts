@@ -31,14 +31,14 @@ export const TOUR: TourStep[] = [
   },
   {
     question: 'Where does my money go?',
-    place: 'Spending',
+    place: 'Cash Flow',
     href: '/spending',
     answer:
-      'Spending sorts purchases by category, compares them with last year and tracks your budgets. Eating out is up this month, which pushes food over budget. Tap a category to see what’s behind it.',
+      'Cash Flow sorts purchases by category, compares them with last year and tracks your budgets, alongside a unified Income tab. Eating out is up this month, which pushes food over budget. Tap a category to see what’s behind it.',
   },
   {
     question: 'What am I still subscribed to?',
-    place: 'Spending → Recurring',
+    place: 'Cash Flow → Recurring',
     href: '/spending?tab=recurring',
     answer:
       'Meld finds subscriptions, bills and paychecks by itself. Here it caught a Netflix price rise and a new Headspace charge, and it lists Disney+ as stopped.',

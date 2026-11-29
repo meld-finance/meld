@@ -65,7 +65,7 @@ function TabNavigator() {
     </TabTrigger>,
     <TabTrigger key="spending" name="spending" href="/spending" asChild>
       <NavItem icon="barChart" layout={layout}>
-        Spending
+        Cash Flow
       </NavItem>
     </TabTrigger>,
     <TabTrigger key="plan" name="plan" href="/plan" asChild>

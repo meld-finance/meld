@@ -29,7 +29,7 @@ const percent = (n: number | null) => (n === null ? '—' : `${(Math.round(n * 1
 const signed = (n: number) => `${n < 0 ? '−' : ''}${formatWholeCurrency(Math.abs(n))}`;
 
 /** An estimate of the year's income tax, and moves that would lower it. */
-export function TaxTab({ onShowProfile }: { onShowProfile: () => void }) {
+export function TaxTab({ onShowProfile, onShowIncome }: { onShowProfile: () => void; onShowIncome: () => void }) {
   const [year, setYear] = useState(String(thisYear));
   const plan = useTaxPlan(Number(year));
   return (
@@ -44,13 +44,21 @@ export function TaxTab({ onShowProfile }: { onShowProfile: () => void }) {
       ) : plan.isError ? (
         <ThemedText themeColor="negative">Couldn’t load your tax estimate: {plan.error.message}</ThemedText>
       ) : (
-        <TaxPlanView key={plan.data.year} plan={plan.data} onShowProfile={onShowProfile} />
+        <TaxPlanView key={plan.data.year} plan={plan.data} onShowProfile={onShowProfile} onShowIncome={onShowIncome} />
       )}
     </>
   );
 }
 
-function TaxPlanView({ plan, onShowProfile }: { plan: TaxPlan; onShowProfile: () => void }) {
+function TaxPlanView({
+  plan,
+  onShowProfile,
+  onShowIncome,
+}: {
+  plan: TaxPlan;
+  onShowProfile: () => void;
+  onShowIncome: () => void;
+}) {
   const accent = useAccents().orange;
   const { federal, state } = plan;
   const save = useSaveTaxSettings(plan.year);
@@ -63,8 +71,8 @@ function TaxPlanView({ plan, onShowProfile }: { plan: TaxPlan; onShowProfile: ()
     plan.missing.length === 1 && plan.missing[0] === 'filingStatus'
       ? 'The estimate needs your filing status from your profile.'
       : plan.missing.includes('filingStatus')
-        ? 'The estimate needs your filing status and earned income from your profile (W-2 pay is auto-estimated when paychecks are detected).'
-        : 'Add your W-2 cash pay or self-employment profit in Profile (or enter them in Tax inputs below).';
+        ? 'The estimate needs your filing status from your profile and earned income from Cash Flow → Income (W-2 pay is auto-estimated when paychecks are detected).'
+        : 'Add your W-2 cash pay or self-employment profit under Cash Flow → Income (or enter them in Tax inputs below).';
 
   return (
     <>
@@ -104,7 +112,9 @@ function TaxPlanView({ plan, onShowProfile }: { plan: TaxPlan; onShowProfile: ()
         </Card>
       )}
 
-      {plan.missing.length > 0 && showsChecklist(plan) && <TaxChecklist plan={plan} onShowProfile={onShowProfile} />}
+      {plan.missing.length > 0 && showsChecklist(plan) && (
+        <TaxChecklist plan={plan} onShowProfile={onShowProfile} onShowIncome={onShowIncome} />
+      )}
 
       {plan.missing.length > 0 && !showsChecklist(plan) && (
         <Card title="A couple of details first" subtitle={missingSubtitle}>
@@ -116,7 +126,15 @@ function TaxPlanView({ plan, onShowProfile }: { plan: TaxPlan; onShowProfile: ()
           )}
           {save.isError && <ThemedText themeColor="negative">{save.error.message}</ThemedText>}
           <View style={styles.buttons}>
-            <Button label="Open profile" size="small" onPress={onShowProfile} />
+            {plan.missing.includes('filingStatus') && <Button label="Open profile" size="small" onPress={onShowProfile} />}
+            {plan.missing.includes('income') && (
+              <Button
+                label="Set earned income"
+                size="small"
+                variant={plan.missing.includes('filingStatus') ? 'secondary' : 'primary'}
+                onPress={onShowIncome}
+              />
+            )}
             {showUseContractor && (
               <Button
                 label={`Use detected (${formatWholeCurrency(contractorProjected)})`}
@@ -161,12 +179,12 @@ function TaxPlanView({ plan, onShowProfile }: { plan: TaxPlan; onShowProfile: ()
             </Card>
           )}
 
-          <TaxChecklist plan={plan} onShowProfile={onShowProfile} />
+          <TaxChecklist plan={plan} onShowProfile={onShowProfile} onShowIncome={onShowIncome} />
 
           <Suggestions suggestions={plan.suggestions} />
 
           <View style={styles.columns}>
-            <IncomeCard plan={plan} onShowProfile={onShowProfile} style={styles.half} />
+            <IncomeCard plan={plan} onShowIncome={onShowIncome} style={styles.half} />
             <TaxCard plan={plan} style={styles.half} />
           </View>
 
@@ -226,7 +244,7 @@ function Suggestions({ suggestions }: { suggestions: TaxSuggestion[] }) {
   );
 }
 
-function IncomeCard({ plan, onShowProfile, style }: { plan: TaxPlan; onShowProfile: () => void; style?: object }) {
+function IncomeCard({ plan, onShowIncome, style }: { plan: TaxPlan; onShowIncome: () => void; style?: object }) {
   const theme = useTheme();
   const save = useSaveTaxSettings(plan.year);
   const income = plan.income!;
@@ -253,7 +271,7 @@ function IncomeCard({ plan, onShowProfile, style }: { plan: TaxPlan; onShowProfi
       : plan.incomeSources.wages === 'override'
         ? `${plan.year} override (${formatWholeCurrency(plan.settings.wagesOverride ?? 0)} gross${k401Note})`
         : plan.incomeSources.wages === 'profile'
-          ? `From profile (${formatWholeCurrency(plan.incomeSources.profileWages ?? 0)} gross${k401Note})`
+          ? `From Income baseline (${formatWholeCurrency(plan.incomeSources.profileWages ?? 0)} gross${k401Note})`
           : undefined;
   const showWagesRow = income.wages !== 0 || d.paychecks > 0 || plan.incomeSources.wages !== 'none';
 
@@ -267,7 +285,7 @@ function IncomeCard({ plan, onShowProfile, style }: { plan: TaxPlan; onShowProfi
     [
       'Self-employment',
       income.selfEmployment,
-      plan.incomeSources.selfEmployment === 'override' ? `${plan.year} override` : 'From profile',
+      plan.incomeSources.selfEmployment === 'override' ? `${plan.year} override` : 'From Income baseline',
     ],
     ['Interest', income.interest, `${formatWholeCurrency(d.interest)} so far`],
     ['Qualified dividends', income.qualifiedDividends, `${formatWholeCurrency(d.qualifiedDividends)} so far, taxable accounts`],
@@ -335,7 +353,7 @@ function IncomeCard({ plan, onShowProfile, style }: { plan: TaxPlan; onShowProfi
               loading={save.isPending}
               onPress={() => save.mutate({ ...plan.settings, wagesOverride: d.estimatedGrossWages })}
             />
-            <Button label="Edit profile" variant="secondary" size="small" onPress={onShowProfile} />
+            <Button label="Edit gross income" variant="secondary" size="small" onPress={onShowIncome} />
           </View>
         </View>
       )}
@@ -547,13 +565,13 @@ function TaxInputs({
   const placeholders: Partial<Record<MoneyField, string>> = {
     wagesOverride:
       plan.incomeSources.profileWages !== null
-        ? `${formatWholeCurrency(plan.incomeSources.profileWages)} (from profile)`
+        ? `${formatWholeCurrency(plan.incomeSources.profileWages)} (from Income baseline)`
         : d.estimatedGrossWages > 0
           ? `~${formatWholeCurrency(d.estimatedGrossWages)} (auto-estimated)`
           : '$',
     selfEmploymentIncome:
       plan.incomeSources.profileSelfEmployment !== null
-        ? `${formatWholeCurrency(plan.incomeSources.profileSelfEmployment)} (from profile)`
+        ? `${formatWholeCurrency(plan.incomeSources.profileSelfEmployment)} (from Income baseline)`
         : '$0',
     otherIncome: 'IRA withdrawals, conversions, rent',
     pretax401k: plan.income ? `${formatWholeCurrency(plan.income.pretax401k)} (projected)` : undefined,

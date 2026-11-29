@@ -18,6 +18,7 @@ export const keys = {
   netWorthCompare: (days: number) => ['networth', 'compare', days] as const,
   cashflow: (months: number) => ['cashflow', months] as const,
   cashflowPeriod: (from: string, to: string) => ['cashflow', 'period', from, to] as const,
+  cashflowIncome: (from: string, to: string) => ['cashflow', 'income', from, to] as const,
   cashflowCategories: (months: number, end: string) => ['cashflow', 'categories', months, end] as const,
   categoryDetail: (category: string, from: string, to: string) => ['cashflow', 'category', category, from, to] as const,
   spending: (month: string) => ['spending', month] as const,
@@ -69,7 +70,7 @@ export function useInvalidateCategories() {
   const qc = useQueryClient();
   return () =>
     Promise.all(
-      [['transactions'], ['cashflow'], ['spending'], ['budgets'], keys.categoryRules].map((queryKey) =>
+      [['transactions'], ['cashflow'], ['spending'], ['budgets'], keys.categoryRules, keys.tax].map((queryKey) =>
         qc.invalidateQueries({ queryKey }),
       ),
     );

@@ -28,6 +28,8 @@ export default function PlanScreen() {
   const refreshing = policies.isRefetching || retirement.isRefetching || estate.isRefetching;
   const refresh = () => void Promise.all([policies.refetch(), retirement.refetch(), estate.refetch()]);
 
+  const openIncome = () => router.push({ pathname: '/spending', params: { tab: 'income' } });
+
   return (
     <Screen wide refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
       <TabbedHeader
@@ -41,8 +43,8 @@ export default function PlanScreen() {
           (tab === 'estate' && <Button label="Add document" size="small" onPress={() => router.push('/estate/document/new')} />)
         }
       />
-      {tab === 'retirement' && <RetirementTab onShowProfile={() => setTab('profile')} />}
-      {tab === 'tax' && <TaxTab onShowProfile={() => setTab('profile')} />}
+      {tab === 'retirement' && <RetirementTab onShowProfile={() => setTab('profile')} onShowIncome={openIncome} />}
+      {tab === 'tax' && <TaxTab onShowProfile={() => setTab('profile')} onShowIncome={openIncome} />}
       {tab === 'insurance' && <InsuranceTab policies={policies} />}
       {tab === 'estate' && <EstateTab />}
       {tab === 'profile' && <ProfileTab />}

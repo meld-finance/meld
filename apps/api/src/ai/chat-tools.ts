@@ -10,10 +10,11 @@
  *   get_budgets, get_holdings, get_loans_and_cards, get_profile,
  *   get_investment_performance, get_investment_transactions, get_cash_plan,
  *   get_recurring, get_tax_plan, get_retirement_plan, get_insurance_policies,
- *   get_estate_plan, get_meld_docs.
+ *   get_estate_plan, get_income_summary, get_meld_docs.
  */
 import {
   buildRetirementNudges,
+  CashflowPeriodQuery,
   currentValue,
   estimatePayoff,
   firstRetireAge,
@@ -45,6 +46,7 @@ import { listAlerts } from '../services/alerts';
 import { getCashPlan } from '../services/cash';
 import { getEquitySummary } from '../services/equity';
 import { getEstateSummary } from '../services/estate';
+import { getIncomeSummary } from '../services/income';
 import { listPolicies } from '../services/insurance';
 import { getInvestmentsSummary } from '../services/investments';
 import {
@@ -370,6 +372,14 @@ export function createChatTools(db: Db): ChatTool[] {
       input: z.object({ months: z.number().int().min(1).max(24).default(6) }),
       label: ({ months }) => `Checked cash flow for ${months} months`,
       run: ({ months }) => getCashflow(db, months),
+    }),
+    tool({
+      name: 'get_income_summary',
+      description: 'Deposit income by type/source plus taxable vs retirement interest, settlement yield, and dividends.',
+      deferLoading: true,
+      input: CashflowPeriodQuery,
+      label: ({ from, to }) => `Checked income from ${from} to ${to}`,
+      run: ({ from, to }) => getIncomeSummary(db, from, to),
     }),
     tool({
       name: 'get_budgets',

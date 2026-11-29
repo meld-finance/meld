@@ -1,9 +1,19 @@
 import { z } from 'zod';
-import { TaxTreatment } from './account-subtypes';
+import { TaxTreatment, taxTreatment } from './account-subtypes';
 import { Account as AccountSchema } from './accounts';
 import { LiabilityDetails as LiabilityDetailsSchema } from './liabilities';
 import { Month } from './overview';
 
+export const PassiveTaxBucket = z.enum(['taxable', 'retirement']);
+export type PassiveTaxBucket = z.infer<typeof PassiveTaxBucket>;
+
+export function passiveTaxBucket(accountType: string, accountSubtype: string | null): PassiveTaxBucket {
+  if (accountType === 'depository') {
+    return accountSubtype?.toLowerCase() === 'hsa' ? 'retirement' : 'taxable';
+  }
+  const t = taxTreatment(accountSubtype);
+  return t === 'tax_deferred' || t === 'tax_free' ? 'retirement' : 'taxable';
+}
 // --- What's inside a security ------------------------------------------------
 
 export const AssetClass = z.enum(['us_stocks', 'intl_stocks', 'bonds', 'cash', 'other']);
@@ -236,13 +246,17 @@ export type IncomeTotals = z.infer<typeof IncomeTotals>;
 export const InvestmentIncome = z.object({
   asOf: z.string(),
   ytd: IncomeTotals,
+  ytdTaxable: IncomeTotals,
+  ytdRetirement: IncomeTotals,
+  /** YTD cash-sweep interest and money-market / cash-fund payouts inside investment accounts. */
+  ytdSettlement: z.number(),
   /** The same stretch of last year, Jan 1 to today's date. */
   previousYtd: IncomeTotals,
   trailing12: IncomeTotals,
   /** The last 24 months including this one, oldest first. */
   months: z.array(IncomeTotals.extend({ month: Month })),
   /** Year to date, largest first. */
-  byAccount: z.array(IncomeTotals.extend({ accountId: z.string().uuid(), accountName: z.string() })),
+  byAccount: z.array(IncomeTotals.extend({ accountId: z.string().uuid(), accountName: z.string(), taxTreatment: TaxTreatment })),
   /**
    * Dividends and interest per security in each account over the last 12 months, scaled to a year
    * when the account's transactions start later than that. Only securities that paid something.

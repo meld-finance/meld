@@ -1,7 +1,9 @@
 import { bondPositions, type InvestmentIncome, type InvestmentsSummary } from '@meld/shared';
+import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { BondsCard } from '@/components/investments/bonds-card';
 import { Segmented } from '@/components/cashflow/segmented';
@@ -42,11 +44,31 @@ export function IncomeTab({ income, summary }: { income: InvestmentIncome; summa
     <>
       <TabHeading
         title="Investment income"
-        subtitle="Dividends and interest across all investment accounts (taxable and retirement), how much is reinvested, and which accounts it comes from."
+        subtitle="Dividends and interest across investment accounts only (taxable and retirement), how much is reinvested, and which accounts it comes from."
+        actions={
+          <Button
+            label="All income →"
+            variant="secondary"
+            size="small"
+            onPress={() => router.push({ pathname: '/spending', params: { tab: 'income' } })}
+          />
+        }
       />
       <TileRow>
         <StatTile label="Dividends received (YTD)" value={ytd.dividends} change={{ previous: previousYtd.dividends, against: 'last year' }} />
-        <StatTile label="Interest earned (YTD)" value={ytd.interest} change={{ previous: previousYtd.interest, against: 'last year' }} />
+        <StatTile
+          label="Brokerage interest (YTD)"
+          value={ytd.interest}
+          change={{ previous: previousYtd.interest, against: 'last year' }}
+          tip={{
+            title: 'Brokerage & bond interest',
+            body: `Cash-sweep interest and individual bond coupons inside investment accounts only.${
+              income.ytdSettlement > 0
+                ? ` Money market and settlement fund payouts (${formatWholeCurrency(income.ytdSettlement)} YTD) report as Dividends.`
+                : ' Money market and settlement funds (like SPAXX or VMFXX) report payouts under Dividends.'
+            } Bank checking and savings interest is under Cash Flow → Income.`,
+          }}
+        />
         <StatTile label="Reinvested (YTD)" value={ytd.reinvested} change={{ previous: previousYtd.reinvested, against: 'last year' }} />
         <StatTile label="Paid out as cash (YTD)" value={paidOutOf(ytd)} change={{ previous: paidOutOf(previousYtd), against: 'last year' }} />
       </TileRow>
@@ -100,8 +122,15 @@ function YieldBox({ label, value, missing }: { label: string; value: number | nu
 
 function IncomeByAccount({ income }: { income: InvestmentIncome }) {
   const theme = useTheme();
+  const isRetirement = (t: InvestmentIncome['byAccount'][number]['taxTreatment']) =>
+    t === 'tax_deferred' || t === 'tax_free';
+  const groups = [
+    { label: 'Taxable', rows: income.byAccount.filter((a) => !isRetirement(a.taxTreatment)) },
+    { label: 'Retirement & tax-advantaged', rows: income.byAccount.filter((a) => isRetirement(a.taxTreatment)) },
+  ].filter((g) => g.rows.length > 0);
+
   return (
-    <Card title="Income by account" subtitle="Year to date">
+    <Card title="Income by account" subtitle="Year to date, split by tax treatment">
       {income.byAccount.length ? (
         <View>
           <View style={styles.tableRow}>
@@ -113,19 +142,38 @@ function IncomeByAccount({ income }: { income: InvestmentIncome }) {
               Interest
             </ThemedText>
           </View>
-          {income.byAccount.map((a) => (
-            <View key={a.accountId} style={[styles.tableRow, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border }]}>
-              <ThemedText type="small" style={styles.tableName} numberOfLines={1}>
-                {a.accountName}
-              </ThemedText>
-              <ThemedText type="small" style={styles.tableNum}>
-                {formatWholeCurrency(a.dividends)}
-              </ThemedText>
-              <ThemedText type="small" style={styles.tableNum}>
-                {formatWholeCurrency(a.interest)}
-              </ThemedText>
-            </View>
-          ))}
+          {groups.map((g) => {
+            const subDividends = g.rows.reduce((s, r) => s + r.dividends, 0);
+            const subInterest = g.rows.reduce((s, r) => s + r.interest, 0);
+            return (
+              <View key={g.label}>
+                <View style={[styles.tableGroupRow, { borderTopColor: theme.border }]}>
+                  <ThemedText type="smallBold" themeColor="textSecondary" style={styles.tableName}>
+                    {g.label}
+                  </ThemedText>
+                  <ThemedText type="smallBold" themeColor="textSecondary" style={styles.tableNum}>
+                    {formatWholeCurrency(subDividends)}
+                  </ThemedText>
+                  <ThemedText type="smallBold" themeColor="textSecondary" style={styles.tableNum}>
+                    {formatWholeCurrency(subInterest)}
+                  </ThemedText>
+                </View>
+                {g.rows.map((a) => (
+                  <View key={a.accountId} style={[styles.tableRow, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border }]}>
+                    <ThemedText type="small" style={styles.tableName} numberOfLines={1}>
+                      {a.accountName}
+                    </ThemedText>
+                    <ThemedText type="small" style={styles.tableNum}>
+                      {formatWholeCurrency(a.dividends)}
+                    </ThemedText>
+                    <ThemedText type="small" style={styles.tableNum}>
+                      {formatWholeCurrency(a.interest)}
+                    </ThemedText>
+                  </View>
+                ))}
+              </View>
+            );
+          })}
         </View>
       ) : (
         <ThemedText type="small" themeColor="textSecondary">
@@ -274,6 +322,14 @@ const styles = StyleSheet.create({
   yieldValue: { fontSize: 24, lineHeight: 32, fontWeight: 700 },
   caption: { fontSize: 12, lineHeight: 16 },
   tableRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingVertical: Spacing.two },
+  tableGroupRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    paddingTop: Spacing.three,
+    paddingBottom: Spacing.one,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
   tableName: { flex: 1 },
   tableNum: { width: 84, textAlign: 'right', fontVariant: ['tabular-nums'] },
   legend: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: Spacing.three, rowGap: Spacing.one },

@@ -5,11 +5,13 @@ import {
   estimatePayoff,
   formatInvestmentSubtype,
   InvestmentSubtypeOverride,
+  isCashSecurity,
   isUnclearInvestmentSubtype,
   lookThrough,
   needsAccountSubtypeReview,
   needsInvestmentSubtypeReview,
   normalizeWeights,
+  passiveTaxBucket,
   taxTreatment,
   type SecurityProfile,
 } from '@meld/shared';
@@ -188,5 +190,33 @@ describe('lookThrough', () => {
     // The fund's bond split is unknown.
     expect(e.bonds).toBe(400);
     expect(e.bondTypesKnown).toBe(0);
+  });
+});
+
+describe('isCashSecurity', () => {
+  it('identifies sweeps, money market funds, cash ETFs, and profiled cash funds without catching stock funds', () => {
+    expect(isCashSecurity({ ticker: 'CUR:USD', securityType: 'cash', name: 'Cash' })).toBe(true);
+    expect(isCashSecurity({ ticker: 'FCASH', securityType: 'equity', name: 'Fidelity Cash' })).toBe(true);
+    expect(isCashSecurity({ ticker: 'SPAXX', securityType: 'mutual fund', name: 'Fidelity Government Money Market' })).toBe(true);
+    expect(isCashSecurity({ ticker: 'VMFXX', securityType: 'cash', name: 'Vanguard Federal Money Market' })).toBe(true);
+    expect(isCashSecurity({ ticker: 'SGOV', securityType: 'etf', name: 'iShares 0-3 Month Treasury Bond ETF' })).toBe(true);
+    expect(isCashSecurity({ ticker: null, securityType: 'cash', name: 'Brokerage Cash Sweep' })).toBe(true);
+    expect(isCashSecurity({ ticker: 'FOO', securityType: 'cash', name: 'Target Retirement 2050' })).toBe(false);
+    expect(isCashSecurity({ ticker: 'VTI', securityType: 'etf', name: 'Vanguard Total Stock Market ETF' })).toBe(false);
+  });
+});
+
+describe('passiveTaxBucket', () => {
+  it('routes taxable accounts to taxable and retirement/HSA accounts to retirement', () => {
+    expect(passiveTaxBucket('depository', 'checking')).toBe('taxable');
+    expect(passiveTaxBucket('depository', 'savings')).toBe('taxable');
+    expect(passiveTaxBucket('depository', 'hsa')).toBe('retirement');
+    expect(passiveTaxBucket('investment', 'brokerage')).toBe('taxable');
+    expect(passiveTaxBucket('investment', '401k')).toBe('retirement');
+    expect(passiveTaxBucket('investment', 'ira')).toBe('retirement');
+    expect(passiveTaxBucket('investment', 'roth')).toBe('retirement');
+    expect(passiveTaxBucket('investment', 'hsa')).toBe('retirement');
+    expect(passiveTaxBucket('investment', '529')).toBe('retirement');
+    expect(passiveTaxBucket('investment', null)).toBe('taxable');
   });
 });

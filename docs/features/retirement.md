@@ -9,7 +9,7 @@ Project savings to retirement age, compare with what you'll need, and see the mo
 ## Where to find it
 
 - **Plan → Retirement**
-- Profile birth year, optional partner (name, birth year, W-2 and self-employment income), and your W-2 and self-employment income under **Plan → Profile** feed age, bridge-year pay, and Social Security estimates
+- Profile birth year and optional partner (name and birth year) under **Plan → Profile**, plus your and your partner's W-2 and self-employment baseline under **Cash Flow → Income**, feed age, bridge-year pay, and Social Security estimates
 - Opt a home into the plan from the Accounts tab
 
 ## The projection & Live Studio workspace
@@ -26,7 +26,7 @@ Everything is in **today's dollars**: the return is after inflation (5% by defau
 
 ## Partners and staggered retirement
 
-Add an optional **Partner** (name and birth year, plus their W-2 cash pay and self-employment profit in **Income**) under **Plan → Profile** to give them their own retirement age, plan-to age, yearly savings, Social Security and pension:
+Add an optional **Partner** (name and birth year under **Plan → Profile**, plus their W-2 cash pay and self-employment profit under **Cash Flow → Income**) to give them their own retirement age, plan-to age, yearly savings, Social Security and pension:
 
 - **Joint planning horizon:** Meld projects until whichever partner's plan-to age reaches furthest into the future.
 - **Bridge years:** When you and your partner retire at different ages, the years in between are **bridge years**. Meld estimates the still-working partner's after-tax pay (with any active Social Security, pension or net rent) to cover household spending first, draws only any shortfall from savings, and caps bridge saving at the working partner's planned contribution when income covers spending.
@@ -43,7 +43,7 @@ Click **Try it** on any option to preview it in the chart, KPI tiles, and stress
 
 ## Social Security
 
-**Social Security** is estimated from your profile's income until you type the monthly amount at full retirement age from your statement (ssa.gov/myaccount). The estimate uses today's benefit formula and wage base, assuming you earn your current pay from 22 until you retire (up to 35 years).
+**Social Security** is estimated from your earned income baseline (**Cash Flow → Income**) until you type the monthly amount at full retirement age from your statement (ssa.gov/myaccount). The estimate uses today's benefit formula and wage base, assuming you earn your current pay from 22 until you retire (up to 35 years).
 
 - **With a partner on your profile:** Each person's benefit is estimated from their own income and stop-work age (or overridden individually) and claimed at their own claiming age (67 by default). When married and no statement figure is entered for the lower earner, Meld adds a spousal top-up up to half of the higher earner's full benefit (capped at full retirement age, with no delayed credits past FRA on the spousal top-up).
 - **Without a partner on your profile:** A married estimate takes the lower of one earner plus a spousal benefit and two equal earners.

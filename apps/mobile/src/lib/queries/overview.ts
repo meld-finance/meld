@@ -7,6 +7,7 @@ import type {
   CategoryDetail,
   CategoryMonth,
   CategorySpend,
+  IncomeSummary,
   ManualAsset,
   ManualAssetInput,
   NetWorthPoint,
@@ -50,6 +51,15 @@ export function useCashflowPeriod(from: string, to: string) {
     queryKey: keys.cashflowPeriod(from, to),
     queryFn: () => api<CashflowPeriod>(`/cashflow/period?from=${from}&to=${to}`),
     placeholderData: (previous) => previous,
+  });
+}
+
+/** Combined deposit income and passive/investment income for [from, to] alongside a year earlier. */
+export function useIncomeSummary(from: string, to: string) {
+  return useQuery({
+    queryKey: keys.cashflowIncome(from, to),
+    queryFn: () => api<IncomeSummary>(`/cashflow/income?${new URLSearchParams({ from, to })}`),
+    placeholderData: keepPreviousData,
   });
 }
 

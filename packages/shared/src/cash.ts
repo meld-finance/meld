@@ -9,6 +9,27 @@ export const CASH_ETFS = new Set(['SGOV', 'BIL', 'BILS', 'SHV', 'USFR', 'TFLO', 
 /** Bank account subtypes you can draw on any day; CDs and HSAs aren't. */
 export const LIQUID_BANK_SUBTYPES = new Set(['checking', 'savings', 'money market', 'cash management', 'paypal']);
 
+const CASH_NAME = /money market|\bcash\b|sweep|treasury|government|liquidity|deposit|reserves?\b/i;
+
+/**
+ * Money market funds, cash ETFs and plain cash. Plaid types some 401(k) stock funds as cash, so a
+ * 'cash' security also needs a money market ticker or a cash-sounding name.
+ */
+export function isCashSecurity(s: {
+  ticker?: string | null;
+  securityType?: string | null;
+  name?: string | null;
+  profile?: { assetClasses?: { cash?: number } } | null;
+}): boolean {
+  if (s.ticker?.startsWith('CUR:') || s.ticker === 'FCASH' || (!s.ticker && s.securityType === 'cash')) return true;
+  if (!!s.ticker && /^[A-Z]{4}X$/i.test(s.ticker) && (s.securityType === 'cash' || /money market/i.test(s.name ?? ''))) {
+    return true;
+  }
+  if (s.securityType === 'cash') return CASH_NAME.test(s.name ?? '');
+  if (s.ticker && CASH_ETFS.has(s.ticker.toUpperCase())) return true;
+  return (s.profile?.assetClasses?.cash ?? 0) >= 0.95;
+}
+
 /** Settings for the cash page. Rates are entered in percent. */
 export const CashSettings = z.object({
   /** How many months of spending the emergency fund should cover; null means DEFAULT_EMERGENCY_MONTHS. */

@@ -3,6 +3,7 @@ import {
   CashSettings,
   DEFAULT_EMERGENCY_MONTHS,
   EMPTY_CASH_SETTINGS,
+  isCashSecurity,
   LIQUID_BANK_SUBTYPES,
   ownedBalance,
   type ApySource,
@@ -116,17 +117,12 @@ function isSweep(h: Pick<Holding, 'ticker' | 'securityType'>): boolean {
 const isMoneyMarketFund = (h: Pick<Holding, 'ticker' | 'securityType' | 'name'>) =>
   !!h.ticker && /^[A-Z]{4}X$/i.test(h.ticker) && (h.securityType === 'cash' || /money market/i.test(h.name ?? ''));
 
-const CASH_NAME = /money market|\bcash\b|sweep|treasury|government|liquidity|deposit|reserves?\b/i;
-
 /**
  * Money market funds, cash ETFs and plain cash. Plaid types some 401(k) stock funds as cash, so a
  * 'cash' security also needs a money market ticker or a cash-sounding name.
  */
 export function isCashHolding(h: Pick<Holding, 'ticker' | 'securityType' | 'name' | 'profile'>): boolean {
-  if (isSweep(h) || isMoneyMarketFund(h)) return true;
-  if (h.securityType === 'cash') return CASH_NAME.test(h.name ?? '');
-  if (h.ticker && CASH_ETFS.has(h.ticker.toUpperCase())) return true;
-  return (h.profile?.assetClasses.cash ?? 0) >= 0.95;
+  return isCashSecurity(h);
 }
 
 // --- The plan --------------------------------------------------------------------------

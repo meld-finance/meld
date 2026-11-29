@@ -347,7 +347,7 @@ export function SocialSecurity({
   otherName,
   hasPartner = false,
   onClaimAge,
-  onShowProfile,
+  onShowIncome,
 }: {
   birthYear: number;
   claimAge: number;
@@ -359,7 +359,7 @@ export function SocialSecurity({
   otherName?: string;
   hasPartner?: boolean;
   onClaimAge: (age: number) => void;
-  onShowProfile: () => void;
+  onShowIncome: () => void;
 }) {
   const statementLink = (
     <ThemedText type="small" themeColor="tint" onPress={() => Linking.openURL(SSA_ACCOUNT_URL)} accessibilityRole="link">
@@ -373,11 +373,11 @@ export function SocialSecurity({
       <View style={styles.missing}>
         <ThemedText type="small" themeColor="textSecondary">
           {income === null
-            ? `Add ${whose} income to your profile and Meld will estimate ${whose} Social Security, or `
+            ? `Add ${whose} income under Cash Flow → Income and Meld will estimate ${whose} Social Security, or `
             : 'Not counting Social Security. To count it, '}
           type the amount at full retirement age from the statement at {statementLink}.
         </ThemedText>
-        {income === null && <Button label="Add income" variant="secondary" size="small" onPress={onShowProfile} />}
+        {income === null && <Button label="Add income" variant="secondary" size="small" onPress={onShowIncome} />}
       </View>
     );
   }

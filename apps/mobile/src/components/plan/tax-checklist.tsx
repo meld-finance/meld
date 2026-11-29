@@ -21,7 +21,7 @@ const MISSING: Record<TaxPlan['missing'][number], { label: string; why: string }
   filingStatus: { label: 'Filing status', why: 'sets your brackets, standard deduction and contribution limits' },
   income: {
     label: 'Earned income',
-    why: 'the base of the estimate (W-2 is auto-estimated when paychecks are detected, or add W-2 / self-employment profit in Profile)',
+    why: 'the base of the estimate (W-2 is auto-estimated when paychecks are detected, or add W-2 / self-employment profit under Cash Flow → Income)',
   },
 };
 
@@ -34,7 +34,15 @@ export function showsChecklist(plan: TaxPlan) {
 }
 
 /** The year's tax moves with a deadline, grouped by date and counting down. */
-export function TaxChecklist({ plan, onShowProfile }: { plan: TaxPlan; onShowProfile: () => void }) {
+export function TaxChecklist({
+  plan,
+  onShowProfile,
+  onShowIncome,
+}: {
+  plan: TaxPlan;
+  onShowProfile: () => void;
+  onShowIncome: () => void;
+}) {
   const theme = useTheme();
   const save = useSaveTaxSettings(plan.year);
   const items = plan.checklist;
@@ -77,7 +85,11 @@ export function TaxChecklist({ plan, onShowProfile }: { plan: TaxPlan; onShowPro
       </View>
       {plan.missing.length > 0 && (
         <View style={[styles.missing, { borderColor: theme.border }]}>
-          <ThemedText type="smallBold">Add to your profile to fill in the rest</ThemedText>
+          <ThemedText type="smallBold">
+            {plan.missing.includes('filingStatus')
+              ? 'Add these details to fill in the rest'
+              : 'Add earned income to fill in the rest'}
+          </ThemedText>
           {plan.missing.map((m) => (
             <ThemedText key={m} type="small" themeColor="textSecondary">
               • <ThemedText type="smallBold">{MISSING[m].label}</ThemedText>: {MISSING[m].why}
@@ -99,7 +111,15 @@ export function TaxChecklist({ plan, onShowProfile }: { plan: TaxPlan; onShowPro
             </ThemedText>
           )}
           <View style={styles.missingActions}>
-            <Button label="Open profile" size="small" onPress={onShowProfile} />
+            {plan.missing.includes('filingStatus') && <Button label="Open profile" size="small" onPress={onShowProfile} />}
+            {plan.missing.includes('income') && (
+              <Button
+                label="Set earned income"
+                size="small"
+                variant={plan.missing.includes('filingStatus') ? 'secondary' : 'primary'}
+                onPress={onShowIncome}
+              />
+            )}
             {showUseContractor && (
               <Button
                 label={`Use detected (${formatWholeCurrency(contractorProjected)})`}
