@@ -182,6 +182,21 @@ const ICONS = {
       <Path d="M17.2 17c2.1.1 3.8 1.9 3.8 4" />
     </>
   ),
+  plus: <Path d="M12 5v14M5 12h14" />,
+  trash: (
+    <>
+      <Path d="M3 6h18" />
+      <Path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
+      <Path d="M19 6l-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6" />
+      <Path d="M10 11v6M14 11v6" />
+    </>
+  ),
+  sidebar: (
+    <>
+      <Rect x={3} y={4} width={18} height={16} rx={2} />
+      <Path d="M9 4v16" />
+    </>
+  ),
 } as const;
 
 export type IconName = keyof typeof ICONS;
