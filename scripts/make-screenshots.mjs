@@ -28,6 +28,7 @@ const MIN_WIDTHS = {
   'investments.png': 1600,
   'estate.png': 1600,
   'retirement.png': 1800,
+  'retirement-detailed.png': 1800,
   'tax.png': 1800,
   'phone-settings.png': 900,
   'mobile-home.png': 700,
@@ -45,6 +46,14 @@ if (urlFlagIdx !== -1 && !explicitUrl) {
   console.error('Missing value for --url');
   process.exit(1);
 }
+
+const onlyFlagIdx = args.indexOf('--only');
+const onlyArg = onlyFlagIdx !== -1 ? args[onlyFlagIdx + 1] : null;
+if (onlyFlagIdx !== -1 && !onlyArg) {
+  console.error('Missing value for --only');
+  process.exit(1);
+}
+const onlySet = onlyArg ? new Set(onlyArg.split(',').map((s) => s.trim()).filter(Boolean)) : null;
 
 await main();
 
@@ -116,7 +125,7 @@ async function main() {
     const chatSessionId = await findChatSessionId(baseUrl);
 
     console.log('▸ Capturing 2x Retina screenshots');
-    const captured = await captureAll(baseUrl, chatSessionId, join(tmp, 'chrome-profile'));
+    const captured = await captureAll(baseUrl, chatSessionId, join(tmp, 'chrome-profile'), onlySet);
     syncHtmlDimensions(captured);
     checkScreenshots();
     console.log('\nReminder: run `npm run site:dev` and inspect callout pins on http://127.0.0.1:8000 if page layouts changed.');
@@ -473,7 +482,7 @@ async function waitForPageReady(cdp, sessionId, { expectSvg, extraMs }) {
   await new Promise((r) => setTimeout(r, extraMs));
 }
 
-async function captureAll(baseUrl, chatSessionId, profileDir) {
+async function captureAll(baseUrl, chatSessionId, profileDir, onlySet = null) {
   const cdp = await launchCdp(profileDir);
   const results = [];
   try {
@@ -760,33 +769,152 @@ async function captureAll(baseUrl, chatSessionId, profileDir) {
         width: 1520,
         height: 2400,
         expectSvg: true,
-        extraMs: 800,
-        prepare: () => {
-          const items = [];
-          const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-          let n;
-          while ((n = w.nextNode())) {
-            const t = n.textContent?.trim();
-            if (!t || !n.parentElement) continue;
-            const r = n.parentElement.getBoundingClientRect();
-            if (r.width > 0 && r.height > 0 && r.left >= 243) items.push({ text: t, el: n.parentElement, r });
-          }
-          const findCard = (el) => {
+        extraMs: 900,
+        prepare: async () => {
+          const texts = () => {
+            const out = [];
+            const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+            let n;
+            while ((n = w.nextNode())) {
+              const t = n.textContent?.trim();
+              if (!t || !n.parentElement) continue;
+              const r = n.parentElement.getBoundingClientRect();
+              if (r.width > 0 && r.height > 0 && r.left >= 243) out.push({ text: t, el: n.parentElement, r });
+            }
+            return out;
+          };
+          const findCard = (el, minWidth = 350) => {
             let cur = el;
             while (cur && cur.parentElement) {
               const cs = getComputedStyle(cur);
-              if (parseFloat(cs.borderRadius) >= 12 && cur.getBoundingClientRect().width > 350) return cur;
+              if (parseFloat(cs.borderRadius) >= 12 && parseFloat(cs.borderTopWidth) >= 1 && cur.getBoundingClientRect().width > minWidth) {
+                return cur;
+              }
               cur = cur.parentElement;
             }
             return el;
           };
-          const projectedAt = items.find((i) => i.text.startsWith('Projected at'));
-          const spendingHead = items.find((i) => i.text === 'Spending in retirement');
-          const incomeHead = items.find((i) => i.text === 'Income in retirement');
-          const spendingCard = findCard(spendingHead.el);
-          const incomeCard = findCard(incomeHead.el);
-          const yStart = Math.max(0, Math.round(projectedAt.r.top) - 26);
-          const yEnd = Math.round(Math.max(spendingCard.getBoundingClientRect().bottom, incomeCard.getBoundingClientRect().bottom)) + 24;
+
+          for (let i = 0; i < 25; i++) {
+            const items = texts();
+            if (items.some((x) => x.text.startsWith('Projected at')) && items.some((x) => x.text === 'Plan inputs')) break;
+            await new Promise((r) => setTimeout(r, 150));
+          }
+
+          let items = texts();
+          const simpleTab = items.find((i) => i.el.closest('[role="tab"]')?.textContent?.trim() === 'Simple');
+          const inputsHead = items.find((i) => i.text === 'Plan inputs');
+          const bar = findCard(simpleTab.el, 800);
+          const tray = findCard(inputsHead.el, 350);
+          const leftCol = tray.previousElementSibling;
+
+          if (tray.getBoundingClientRect().bottom - leftCol.getBoundingClientRect().bottom > 180) {
+            const leversBtn = items.find((i) => i.text === 'Explore levers');
+            if (leversBtn) {
+              (leversBtn.el.closest('[role="button"]') || leversBtn.el).click();
+              await new Promise((r) => setTimeout(r, 350));
+            }
+          }
+
+          const barRect = bar.getBoundingClientRect();
+          const trayRect = tray.getBoundingClientRect();
+          const leftRect = leftCol.getBoundingClientRect();
+          const yStart = Math.max(0, Math.round(barRect.top) - 12);
+          const yEnd = Math.round(Math.max(leftRect.bottom, trayRect.bottom)) + 24;
+          return { x: 248, y: yStart, width: 1272, height: yEnd - yStart };
+        },
+      },
+      {
+        name: 'retirement-detailed.png',
+        url: `${baseUrl}/plan?tab=retirement`,
+        width: 1520,
+        height: 2600,
+        expectSvg: true,
+        extraMs: 900,
+        prepare: async () => {
+          const texts = () => {
+            const out = [];
+            const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+            let n;
+            while ((n = w.nextNode())) {
+              const t = n.textContent?.trim();
+              if (!t || !n.parentElement) continue;
+              const r = n.parentElement.getBoundingClientRect();
+              if (r.width > 0 && r.height > 0 && r.left >= 243) out.push({ text: t, el: n.parentElement, r });
+            }
+            return out;
+          };
+          const findCard = (el, minWidth = 350) => {
+            let cur = el;
+            while (cur && cur.parentElement) {
+              const cs = getComputedStyle(cur);
+              if (parseFloat(cs.borderRadius) >= 12 && parseFloat(cs.borderTopWidth) >= 1 && cur.getBoundingClientRect().width > minWidth) {
+                return cur;
+              }
+              cur = cur.parentElement;
+            }
+            return el;
+          };
+
+          for (let i = 0; i < 25; i++) {
+            const items = texts();
+            if (items.some((x) => x.text.startsWith('Projected at')) && items.some((x) => x.text === 'Plan inputs')) break;
+            await new Promise((r) => setTimeout(r, 150));
+          }
+
+          let items = texts();
+          const detailedTab = items.find((i) => i.el.closest('[role="tab"]')?.textContent?.trim() === 'Detailed');
+          if (detailedTab) {
+            (detailedTab.el.closest('[role="tab"]') || detailedTab.el).click();
+            await new Promise((r) => setTimeout(r, 450));
+          }
+
+          items = texts();
+          const cashFlowTab = items.find((i) => i.el.closest('[role="tab"]')?.textContent?.trim() === 'Cash flow');
+          if (cashFlowTab) {
+            (cashFlowTab.el.closest('[role="tab"]') || cashFlowTab.el).click();
+            await new Promise((r) => setTimeout(r, 450));
+          }
+
+          items = texts();
+          const unsaved = items.find((i) => i.text.includes('Unsaved changes'));
+          if (unsaved) {
+            let cur = unsaved.el;
+            while (cur && cur.parentElement) {
+              if (getComputedStyle(cur).position === 'sticky') {
+                cur.style.display = 'none';
+                break;
+              }
+              cur = cur.parentElement;
+            }
+          }
+
+          const extraCardHead = items.find((i) => i.text === 'Tax location & future contributions');
+          if (extraCardHead) {
+            findCard(extraCardHead.el, 350).style.display = 'none';
+          }
+          await new Promise((r) => setTimeout(r, 150));
+
+          items = texts();
+          const detailedBtn = items.find((i) => i.el.closest('[role="tab"]')?.textContent?.trim() === 'Detailed');
+          const inputsHead = items.find((i) => i.text === 'Plan inputs');
+          const bar = findCard(detailedBtn.el, 800);
+          const tray = findCard(inputsHead.el, 350);
+          const leftCol = tray.previousElementSibling;
+
+          if (tray.getBoundingClientRect().bottom - leftCol.getBoundingClientRect().bottom > 180) {
+            const leversBtn = items.find((i) => i.text === 'Explore levers');
+            if (leversBtn) {
+              (leversBtn.el.closest('[role="button"]') || leversBtn.el).click();
+              await new Promise((r) => setTimeout(r, 350));
+            }
+          }
+
+          const barRect = bar.getBoundingClientRect();
+          const trayRect = tray.getBoundingClientRect();
+          const leftRect = leftCol.getBoundingClientRect();
+          const yStart = Math.max(0, Math.round(barRect.top) - 12);
+          const yEnd = Math.round(Math.max(leftRect.bottom, trayRect.bottom)) + 24;
           return { x: 248, y: yStart, width: 1272, height: yEnd - yStart };
         },
       },
@@ -911,7 +1039,12 @@ async function captureAll(baseUrl, chatSessionId, profileDir) {
       },
     ];
 
-    for (const spec of specs) {
+    const activeSpecs = onlySet ? specs.filter((s) => onlySet.has(s.name)) : specs;
+    if (onlySet && activeSpecs.length === 0) {
+      throw new Error(`No matching screenshot specs for --only ${onlyArg}`);
+    }
+
+    for (const spec of activeSpecs) {
       const buf = await captureShot(cdp, spec);
       const outPath = join(imagesDir, spec.name);
       writeFileSync(outPath, buf);
