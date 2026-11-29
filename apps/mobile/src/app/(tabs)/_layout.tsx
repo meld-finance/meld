@@ -23,7 +23,7 @@ export default function TabLayout() {
         <NativeTabs.Trigger.Icon sf="building.columns" md="account_balance" />
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="spending">
-        <NativeTabs.Trigger.Label>Spending</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Label>Cash Flow</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="chart.bar" md="bar_chart" />
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="plan">

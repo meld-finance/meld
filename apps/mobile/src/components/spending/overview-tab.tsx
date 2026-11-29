@@ -1,32 +1,29 @@
 import { Link } from 'expo-router';
 import { useState, type ReactNode } from 'react';
-import { Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { RefreshControl, StyleSheet, View } from 'react-native';
 
 import { Card } from '@/components/card';
 import { InsightsPanel, QuickQuestions } from '@/components/cashflow/insights-panel';
 import { KpiTiles } from '@/components/cashflow/kpi-tiles';
-import { Segmented } from '@/components/cashflow/segmented';
+import { PeriodControls } from '@/components/cashflow/period-controls';
 import { SpendingBreakdown } from '@/components/cashflow/spending-breakdown';
 import { SpendingOverTime } from '@/components/cashflow/spending-over-time';
 import { TopCategories } from '@/components/cashflow/top-categories';
 import { TopMovers } from '@/components/cashflow/top-movers';
-import { Icon } from '@/components/icon';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
 import {
   cashflowInsights,
   categorySlots,
   foldCategories,
   openCategory,
-  formatLongDate,
   periodFor,
   today,
   topMovers,
   type PeriodMode,
 } from '@/lib/cashflow';
-import { currentMonth, shiftMonth } from '@/lib/format';
+import { currentMonth } from '@/lib/format';
 import { useCashflowPeriod, useSpendingByMonth } from '@/lib/queries';
 import { useContentWidth } from '@/lib/chat-panel';
 
@@ -38,7 +35,7 @@ const SIDE_PANEL_MIN_WIDTH = 1280;
 const NOTES_MIN_WIDTH = 900;
 
 /** Cash flow for a period: totals, trends, and where spending went. */
-export function OverviewTab({ header }: { header: ReactNode }) {
+export function OverviewTab({ header, onOpenIncome }: { header: ReactNode; onOpenIncome?: () => void }) {
   const width = useContentWidth();
   const [mode, setMode] = useState<PeriodMode>('ytd');
   const [month, setMonth] = useState(currentMonth);
@@ -52,23 +49,15 @@ export function OverviewTab({ header }: { header: ReactNode }) {
   const sidePanel = width >= SIDE_PANEL_MIN_WIDTH;
 
   const controls = (
-    <View style={styles.controls}>
-      <Segmented
-        value={mode}
-        onChange={setMode}
-        options={[
-          { value: 'month', label: 'Monthly' },
-          { value: 'lastYear', label: String(year - 1) },
-          { value: 'ytd', label: `YTD ${year}` },
-        ]}
-      />
-      <DateRange
-        from={p.from}
-        to={p.to}
-        onPrev={mode === 'month' ? () => setMonth(shiftMonth(month, -1)) : undefined}
-        onNext={mode === 'month' && month < currentMonth() ? () => setMonth(shiftMonth(month, 1)) : undefined}
-      />
-    </View>
+    <PeriodControls
+      mode={mode}
+      onModeChange={setMode}
+      month={month}
+      onMonthChange={setMonth}
+      from={p.from}
+      to={p.to}
+      year={year}
+    />
   );
 
   const data = period.data;
@@ -87,7 +76,7 @@ export function OverviewTab({ header }: { header: ReactNode }) {
     <ThemedText themeColor="negative">Couldn’t load cash flow: {period.error.message}</ThemedText>
   ) : (
     <>
-      <KpiTiles period={data!} p={p} />
+      <KpiTiles period={data!} p={p} onOpenIncome={onOpenIncome} />
 
       <View style={styles.columns}>
         {history.isError ? (
@@ -171,49 +160,7 @@ export function OverviewTab({ header }: { header: ReactNode }) {
   );
 }
 
-/** The period's dates; in monthly mode, arrows step between months. */
-function DateRange({ from, to, onPrev, onNext }: { from: string; to: string; onPrev?: () => void; onNext?: () => void }) {
-  const theme = useTheme();
-  const monthly = onPrev !== undefined;
-  return (
-    <View style={[styles.range, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
-      {monthly && <Arrow icon="chevronLeft" label="Previous month" onPress={onPrev} />}
-      <Icon name="calendar" size={18} themeColor="textSecondary" />
-      <ThemedText type="small">
-        {formatLongDate(from)} – {formatLongDate(to)}
-      </ThemedText>
-      {monthly && <Arrow icon="chevronRight" label="Next month" onPress={onNext} />}
-    </View>
-  );
-}
-
-function Arrow({ icon, label, onPress }: { icon: 'chevronLeft' | 'chevronRight'; label: string; onPress?: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      disabled={!onPress}
-      onPress={onPress}
-      style={({ pressed }) => [styles.arrow, !onPress && styles.disabled, pressed && styles.pressed]}>
-      <Icon name={icon} size={16} themeColor="textSecondary" />
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
-  controls: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.three },
-  range: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-    borderWidth: 1,
-    borderRadius: Spacing.three,
-    paddingVertical: Spacing.two + Spacing.half,
-    paddingHorizontal: Spacing.three,
-  },
-  arrow: { padding: Spacing.one },
-  disabled: { opacity: 0.3 },
-  pressed: { opacity: 0.7 },
   split: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.three },
   main: { flex: 1, minWidth: 0, gap: Spacing.three },
   side: { gap: Spacing.three },

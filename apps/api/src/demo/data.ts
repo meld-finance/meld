@@ -431,11 +431,42 @@ export function buildDemoData(today: string, prices: Record<string, number> = DE
     inv(brokerage, d, { name: 'Deposit from Summit Bank', type: 'cash', subtype: 'deposit', amount: -500 });
     buy(brokerage, d, vti, 500);
   }
-  // Quarterly dividends in the taxable account.
+  // Quarterly dividends in the taxable account, plus reinvested dividends in retirement accounts.
   for (const d of monthly(26, start, today).filter((d) => ['03', '06', '09', '12'].includes(d.slice(5, 7)))) {
     inv(brokerage, d, { securityId: vti.id, name: 'DIVIDEND VTI', type: 'cash', subtype: 'qualified dividend', amount: -124.6 });
     inv(brokerage, d, { securityId: vxus.id, name: 'DIVIDEND VXUS', type: 'cash', subtype: 'qualified dividend', amount: -71.2 });
     inv(brokerage, d, { securityId: aapl.id, name: 'DIVIDEND AAPL', type: 'cash', subtype: 'qualified dividend', amount: -9.1 });
+
+    const yearsAgo = (Date.parse(today) - Date.parse(d)) / (365 * 86_400_000);
+    const vfifxPrice = round2(vfifx.closePrice! / 1.08 ** yearsAgo);
+    const k401Div = 385.4;
+    inv(k401, d, { securityId: vfifx.id, name: 'DIVIDEND VFIFX', type: 'cash', subtype: 'dividend', amount: -k401Div });
+    inv(k401, d, {
+      securityId: vfifx.id,
+      name: 'REINVEST VFIFX',
+      type: 'buy',
+      subtype: 'dividend reinvestment',
+      quantity: Math.round((k401Div / vfifxPrice) * 1000) / 1000,
+      price: vfifxPrice,
+      amount: k401Div,
+    });
+
+    const vtiPrice = round2(vti.closePrice! / 1.08 ** yearsAgo);
+    const rothDiv = 142.8;
+    inv(roth, d, { securityId: vti.id, name: 'DIVIDEND VTI', type: 'cash', subtype: 'qualified dividend', amount: -rothDiv });
+    inv(roth, d, {
+      securityId: vti.id,
+      name: 'REINVEST VTI',
+      type: 'buy',
+      subtype: 'dividend reinvestment',
+      quantity: Math.round((rothDiv / vtiPrice) * 1000) / 1000,
+      price: vtiPrice,
+      amount: rothDiv,
+    });
+  }
+  // Small monthly settlement cash interest in brokerage.
+  for (const d of monthly(28, start, today)) {
+    inv(brokerage, d, { name: 'CASH SWEEP INTEREST', type: 'cash', subtype: 'interest', amount: -1.85 });
   }
 
   // --- Loans ------------------------------------------------------------------

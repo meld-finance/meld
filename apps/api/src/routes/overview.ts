@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { budgets } from '../db/schema';
 import { HttpError, parse } from '../lib/http';
 import { localDate } from '../lib/networth';
+import { getIncomeSummary } from '../services/income';
 import {
   getBudgetStatus,
   getCashflow,
@@ -48,6 +49,11 @@ export async function registerOverviewRoutes(app: FastifyInstance, { db: initial
   app.get('/cashflow/period', (req) => {
     const { from, to } = parse(CashflowPeriodQuery, req.query);
     return getCashflowPeriod(getDb(), from, to);
+  });
+
+  app.get('/cashflow/income', (req) => {
+    const { from, to } = parse(CashflowPeriodQuery, req.query);
+    return getIncomeSummary(getDb(), from, to);
   });
 
   app.get('/cashflow/category', (req) => {

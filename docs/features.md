@@ -17,7 +17,7 @@ Five tabs:
 - **Home** — net worth, tasks that need attention, and what's coming up
 - **Ask Meld** — AI chat about your money and how Meld works
 - **Accounts** — linked banks, Cash, and Investments
-- **Spending** — Overview, Transactions, Recurring, Budgets
+- **Cash Flow** — Overview, Income, Transactions, Recurring, Budgets
 - **Plan** — Retirement, Tax, Insurance, Estate, Profile
 
 ## Guides
@@ -26,7 +26,7 @@ Five tabs:
 | --- | --- |
 | [Demo data & tour](features/demo.md) | Look around with the Rivera household and the product tour |
 | [Linking accounts](features/accounts.md) | Connect banks with Plaid, sync, reconnect, Sandbox |
-| [Home, spending & budgets](features/home-and-spending.md) | Net worth, cash flow, categories, rules, budgets |
+| [Home, cash flow & budgets](features/home-and-spending.md) | Net worth, cash flow, income, categories, rules, budgets |
 | [Recurring, autopay & alerts](features/recurring-and-alerts.md) | Subscriptions, bills, autopay coverage, ntfy push |
 | [Cash & emergency fund](features/cash.md) | Liquid cash, APYs, runway, idle-cash nudges |
 | [Investments & loans](features/investments.md) | Holdings, performance, exposure, RSU equity, loan payoff |

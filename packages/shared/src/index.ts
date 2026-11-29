@@ -4,6 +4,7 @@ export * from './account-subtypes';
 export * from './accounts';
 export * from './cash';
 export * from './insurance';
+export * from './income';
 export * from './investments';
 export * from './equity';
 export * from './bonds';

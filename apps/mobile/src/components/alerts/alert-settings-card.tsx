@@ -76,7 +76,7 @@ function SettingsForm({ initial }: { initial: AlertSettings }) {
     <>
       <Toggle
         label="Autopay won’t be covered"
-        detail="When a card or loan’s autopay is due and its bank account won’t hold enough, after other bills due first. Set up autopay under Spending → Recurring."
+        detail="When a card or loan’s autopay is due and its bank account won’t hold enough, after other bills due first. Set up autopay under Cash Flow → Recurring."
         value={s.autopay}
         onChange={(autopay) => set({ autopay })}>
         {s.autopay && (

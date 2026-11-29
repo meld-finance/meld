@@ -1,5 +1,4 @@
 import {
-  householdGrossIncome,
   type Alert,
   type AlertSettings,
   type AlertType,
@@ -400,7 +399,6 @@ export function buildSetupSteps(s: SetupSources): SetupProgress {
   if (s.profile) {
     const p = s.profile;
     const missingFields: string[] = [];
-    if (!householdGrossIncome(p)) missingFields.push('income');
     if (!p.filingStatus) missingFields.push('filing status');
     if (!p.state) missingFields.push('state');
     if (!p.birthYear) missingFields.push('birth year');
@@ -411,8 +409,8 @@ export function buildSetupSteps(s: SetupSources): SetupProgress {
       title: 'Complete your profile',
       reason:
         missingFields.length > 0
-          ? `Add your ${missingFields.join(', ')} to unlock tax estimates, Social Security, and Ask Meld.`
-          : 'Income, filing status, state, and birth year power your taxes, retirement, and Ask Meld.',
+          ? `Add your ${missingFields.join(', ')} to unlock tax estimates, retirement planning, and Ask Meld.`
+          : 'Filing status, state, and birth year power your taxes, retirement, and Ask Meld.',
       cta: 'Complete profile',
       href: '/plan?tab=profile',
       done: missingFields.length === 0,

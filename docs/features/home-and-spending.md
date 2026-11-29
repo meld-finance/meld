@@ -1,8 +1,8 @@
 [Meld home page](https://meld-finance.github.io/meld/) · [Docs](https://meld-finance.github.io/meld/docs/) · [Features](../features.md)
 
-# Home, spending & budgets
+# Home, cash flow & budgets
 
-Net worth on Home, cash flow and category breakdowns on Spending, and monthly budget targets.
+Net worth on Home, cash flow, income and category breakdowns on Cash Flow, and monthly budget targets.
 
 ![Home with net worth and tasks](../images/features/home.png)
 
@@ -11,9 +11,10 @@ Net worth on Home, cash flow and category breakdowns on Spending, and monthly bu
 ## Where to find it
 
 - **Home** — net worth trend, Worth your attention, Coming up
-- **Spending → Overview** — cash flow and category charts
-- **Spending → Transactions** — list, recategorize, rules
-- **Spending → Budgets** — monthly targets per category
+- **Cash Flow → Overview** — cash flow and category charts
+- **Cash Flow → Income** — bank deposit income, taxable vs. retirement interest and dividends, and your annual gross earned baseline
+- **Cash Flow → Transactions** — list, recategorize, rules
+- **Cash Flow → Budgets** — monthly targets per category
 
 ## Net worth
 
@@ -23,17 +24,26 @@ Net worth on Home, cash flow and category breakdowns on Spending, and monthly bu
 
 **Cash flow** counts cash and credit card accounts only. Transfers between your accounts and credit card payments are excluded, so card purchases aren't double counted. **Income (Net)** reflects money hitting your accounts categorized `INCOME` (net take-home pay after taxes and payroll deductions); spending is everything else, net of refunds. Recategorize a transaction (or edit its subcategory, such as `INCOME_CONTRACTOR` vs. `INCOME_SALARY`) to change where it counts.
 
+## Income
+
+**Cash Flow → Income** brings together all sources of income over the selected period without blending spendable cash flow with retirement-account compounding:
+
+- **Cash flow deposits:** Net `INCOME` deposits hitting checking and savings accounts, broken down by type (`Salary`, `Contractor`, `Interest earned`, etc.), by source, and as a filterable transaction list you can tap to recategorize (for example, moving a brokerage cash transfer tagged as `Contractor` to `Transfer in`).
+- **Interest & investment income (Taxable vs. Retirement):** Groups bank interest, brokerage cash-sweep and money-market settlement fund payouts (such as `SPAXX` or `VMFXX`), bond interest, and stock or fund dividends by account and tax treatment (**Taxable** vs. **Retirement & tax-advantaged**), showing paid-out cash vs. reinvested payouts. Bank interest is counted in **Cash flow income (Net)** and itemized here alongside brokerage interest so all interest is visible in one place.
+- **Annual gross earned income (baseline):** Compares your pre-tax W-2 and self-employment baseline (for you and your partner) alongside detected net paychecks and explains why bank take-home deposits differ from pre-tax pay used by **Plan → Tax**, **Plan → Retirement** (Social Security and bridge pay), and **Ask Meld**.
+- **Stock sales & realized capital gains:** Proceeds from selling stock are not counted as Cash Flow or dividend income; taxable realized gains are estimated from trade history in **Plan → Tax** and included in **Accounts → Investments → Performance**.
+
 ## Category drill-down
 
-**Drill into a category** by tapping it on **Spending → Overview** (Spending Breakdown, Top Movers, Where You Spend the Most): spending by subcategory and merchant against a year earlier, and the transactions behind it. Subcategories are Plaid's detailed categories (e.g. Groceries vs. Restaurants under Food and drink) unless you set your own.
+**Drill into a category** by tapping it on **Cash Flow → Overview** (Spending Breakdown, Top Movers, Where You Spend the Most): spending by subcategory and merchant against a year earlier, and the transactions behind it. Subcategories are Plaid's detailed categories (e.g. Groceries vs. Restaurants under Food and drink) unless you set your own.
 
 ## Recategorize and rules
 
-**Recategorize** by tapping any transaction: pick a category and subcategory, or type new ones. Turn on **Always categorize matching transactions this way** to create a rule: new transactions whose merchant or description contains the text you give are categorized as they sync, and optionally past matches you haven't changed by hand are updated too. The longest matching pattern wins, and a hand edit always overrides a rule. Manage rules from **Spending → Transactions → Rules**; deleting one puts its transactions back to their original category.
+**Recategorize** by tapping any transaction: pick a category and subcategory, or type new ones. Turn on **Always categorize matching transactions this way** to create a rule: new transactions whose merchant or description contains the text you give are categorized as they sync, and optionally past matches you haven't changed by hand are updated too. The longest matching pattern wins, and a hand edit always overrides a rule. Manage rules from **Cash Flow → Transactions → Rules**; deleting one puts its transactions back to their original category.
 
 ## Budgets
 
-**Budgets** are monthly targets per category, set under **Spending → Budgets**.
+**Budgets** are monthly targets per category, set under **Cash Flow → Budgets**.
 
 ## Related
 

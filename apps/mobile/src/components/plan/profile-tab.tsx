@@ -10,6 +10,7 @@ import {
   type Partner,
   type UserProfile,
 } from '@meld/shared';
+import { router } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 
@@ -22,7 +23,7 @@ import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { formatWholeCurrency } from '@/lib/format';
-import { useEquity, useProfile, useSaveProfile } from '@/lib/queries';
+import { useProfile, useSaveProfile } from '@/lib/queries';
 
 const FILING_LABELS: Record<FilingStatus, string> = {
   single: 'Single',
@@ -66,22 +67,14 @@ const thisYear = new Date().getFullYear();
 
 function ProfileForm({ initial }: { initial: UserProfile }) {
   const save = useSaveProfile();
-  const equity = useEquity();
-  const hasActiveGrants = equity.data?.grants.some((g) => g.status === 'active') ?? false;
   const [displayName, setDisplayName] = useState(str(initial.displayName));
   const [birthYear, setBirthYear] = useState(str(initial.birthYear));
   const [filingStatus, setFilingStatus] = useState(initial.filingStatus);
   const [state, setState] = useState(initial.state?.toUpperCase() ?? '');
   const [dependents, setDependents] = useState(str(initial.dependents));
-  const [income, setIncome] = useState(str(initial.annualGrossIncome));
-  const [selfEmploymentIncome, setSelfEmploymentIncome] = useState(str(initial.annualSelfEmploymentIncome));
   const [hasPartner, setHasPartner] = useState(initial.partner !== null);
   const [partnerName, setPartnerName] = useState(str(initial.partner?.name ?? null));
   const [partnerBirthYear, setPartnerBirthYear] = useState(str(initial.partner?.birthYear ?? null));
-  const [partnerIncome, setPartnerIncome] = useState(str(initial.partner?.annualGrossIncome ?? null));
-  const [partnerSelfEmploymentIncome, setPartnerSelfEmploymentIncome] = useState(
-    str(initial.partner?.annualSelfEmploymentIncome ?? null),
-  );
   const [occupation, setOccupation] = useState(str(initial.occupation));
   const [benefits, setBenefits] = useState(str(initial.employerBenefits));
   const [goals, setGoals] = useState(str(initial.goals));
@@ -94,22 +87,13 @@ function ProfileForm({ initial }: { initial: UserProfile }) {
   const numbers = {
     birthYear: int(birthYear),
     dependents: int(dependents),
-    annualGrossIncome: int(income),
-    annualSelfEmploymentIncome: int(selfEmploymentIncome),
     partnerBirthYear: int(partnerBirthYear),
-    partnerIncome: int(partnerIncome),
-    partnerSelfEmploymentIncome: int(partnerSelfEmploymentIncome),
   };
   const validYear = (y: number | null) => y === null || (Number.isInteger(y) && y > 1900 && y <= thisYear);
-  const validMoney = (m: number | null) => m === null || (Number.isFinite(m) && m >= 0);
   const invalid = {
     birthYear: !validYear(numbers.birthYear),
     dependents: numbers.dependents !== null && !(Number.isInteger(numbers.dependents) && numbers.dependents >= 0),
-    annualGrossIncome: !validMoney(numbers.annualGrossIncome),
-    annualSelfEmploymentIncome: !validMoney(numbers.annualSelfEmploymentIncome),
     partnerBirthYear: hasPartner && !validYear(numbers.partnerBirthYear),
-    partnerIncome: hasPartner && !validMoney(numbers.partnerIncome),
-    partnerSelfEmploymentIncome: hasPartner && !validMoney(numbers.partnerSelfEmploymentIncome),
   };
   const draftChildren = children.map((c) => ({ id: c.id, name: text(c.name), birthYear: thisYear - (int(c.age) ?? NaN) }));
   const invalidChildren = draftChildren.map((c) => !Child.safeParse(c).success || c.birthYear > thisYear);
@@ -119,19 +103,14 @@ function ProfileForm({ initial }: { initial: UserProfile }) {
     ? {
         name: text(partnerName),
         birthYear: invalid.partnerBirthYear ? null : numbers.partnerBirthYear,
-        annualGrossIncome: invalid.partnerIncome ? null : numbers.partnerIncome,
-        annualSelfEmploymentIncome: invalid.partnerSelfEmploymentIncome ? null : numbers.partnerSelfEmploymentIncome,
+        annualGrossIncome: initial.partner?.annualGrossIncome ?? null,
+        annualSelfEmploymentIncome: initial.partner?.annualSelfEmploymentIncome ?? null,
       }
     : null;
-  const draftIncomeProfile = {
-    annualGrossIncome: invalid.annualGrossIncome ? null : numbers.annualGrossIncome,
-    annualSelfEmploymentIncome: invalid.annualSelfEmploymentIncome ? null : numbers.annualSelfEmploymentIncome,
-    partner: draftPartner,
-  };
-  const householdIncome = householdGrossIncome(draftIncomeProfile);
-  const w2Total = householdW2Income(draftIncomeProfile);
-  const seTotal = householdSelfEmploymentIncome(draftIncomeProfile);
-  const yourTotal = yourEarnedIncome(draftIncomeProfile);
+  const householdIncome = householdGrossIncome({ ...initial, partner: draftPartner });
+  const w2Total = householdW2Income({ ...initial, partner: draftPartner });
+  const seTotal = householdSelfEmploymentIncome({ ...initial, partner: draftPartner });
+  const yourTotal = yourEarnedIncome(initial);
   const partnerTotal = partnerEarnedIncome(draftPartner);
   const isMarried = filingStatus === 'married_joint' || filingStatus === 'married_separate';
 
@@ -150,8 +129,8 @@ function ProfileForm({ initial }: { initial: UserProfile }) {
         state: text(state)?.toUpperCase() ?? null,
         dependents: numbers.dependents,
         children: draftChildren,
-        annualGrossIncome: numbers.annualGrossIncome,
-        annualSelfEmploymentIncome: numbers.annualSelfEmploymentIncome,
+        annualGrossIncome: initial.annualGrossIncome,
+        annualSelfEmploymentIncome: initial.annualSelfEmploymentIncome,
         partner: draftPartner,
         occupation: text(occupation),
         employerBenefits: text(benefits),
@@ -206,8 +185,6 @@ function ProfileForm({ initial }: { initial: UserProfile }) {
                   setHasPartner(false);
                   setPartnerName('');
                   setPartnerBirthYear('');
-                  setPartnerIncome('');
-                  setPartnerSelfEmploymentIncome('');
                 }}
               />
             </View>
@@ -227,53 +204,29 @@ function ProfileForm({ initial }: { initial: UserProfile }) {
       </Card>
 
       <Card
-        title="Income"
-        subtitle="Typical annual pre-tax earned income. Used as the baseline for Taxes (overridable per year), Retirement (Social Security & bridge pay), and Ask Meld. Tracked RSUs are added automatically from Equity.">
-        {hasPartner ? (
-          <>
-            <ThemedText type="smallBold">You</ThemedText>
-            <EarnedIncomeFields
-              w2={income}
-              onChangeW2={setIncome}
-              invalidW2={invalid.annualGrossIncome}
-              se={selfEmploymentIncome}
-              onChangeSe={setSelfEmploymentIncome}
-              invalidSe={invalid.annualSelfEmploymentIncome}
-            />
-            <ThemedText type="smallBold">{text(partnerName) ?? 'Partner'}</ThemedText>
-            <EarnedIncomeFields
-              w2={partnerIncome}
-              onChangeW2={setPartnerIncome}
-              invalidW2={invalid.partnerIncome}
-              se={partnerSelfEmploymentIncome}
-              onChangeSe={setPartnerSelfEmploymentIncome}
-              invalidSe={invalid.partnerSelfEmploymentIncome}
-            />
-          </>
-        ) : (
-          <EarnedIncomeFields
-            w2={income}
-            onChangeW2={setIncome}
-            invalidW2={invalid.annualGrossIncome}
-            se={selfEmploymentIncome}
-            onChangeSe={setSelfEmploymentIncome}
-            invalidSe={invalid.annualSelfEmploymentIncome}
+        title="Earned income"
+        subtitle="Managed under Cash Flow → Income alongside detected paychecks. Used as the baseline for Tax, Retirement (Social Security & bridge pay), and Ask Meld."
+        action={
+          <Button
+            label="Edit in Cash Flow → Income"
+            variant="secondary"
+            size="small"
+            onPress={() => router.push({ pathname: '/spending', params: { tab: 'income' } })}
           />
-        )}
-        <ThemedText type="small" themeColor="textSecondary">
-          W-2 cash pay is gross salary & bonus before 401(k) and taxes — leave blank to auto-estimate from paychecks in Tax
-          {hasActiveGrants ? ' (exclude RSUs — tracked grants are added automatically)' : ''}. Self-employment profit is net
-          1099 / business profit after expenses, added on top of W-2.
-        </ThemedText>
-        {householdIncome !== null && (
+        }>
+        {householdIncome !== null ? (
           <ThemedText type="small" themeColor="textSecondary">
-            Household earned income: {formatWholeCurrency(householdIncome)}/yr
+            Household baseline: {formatWholeCurrency(householdIncome)}/yr
             {hasPartner && yourTotal !== null && partnerTotal !== null
               ? ` (${formatWholeCurrency(yourTotal)} + ${formatWholeCurrency(partnerTotal)})`
               : ''}
             {w2Total !== null && seTotal !== null && seTotal > 0
               ? ` · ${formatWholeCurrency(w2Total)} W-2 + ${formatWholeCurrency(seTotal)} self-employment`
               : ''}
+          </ThemedText>
+        ) : (
+          <ThemedText type="small" themeColor="textSecondary">
+            Not set — auto-estimated from paychecks in Tax when available.
           </ThemedText>
         )}
       </Card>
@@ -368,33 +321,6 @@ function ProfileForm({ initial }: { initial: UserProfile }) {
         )}
       </View>
     </>
-  );
-}
-
-function EarnedIncomeFields({
-  w2,
-  onChangeW2,
-  invalidW2,
-  se,
-  onChangeSe,
-  invalidSe,
-}: {
-  w2: string;
-  onChangeW2: (v: string) => void;
-  invalidW2: boolean;
-  se: string;
-  onChangeSe: (v: string) => void;
-  invalidSe: boolean;
-}) {
-  return (
-    <Row>
-      <Field label="W-2 cash pay / yr" invalid={invalidW2}>
-        <Input value={w2} onChangeText={onChangeW2} placeholder="$" keyboardType="decimal-pad" inputMode="decimal" />
-      </Field>
-      <Field label="Self-employment profit / yr" invalid={invalidSe}>
-        <Input value={se} onChangeText={onChangeSe} placeholder="$0" keyboardType="decimal-pad" inputMode="decimal" />
-      </Field>
-    </Row>
   );
 }
 

@@ -83,35 +83,53 @@ describe.skipIf(!testDatabaseUrl)('investments (Postgres)', () => {
     expect(await profileSecurities(ctx.db, ai)).toEqual({ profiled: 0, unrecognized: 0 });
   });
 
-  it('totals dividends, interest and reinvestment by period and account', async () => {
-    const t = (accountId: string, date: string, subtype: string, amount: number) => ({
+  it('totals dividends, interest and reinvestment by period and account, with taxable/retirement and settlement splits', async () => {
+    const db = ctx.db;
+    const [roth] = await db
+      .insert(accounts)
+      .values([{ source: 'manual', name: 'Roth IRA', type: 'investment', subtype: 'roth', currentBalance: 8000 }])
+      .returning({ id: accounts.id });
+    const [spaxx] = await db
+      .insert(securities)
+      .values([{ tickerSymbol: 'SPAXX', name: 'Fidelity Government Money Market', type: 'mutual fund' }])
+      .returning({ id: securities.id });
+
+    const t = (accountId: string, date: string, subtype: string, amount: number, securityId?: string) => ({
       accountId,
       date,
       name: subtype,
       type: subtype.includes('reinvestment') ? 'buy' : 'cash',
       subtype,
       amount,
+      ...(securityId ? { securityId } : {}),
     });
-    await ctx.db.insert(investmentTransactions).values([
-      t(ids.brokerage, '2026-03-15', 'qualified dividend', -300),
-      t(ids.brokerage, '2026-03-15', 'dividend reinvestment', 300),
-      t(ids.brokerage, '2026-09-30', 'interest', -20),
-      t(ids.joint, '2026-06-30', 'dividend', -100), // half is yours
-      t(ids.brokerage, '2025-06-30', 'dividend', -200), // last year, within YTD-to-date
-      t(ids.brokerage, '2025-11-30', 'dividend', -80), // last year, after today's date
-      t(ids.hidden, '2026-06-30', 'dividend', -999),
-      t(ids.brokerage, '2026-07-01', 'buy', 500),
+    await db.insert(investmentTransactions).values([
+      t(ids.brokerage, '2026-03-15', 'qualified dividend', -300, ids.fund),
+      t(ids.brokerage, '2026-03-15', 'dividend reinvestment', 300, ids.fund),
+      t(ids.brokerage, '2026-04-30', 'dividend', -45, spaxx!.id), // money market dividend counts as settlement
+      t(ids.brokerage, '2026-09-30', 'interest', -20), // uninvested sweep interest counts as settlement
+      t(ids.joint, '2026-06-30', 'dividend', -100, ids.fund), // half is yours
+      t(roth!.id, '2026-06-30', 'dividend', -80, ids.fund),
+      t(roth!.id, '2026-06-30', 'dividend reinvestment', 80, ids.fund),
+      t(ids.brokerage, '2025-06-30', 'dividend', -200, ids.fund), // last year, within YTD-to-date
+      t(ids.brokerage, '2025-11-30', 'dividend', -80, ids.fund), // last year, after today's date
+      t(ids.hidden, '2026-06-30', 'dividend', -999, ids.fund),
+      t(ids.brokerage, '2026-07-01', 'buy', 500, ids.fund),
     ]);
-    const income = await getInvestmentIncome(ctx.db, TODAY);
-    expect(income.ytd).toEqual({ dividends: 350, interest: 20, reinvested: 300 });
+    const income = await getInvestmentIncome(db, TODAY);
+    expect(income.ytd).toEqual({ dividends: 475, interest: 20, reinvested: 380 });
+    expect(income.ytdTaxable).toEqual({ dividends: 395, interest: 20, reinvested: 300 });
+    expect(income.ytdRetirement).toEqual({ dividends: 80, interest: 0, reinvested: 80 });
+    expect(income.ytdSettlement).toBe(65);
     expect(income.previousYtd).toEqual({ dividends: 200, interest: 0, reinvested: 0 });
-    expect(income.trailing12).toEqual({ dividends: 430, interest: 20, reinvested: 300 });
+    expect(income.trailing12).toEqual({ dividends: 555, interest: 20, reinvested: 380 });
     expect(income.months).toHaveLength(24);
     expect(income.months.at(-1)).toEqual({ month: '2026-10', dividends: 0, interest: 0, reinvested: 0 });
     expect(income.months.find((m) => m.month === '2026-03')).toEqual({ month: '2026-03', dividends: 300, interest: 0, reinvested: 300 });
-    expect(income.byAccount.map((a) => [a.accountName, a.dividends, a.interest])).toEqual([
-      ['Brokerage', 300, 20],
-      ['Joint', 50, 0],
+    expect(income.byAccount.map((a) => [a.accountName, a.taxTreatment, a.dividends, a.interest, a.reinvested])).toEqual([
+      ['Brokerage', 'taxable', 345, 20, 300],
+      ['Roth IRA', 'tax_free', 80, 0, 80],
+      ['Joint', 'taxable', 50, 0, 0],
     ]);
   });
 

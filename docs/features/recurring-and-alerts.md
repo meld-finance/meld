@@ -8,13 +8,13 @@ Subscriptions and bills detected from your history, autopay coverage against the
 
 ## Where to find it
 
-- **Spending → Recurring** — series, Coming up, autopay links
+- **Cash Flow → Recurring** — series, Coming up, autopay links
 - Bell icon (web) or the Alerts card on Home
 - Alert settings and ntfy URL on the Alerts page
 
 ## Recurring series
 
-**Spending → Recurring** finds charges and deposits that repeat on a schedule (weekly to yearly) in up to two years of card and bank transactions: subscriptions, bills (utilities, insurance, loans, and anything whose amount varies) and recurring income (net take-home deposits arriving on a schedule). A merchant with more than one subscription (an app store) or a membership among other purchases is split by amount. Each series shows its cadence, expected amount, monthly cost, next date, and a badge when a steady price changes. Series that stopped charging are listed separately, since they may have been canceled. Tap one to change its kind, rename it, see its charges, or mark it **Not recurring**. Corrections are kept in `recurring_overrides`; the series are worked out from transactions each time. Transfers and card payments aren't counted, as in cash flow.
+**Cash Flow → Recurring** finds charges and deposits that repeat on a schedule (weekly to yearly) in up to two years of card and bank transactions: subscriptions, bills (utilities, insurance, loans, and anything whose amount varies) and recurring income (net take-home deposits arriving on a schedule). A merchant with more than one subscription (an app store) or a membership among other purchases is split by amount. Each series shows its cadence, expected amount, monthly cost, next date, and a badge when a steady price changes. Series that stopped charging are listed separately, since they may have been canceled. Tap one to change its kind, rename it, see its charges, or mark it **Not recurring**. Corrections are kept in `recurring_overrides`; the series are worked out from transactions each time. Transfers and card payments aren't counted, as in cash flow.
 
 ## Autopay
 

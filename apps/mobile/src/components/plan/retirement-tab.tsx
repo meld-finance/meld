@@ -127,7 +127,7 @@ const MONTHLY = new Set<NumberField>(['socialSecurityAnnual', 'partnerSocialSecu
 const toText = (f: NumberField, v: number | null) => (v !== null && MONTHLY.has(f) ? str(Math.round((v / 12) * 100) / 100) : str(v));
 
 /** Projection, gap and assumptions for retirement, in today's dollars. */
-export function RetirementTab({ onShowProfile }: { onShowProfile: () => void }) {
+export function RetirementTab({ onShowProfile, onShowIncome }: { onShowProfile: () => void; onShowIncome: () => void }) {
   // null is the active scenario.
   const [scenarioId, setScenarioId] = useState<string | null>(null);
   // Bumped to throw away unsaved drafts.
@@ -146,6 +146,7 @@ export function RetirementTab({ onShowProfile }: { onShowProfile: () => void }) 
       onSelectScenario={setScenarioId}
       onDiscard={() => setResets((n) => n + 1)}
       onShowProfile={onShowProfile}
+      onShowIncome={onShowIncome}
     />
   );
 }
@@ -156,12 +157,14 @@ function RetirementPlanner({
   onSelectScenario,
   onDiscard,
   onShowProfile,
+  onShowIncome,
 }: {
   summary: RetirementSummary;
   scenarioId: string | null;
   onSelectScenario: (id: string | null) => void;
   onDiscard: () => void;
   onShowProfile: () => void;
+  onShowIncome: () => void;
 }) {
   const theme = useTheme();
   const accents = useAccents();
@@ -955,10 +958,10 @@ function RetirementPlanner({
                             <ThemedText type="small" themeColor="textSecondary">
                               {workingName} {youFirst ? 'keeps' : 'keep'} working while{' '}
                               {youFirst ? 'you’re' : `${pName} is`} retired. Add{' '}
-                              {youFirst ? `${pName}’s` : 'your'} income on your profile so Meld counts{' '}
+                              {youFirst ? `${pName}’s` : 'your'} income under Cash Flow → Income so Meld counts{' '}
                               {youFirst ? 'their' : 'your'} paycheck during those years.
                             </ThemedText>
-                            <Button label="Add income" variant="secondary" size="small" onPress={onShowProfile} />
+                            <Button label="Add income" variant="secondary" size="small" onPress={onShowIncome} />
                           </View>
                         ) : workingNet > 0 ? (
                           <ThemedText type="small" themeColor="textSecondary">
@@ -968,7 +971,7 @@ function RetirementPlanner({
                           </ThemedText>
                         ) : (
                           <ThemedText type="small" themeColor="textSecondary">
-                            {workingName} {youFirst ? 'has' : 'have'} $0 income on your profile, so household spending
+                            {workingName} {youFirst ? 'has' : 'have'} $0 earned baseline, so household spending
                             draws from savings during these years.
                           </ThemedText>
                         )}
@@ -1130,7 +1133,7 @@ function RetirementPlanner({
                   otherName={pName}
                   hasPartner
                   onClaimAge={(age) => set('socialSecurityAge')(String(age))}
-                  onShowProfile={onShowProfile}
+                  onShowIncome={onShowIncome}
                 />
 
                 <View style={[styles.sectionDivider, { borderTopColor: theme.border }]}>
@@ -1180,7 +1183,7 @@ function RetirementPlanner({
                     otherName="you"
                     hasPartner
                     onClaimAge={(age) => set('partnerSocialSecurityAge')(String(age))}
-                    onShowProfile={onShowProfile}
+                    onShowIncome={onShowIncome}
                   />
                 </View>
 
@@ -1265,7 +1268,7 @@ function RetirementPlanner({
                     married={d.married}
                     retirementAge={resolved.inputs.retirementAge}
                     onClaimAge={(age) => set('socialSecurityAge')(String(age))}
-                    onShowProfile={onShowProfile}
+                    onShowIncome={onShowIncome}
                   />
                 )}
                 <Field label="Pension per year" invalid={invalid.pensionAnnual} tip={TIPS.pension}>

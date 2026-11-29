@@ -21,7 +21,7 @@ type Kpi = {
   onPress?: () => void;
 };
 
-export function KpiTiles({ period, p }: { period: CashflowPeriod; p: Period }) {
+export function KpiTiles({ period, p, onOpenIncome }: { period: CashflowPeriod; p: Period; onOpenIncome?: () => void }) {
   const net = period.income - period.spending;
   const previousNet = period.previousIncome - period.previousSpending;
   const kpis: Kpi[] = [
@@ -32,7 +32,7 @@ export function KpiTiles({ period, p }: { period: CashflowPeriod; p: Period }) {
       previous: period.previousIncome,
       icon: 'wallet',
       accent: 'green',
-      onPress: () => openCategory('INCOME', p),
+      onPress: onOpenIncome ?? (() => openCategory('INCOME', p)),
     },
     { label: 'Net Cash Flow', value: net, previous: previousNet, icon: 'barChart', accent: 'purple' },
   ];

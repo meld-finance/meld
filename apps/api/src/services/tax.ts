@@ -585,7 +585,7 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
         elapsed < 1 ? ` (${money(detected.projectedPaychecks)}/yr pace)` : ''
       }, plus estimated taxes${inputs.pretax401k > 0 ? ', 401(k)' : ''}${
         inputs.hsa > 0 ? ', HSA' : ''
-      } — health premiums and other payroll deductions aren't visible, so enter your gross pay in Profile or Tax inputs for an exact figure.`,
+      } — health premiums and other payroll deductions aren't visible, so enter your gross pay in Cash Flow → Income or Tax inputs for an exact figure.`,
     );
   }
   if (rsuTotal > 0) {
@@ -595,7 +595,7 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
     notes.push(
       `${money(detected.contractorDeposits)} in contractor deposits (${money(
         detected.projectedContractorDeposits,
-      )}/yr pace) weren't added automatically because Schedule C business expenses aren't visible — click "Use detected" or enter net profit in Profile or Tax inputs.`,
+      )}/yr pace) weren't added automatically because Schedule C business expenses aren't visible — click "Use detected" or enter net profit in Cash Flow → Income or Tax inputs.`,
     );
   }
   if (elapsed < 1) notes.push('Dividends, interest and fund distributions are this year so far plus what came in over the rest of last year.');

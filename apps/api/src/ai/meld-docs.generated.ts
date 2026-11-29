@@ -269,6 +269,10 @@ export const MELD_DOC_GUIDES: readonly MeldDocGuide[] = [
         "heading": "Cash flow"
       },
       {
+        "id": "features/home-and-spending#income",
+        "heading": "Income"
+      },
+      {
         "id": "features/home-and-spending#category-drill-down",
         "heading": "Category drill-down"
       },
@@ -897,14 +901,14 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "doc": "features",
     "docTitle": "Overview",
     "heading": "The app at a glance",
-    "content": "Five tabs:\n\n- **Home** — net worth, tasks that need attention, and what's coming up\n- **Ask Meld** — AI chat about your money and how Meld works\n- **Accounts** — linked banks, Cash, and Investments\n- **Spending** — Overview, Transactions, Recurring, Budgets\n- **Plan** — Retirement, Tax, Insurance, Estate, Profile"
+    "content": "Five tabs:\n\n- **Home** — net worth, tasks that need attention, and what's coming up\n- **Ask Meld** — AI chat about your money and how Meld works\n- **Accounts** — linked banks, Cash, and Investments\n- **Cash Flow** — Overview, Income, Transactions, Recurring, Budgets\n- **Plan** — Retirement, Tax, Insurance, Estate, Profile"
   },
   {
     "id": "features#guides",
     "doc": "features",
     "docTitle": "Overview",
     "heading": "Guides",
-    "content": "| Guide | What it's for |\n| --- | --- |\n| [Demo data & tour](features/demo.md) | Look around with the Rivera household and the product tour |\n| [Linking accounts](features/accounts.md) | Connect banks with Plaid, sync, reconnect, Sandbox |\n| [Home, spending & budgets](features/home-and-spending.md) | Net worth, cash flow, categories, rules, budgets |\n| [Recurring, autopay & alerts](features/recurring-and-alerts.md) | Subscriptions, bills, autopay coverage, ntfy push |\n| [Cash & emergency fund](features/cash.md) | Liquid cash, APYs, runway, idle-cash nudges |\n| [Investments & loans](features/investments.md) | Holdings, performance, exposure, RSU equity, loan payoff |\n| [Retirement](features/retirement.md) | Today's-dollar projections, Simple & tax-aware Detailed mode, RMDs, Roth conversions, Social Security |\n| [Tax](features/tax.md) | Simple US federal & state estimates (all 50 states + DC), common checks, deadlines |\n| [Insurance](features/insurance.md) | Life and disability policies, PDF upload |\n| [Estate](features/estate.md) | Beneficiaries, documents, family packet |\n| [Ask Meld](features/ask-meld.md) | Claude, ChatGPT, Gemini, OpenRouter, or Ollama |\n| [External agents (MCP)](features/mcp.md) | Read-only MCP for Claude Code, Cursor, and others |\n\nSetup that isn't a product screen: [Phone access over Tailscale](phone-access.md) · [Docker self-hosting](docker.md) · [Privacy](../PRIVACY.md) · [Security](../SECURITY.md)\n\nTo report a bug, suggest a feature, or share general feedback, open **Send feedback** from the account menu, **Settings → About Meld**, or the desktop **Help** menu—or use the [feedback form](https://tally.so/r/VpJD5M?source=docs) (no GitHub account needed)."
+    "content": "| Guide | What it's for |\n| --- | --- |\n| [Demo data & tour](features/demo.md) | Look around with the Rivera household and the product tour |\n| [Linking accounts](features/accounts.md) | Connect banks with Plaid, sync, reconnect, Sandbox |\n| [Home, cash flow & budgets](features/home-and-spending.md) | Net worth, cash flow, income, categories, rules, budgets |\n| [Recurring, autopay & alerts](features/recurring-and-alerts.md) | Subscriptions, bills, autopay coverage, ntfy push |\n| [Cash & emergency fund](features/cash.md) | Liquid cash, APYs, runway, idle-cash nudges |\n| [Investments & loans](features/investments.md) | Holdings, performance, exposure, RSU equity, loan payoff |\n| [Retirement](features/retirement.md) | Today's-dollar projections, Simple & tax-aware Detailed mode, RMDs, Roth conversions, Social Security |\n| [Tax](features/tax.md) | Simple US federal & state estimates (all 50 states + DC), common checks, deadlines |\n| [Insurance](features/insurance.md) | Life and disability policies, PDF upload |\n| [Estate](features/estate.md) | Beneficiaries, documents, family packet |\n| [Ask Meld](features/ask-meld.md) | Claude, ChatGPT, Gemini, OpenRouter, or Ollama |\n| [External agents (MCP)](features/mcp.md) | Read-only MCP for Claude Code, Cursor, and others |\n\nSetup that isn't a product screen: [Phone access over Tailscale](phone-access.md) · [Docker self-hosting](docker.md) · [Privacy](../PRIVACY.md) · [Security](../SECURITY.md)\n\nTo report a bug, suggest a feature, or share general feedback, open **Send feedback** from the account menu, **Settings → About Meld**, or the desktop **Help** menu—or use the [feedback form](https://tally.so/r/VpJD5M?source=docs) (no GitHub account needed)."
   },
   {
     "id": "features/demo#overview",
@@ -995,14 +999,14 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "doc": "features/home-and-spending",
     "docTitle": "Home, spending & budgets",
     "heading": "Overview",
-    "content": "Net worth on Home, cash flow and category breakdowns on Spending, and monthly budget targets."
+    "content": "Net worth on Home, cash flow, income and category breakdowns on Cash Flow, and monthly budget targets."
   },
   {
     "id": "features/home-and-spending#where-to-find-it",
     "doc": "features/home-and-spending",
     "docTitle": "Home, spending & budgets",
     "heading": "Where to find it",
-    "content": "- **Home** — net worth trend, Worth your attention, Coming up\n- **Spending → Overview** — cash flow and category charts\n- **Spending → Transactions** — list, recategorize, rules\n- **Spending → Budgets** — monthly targets per category"
+    "content": "- **Home** — net worth trend, Worth your attention, Coming up\n- **Cash Flow → Overview** — cash flow and category charts\n- **Cash Flow → Income** — bank deposit income, taxable vs. retirement interest and dividends, and your annual gross earned baseline\n- **Cash Flow → Transactions** — list, recategorize, rules\n- **Cash Flow → Budgets** — monthly targets per category"
   },
   {
     "id": "features/home-and-spending#net-worth",
@@ -1019,25 +1023,32 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "content": "**Cash flow** counts cash and credit card accounts only. Transfers between your accounts and credit card payments are excluded, so card purchases aren't double counted. **Income (Net)** reflects money hitting your accounts categorized `INCOME` (net take-home pay after taxes and payroll deductions); spending is everything else, net of refunds. Recategorize a transaction (or edit its subcategory, such as `INCOME_CONTRACTOR` vs. `INCOME_SALARY`) to change where it counts."
   },
   {
+    "id": "features/home-and-spending#income",
+    "doc": "features/home-and-spending",
+    "docTitle": "Home, spending & budgets",
+    "heading": "Income",
+    "content": "**Cash Flow → Income** brings together all sources of income over the selected period without blending spendable cash flow with retirement-account compounding:\n\n- **Cash flow deposits:** Net `INCOME` deposits hitting checking and savings accounts, broken down by type (`Salary`, `Contractor`, `Interest earned`, etc.), by source, and as a filterable transaction list you can tap to recategorize (for example, moving a brokerage cash transfer tagged as `Contractor` to `Transfer in`).\n- **Interest & investment income (Taxable vs. Retirement):** Groups bank interest, brokerage cash-sweep and money-market settlement fund payouts (such as `SPAXX` or `VMFXX`), bond interest, and stock or fund dividends by account and tax treatment (**Taxable** vs. **Retirement & tax-advantaged**), showing paid-out cash vs. reinvested payouts. Bank interest is counted in **Cash flow income (Net)** and itemized here alongside brokerage interest so all interest is visible in one place.\n- **Annual gross earned income (baseline):** Compares your pre-tax W-2 and self-employment baseline (for you and your partner) alongside detected net paychecks and explains why bank take-home deposits differ from pre-tax pay used by **Plan → Tax**, **Plan → Retirement** (Social Security and bridge pay), and **Ask Meld**.\n- **Stock sales & realized capital gains:** Proceeds from selling stock are not counted as Cash Flow or dividend income; taxable realized gains are estimated from trade history in **Plan → Tax** and included in **Accounts → Investments → Performance**."
+  },
+  {
     "id": "features/home-and-spending#category-drill-down",
     "doc": "features/home-and-spending",
     "docTitle": "Home, spending & budgets",
     "heading": "Category drill-down",
-    "content": "**Drill into a category** by tapping it on **Spending → Overview** (Spending Breakdown, Top Movers, Where You Spend the Most): spending by subcategory and merchant against a year earlier, and the transactions behind it. Subcategories are Plaid's detailed categories (e.g. Groceries vs. Restaurants under Food and drink) unless you set your own."
+    "content": "**Drill into a category** by tapping it on **Cash Flow → Overview** (Spending Breakdown, Top Movers, Where You Spend the Most): spending by subcategory and merchant against a year earlier, and the transactions behind it. Subcategories are Plaid's detailed categories (e.g. Groceries vs. Restaurants under Food and drink) unless you set your own."
   },
   {
     "id": "features/home-and-spending#recategorize-and-rules",
     "doc": "features/home-and-spending",
     "docTitle": "Home, spending & budgets",
     "heading": "Recategorize and rules",
-    "content": "**Recategorize** by tapping any transaction: pick a category and subcategory, or type new ones. Turn on **Always categorize matching transactions this way** to create a rule: new transactions whose merchant or description contains the text you give are categorized as they sync, and optionally past matches you haven't changed by hand are updated too. The longest matching pattern wins, and a hand edit always overrides a rule. Manage rules from **Spending → Transactions → Rules**; deleting one puts its transactions back to their original category."
+    "content": "**Recategorize** by tapping any transaction: pick a category and subcategory, or type new ones. Turn on **Always categorize matching transactions this way** to create a rule: new transactions whose merchant or description contains the text you give are categorized as they sync, and optionally past matches you haven't changed by hand are updated too. The longest matching pattern wins, and a hand edit always overrides a rule. Manage rules from **Cash Flow → Transactions → Rules**; deleting one puts its transactions back to their original category."
   },
   {
     "id": "features/home-and-spending#budgets",
     "doc": "features/home-and-spending",
     "docTitle": "Home, spending & budgets",
     "heading": "Budgets",
-    "content": "**Budgets** are monthly targets per category, set under **Spending → Budgets**."
+    "content": "**Budgets** are monthly targets per category, set under **Cash Flow → Budgets**."
   },
   {
     "id": "features/home-and-spending#related",
@@ -1058,14 +1069,14 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "doc": "features/recurring-and-alerts",
     "docTitle": "Recurring, autopay & alerts",
     "heading": "Where to find it",
-    "content": "- **Spending → Recurring** — series, Coming up, autopay links\n- Bell icon (web) or the Alerts card on Home\n- Alert settings and ntfy URL on the Alerts page"
+    "content": "- **Cash Flow → Recurring** — series, Coming up, autopay links\n- Bell icon (web) or the Alerts card on Home\n- Alert settings and ntfy URL on the Alerts page"
   },
   {
     "id": "features/recurring-and-alerts#recurring-series",
     "doc": "features/recurring-and-alerts",
     "docTitle": "Recurring, autopay & alerts",
     "heading": "Recurring series",
-    "content": "**Spending → Recurring** finds charges and deposits that repeat on a schedule (weekly to yearly) in up to two years of card and bank transactions: subscriptions, bills (utilities, insurance, loans, and anything whose amount varies) and recurring income (net take-home deposits arriving on a schedule). A merchant with more than one subscription (an app store) or a membership among other purchases is split by amount. Each series shows its cadence, expected amount, monthly cost, next date, and a badge when a steady price changes. Series that stopped charging are listed separately, since they may have been canceled. Tap one to change its kind, rename it, see its charges, or mark it **Not recurring**. Corrections are kept in `recurring_overrides`; the series are worked out from transactions each time. Transfers and card payments aren't counted, as in cash flow."
+    "content": "**Cash Flow → Recurring** finds charges and deposits that repeat on a schedule (weekly to yearly) in up to two years of card and bank transactions: subscriptions, bills (utilities, insurance, loans, and anything whose amount varies) and recurring income (net take-home deposits arriving on a schedule). A merchant with more than one subscription (an app store) or a membership among other purchases is split by amount. Each series shows its cadence, expected amount, monthly cost, next date, and a badge when a steady price changes. Series that stopped charging are listed separately, since they may have been canceled. Tap one to change its kind, rename it, see its charges, or mark it **Not recurring**. Corrections are kept in `recurring_overrides`; the series are worked out from transactions each time. Transfers and card payments aren't counted, as in cash flow."
   },
   {
     "id": "features/recurring-and-alerts#autopay",
@@ -1163,7 +1174,7 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "doc": "features/investments",
     "docTitle": "Investments & loans",
     "heading": "Investment views",
-    "content": "**Accounts → Investments** has six views:\n\n- **Overview**: totals, asset allocation and accounts.\n- **Performance**: gains over 1M/3M/YTD/1Y/all and each calendar year, kept separate from deposits and withdrawals, with time-weighted growth rates (annualized past a year), in total and by account. History before Meld's first daily snapshot is estimated by replaying investment transactions backward from today's holdings against daily closes from Yahoo Finance (only tickers are sent; cached in `price_history`). Holdings without a public ticker (e.g. 401(k) pooled funds) are priced from their own transactions instead, and accounts with little transaction history are flagged.\n- **Exposure**: sector, region and bond-type breakdowns plus your largest positions, with an **Include unvested RSUs** toggle on Concentration to see combined single-stock risk.\n- **Income**: dividends, interest and reinvestment from investment transactions across all investment accounts (taxable and retirement), with yield. (By contrast, **Plan → Tax** counts taxable-account dividends and interest only.)\n- **Holdings**: every position, filterable by account or search.\n- **Equity**: track RSU grants and vesting schedules (with standard schedule presets, AI PDF/table extraction, and historical vest-date pricing from Yahoo Finance or manual prices for private companies). Unvested RSUs are excluded from net worth and portfolio totals until vested (including Plaid stock-plan holdings reporting unvested shares).\n\nAll count only your ownership share of joint accounts."
+    "content": "**Accounts → Investments** has six views:\n\n- **Overview**: totals, asset allocation and accounts.\n- **Performance**: gains over 1M/3M/YTD/1Y/all and each calendar year, kept separate from deposits and withdrawals, with time-weighted growth rates (annualized past a year), in total and by account. History before Meld's first daily snapshot is estimated by replaying investment transactions backward from today's holdings against daily closes from Yahoo Finance (only tickers are sent; cached in `price_history`). Holdings without a public ticker (e.g. 401(k) pooled funds) are priced from their own transactions instead, and accounts with little transaction history are flagged.\n- **Exposure**: sector, region and bond-type breakdowns plus your largest positions, with an **Include unvested RSUs** toggle on Concentration to see combined single-stock risk.\n- **Income**: dividends, brokerage/bond interest, and reinvestment from investment transactions across investment accounts only, grouped by **Taxable** vs. **Retirement & tax-advantaged** with portfolio yield and yield on cost. Money-market and settlement fund payouts (such as `SPAXX` or `VMFXX`) report as dividends, while bank checking/savings interest lives under **Cash Flow → Income**. (By contrast, **Plan → Tax** counts taxable-account dividends and interest only.)\n- **Holdings**: every position, filterable by account or search.\n- **Equity**: track RSU grants and vesting schedules (with standard schedule presets, AI PDF/table extraction, and historical vest-date pricing from Yahoo Finance or manual prices for private companies). Unvested RSUs are excluded from net worth and portfolio totals until vested (including Plaid stock-plan holdings reporting unvested shares).\n\nAll count only your ownership share of joint accounts."
   },
   {
     "id": "features/investments#look-through-exposure",
@@ -1191,7 +1202,7 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "doc": "features/retirement",
     "docTitle": "Retirement",
     "heading": "Where to find it",
-    "content": "- **Plan → Retirement**\n- Profile birth year, optional partner (name, birth year, W-2 and self-employment income), and your W-2 and self-employment income under **Plan → Profile** feed age, bridge-year pay, and Social Security estimates\n- Opt a home into the plan from the Accounts tab"
+    "content": "- **Plan → Retirement**\n- Profile birth year and optional partner (name and birth year) under **Plan → Profile**, plus your and your partner's W-2 and self-employment baseline under **Cash Flow → Income**, feed age, bridge-year pay, and Social Security estimates\n- Opt a home into the plan from the Accounts tab"
   },
   {
     "id": "features/retirement#the-projection--live-studio-workspace",
@@ -1205,7 +1216,7 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "doc": "features/retirement",
     "docTitle": "Retirement",
     "heading": "Partners and staggered retirement",
-    "content": "Add an optional **Partner** (name and birth year, plus their W-2 cash pay and self-employment profit in **Income**) under **Plan → Profile** to give them their own retirement age, plan-to age, yearly savings, Social Security and pension:\n\n- **Joint planning horizon:** Meld projects until whichever partner's plan-to age reaches furthest into the future.\n- **Bridge years:** When you and your partner retire at different ages, the years in between are **bridge years**. Meld estimates the still-working partner's after-tax pay (with any active Social Security, pension or net rent) to cover household spending first, draws only any shortfall from savings, and caps bridge saving at the working partner's planned contribution when income covers spending.\n- **Life events:** Time spending, saving, income or one-time life events by your age, your partner's age, or a child's age from your profile."
+    "content": "Add an optional **Partner** (name and birth year under **Plan → Profile**, plus their W-2 cash pay and self-employment profit under **Cash Flow → Income**) to give them their own retirement age, plan-to age, yearly savings, Social Security and pension:\n\n- **Joint planning horizon:** Meld projects until whichever partner's plan-to age reaches furthest into the future.\n- **Bridge years:** When you and your partner retire at different ages, the years in between are **bridge years**. Meld estimates the still-working partner's after-tax pay (with any active Social Security, pension or net rent) to cover household spending first, draws only any shortfall from savings, and caps bridge saving at the working partner's planned contribution when income covers spending.\n- **Life events:** Time spending, saving, income or one-time life events by your age, your partner's age, or a child's age from your profile."
   },
   {
     "id": "features/retirement#ways-to-adjust-your-plan",
@@ -1219,7 +1230,7 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "doc": "features/retirement",
     "docTitle": "Retirement",
     "heading": "Social Security",
-    "content": "**Social Security** is estimated from your profile's income until you type the monthly amount at full retirement age from your statement (ssa.gov/myaccount). The estimate uses today's benefit formula and wage base, assuming you earn your current pay from 22 until you retire (up to 35 years).\n\n- **With a partner on your profile:** Each person's benefit is estimated from their own income and stop-work age (or overridden individually) and claimed at their own claiming age (67 by default). When married and no statement figure is entered for the lower earner, Meld adds a spousal top-up up to half of the higher earner's full benefit (capped at full retirement age, with no delayed credits past FRA on the spousal top-up).\n- **Without a partner on your profile:** A married estimate takes the lower of one earner plus a spousal benefit and two equal earners.\n\nMeld adjusts the benefit for the age you claim: less before full retirement age, 8% a year more on your own benefit after it up to 70. Buttons show what 62, full retirement age and 70 pay, and tapping one sets the claiming age."
+    "content": "**Social Security** is estimated from your earned income baseline (**Cash Flow → Income**) until you type the monthly amount at full retirement age from your statement (ssa.gov/myaccount). The estimate uses today's benefit formula and wage base, assuming you earn your current pay from 22 until you retire (up to 35 years).\n\n- **With a partner on your profile:** Each person's benefit is estimated from their own income and stop-work age (or overridden individually) and claimed at their own claiming age (67 by default). When married and no statement figure is entered for the lower earner, Meld adds a spousal top-up up to half of the higher earner's full benefit (capped at full retirement age, with no delayed credits past FRA on the spousal top-up).\n- **Without a partner on your profile:** A married estimate takes the lower of one earner plus a spousal benefit and two equal earners.\n\nMeld adjusts the benefit for the age you claim: less before full retirement age, 8% a year more on your own benefit after it up to 70. Buttons show what 62, full retirement age and 70 pay, and tapping one sets the claiming age."
   },
   {
     "id": "features/retirement#simple-vs-detailed-mode",
@@ -1261,7 +1272,7 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "doc": "features/tax",
     "docTitle": "Tax",
     "heading": "Where to find it",
-    "content": "- **Plan → Tax**\n- Baseline W-2 cash pay, self-employment profit, filing status, and optional US state under **Plan → Profile**\n- Per-year overrides and deductions in **Tax inputs** on the Tax page"
+    "content": "- **Plan → Tax**\n- Baseline W-2 cash pay and self-employment profit under **Cash Flow → Income**, and filing status and optional US state under **Plan → Profile**\n- Per-year overrides and deductions in **Tax inputs** on the Tax page"
   },
   {
     "id": "features/tax#the-estimate",
@@ -1275,7 +1286,7 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "doc": "features/tax",
     "docTitle": "Tax",
     "heading": "Income and gains",
-    "content": "**Income** is strictly additive across your sources:\n\n- **W-2 cash pay:** Uses your per-year **W-2 cash pay** override in **Tax inputs** if set, else your **Profile** W-2 cash pay. If both are blank and paycheck deposits are synced, Meld automatically estimates your annual gross W-2 pay from your net take-home paychecks (grossing up for estimated federal/state/FICA taxes plus detected 401(k) and HSA deferrals). If your entered W-2 gross is lower than detected take-home paychecks, Meld highlights the mismatch with a 1-click button to apply the gross estimate.\n- **RSU vesting:** Tracked RSU vests for the year from **Accounts → Investments → Equity** (vested YTD plus remaining scheduled tranches) are always added as their own `RSU vesting` line item.\n- **Self-employment profit:** Uses your per-year **Self-employment profit** override in **Tax inputs** if set, else your **Profile** self-employment profit, added on top of W-2 pay (never subtracted). When contractor deposits (`INCOME_CONTRACTOR`) are detected in synced bank accounts, Meld does not add them automatically (since business expenses aren't visible) and shows a 1-click **Use detected** button to apply the annualized total or pre-fill it for editing.\n- **Pre-tax savings & investment income:** Pre-tax 401(k) deferrals and HSA contributions are projected from what your 401(k) and HSA accounts report. Dividends, interest and fund distributions come from taxable accounts and bank interest. Account classification uses Plaid's reported subtype or any **Account type** override set on the account's page, and Meld flags imported investment accounts whose plan type isn't clear. The year is projected as this year so far plus whatever came in over the rest of last year, so December distributions count. A dividend's qualified share comes from what the fund holds: its stocks, apart from REITs.\n\n**Realized gains** are rebuilt from buys and sells with average cost, because Plaid reports one cost basis per holding and no lots. Holding periods follow shares in the order they were bought. Enter your broker's figures to replace the estimate."
+    "content": "**Income** is strictly additive across your sources:\n\n- **W-2 cash pay:** Uses your per-year **W-2 cash pay** override in **Tax inputs** if set, else your **Cash Flow → Income** gross baseline. If both are blank and paycheck deposits are synced, Meld automatically estimates your annual gross W-2 pay from your net take-home paychecks (grossing up for estimated federal/state/FICA taxes plus detected 401(k) and HSA deferrals). If your entered W-2 gross is lower than detected take-home paychecks, Meld highlights the mismatch with a 1-click button to apply the gross estimate.\n- **RSU vesting:** Tracked RSU vests for the year from **Accounts → Investments → Equity** (vested YTD plus remaining scheduled tranches) are always added as their own `RSU vesting` line item.\n- **Self-employment profit:** Uses your per-year **Self-employment profit** override in **Tax inputs** if set, else your **Cash Flow → Income** self-employment baseline, added on top of W-2 pay (never subtracted). When contractor deposits (`INCOME_CONTRACTOR`) are detected in synced bank accounts, Meld does not add them automatically (since business expenses aren't visible) and shows a 1-click **Use detected** button to apply the annualized total or pre-fill it for editing.\n- **Pre-tax savings & investment income:** Pre-tax 401(k) deferrals and HSA contributions are projected from what your 401(k) and HSA accounts report. Dividends, interest and fund distributions come from taxable accounts and bank interest. Account classification uses Plaid's reported subtype or any **Account type** override set on the account's page, and Meld flags imported investment accounts whose plan type isn't clear. The year is projected as this year so far plus whatever came in over the rest of last year, so December distributions count. A dividend's qualified share comes from what the fund holds: its stocks, apart from REITs.\n\n**Realized gains** are rebuilt from buys and sells with average cost, because Plaid reports one cost basis per holding and no lots. Holding periods follow shares in the order they were bought. Enter your broker's figures to replace the estimate."
   },
   {
     "id": "features/tax#tax-inputs",
@@ -1450,14 +1461,14 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "doc": "features/ask-meld",
     "docTitle": "Ask Meld",
     "heading": "Progressive context & tools",
-    "content": "Each new conversation starts with a tiny orientation summary (net worth totals, account/policy/alert counts, basic profile, and the page you asked from) rather than dumping every account and policy upfront. The AI then fetches only what your question needs through read-only, summary-first tools (`get_financial_overview`, `get_accounts`, filtered `get_holdings`, `get_net_worth` with 30d/90d/YTD/1y deltas and optional sampled history, transactions, spending/budgets, loans, specialist planning tools like `get_tax_plan`, `get_retirement_plan`, `get_estate_plan`, `get_recurring`, `get_cash_plan`, `get_insurance_policies`, and `get_equity_grants`, plus `get_meld_docs`). `get_meld_docs` is deferred and searches Meld's own docs section-by-section on demand (generated from the repository's canonical Markdown docs by `npm run docs:build`, keeping it in sync with the documentation while keeping context minimal). Ask Meld is read-only and can't change anything."
+    "content": "Each new conversation starts with a tiny orientation summary (net worth totals, account/policy/alert counts, basic profile, and the page you asked from) rather than dumping every account and policy upfront. The AI then fetches only what your question needs through read-only, summary-first tools (`get_financial_overview`, `get_accounts`, filtered `get_holdings`, `get_net_worth` with 30d/90d/YTD/1y deltas and optional sampled history, transactions, spending/budgets, `get_income_summary`, loans, specialist planning tools like `get_tax_plan`, `get_retirement_plan`, `get_estate_plan`, `get_recurring`, `get_cash_plan`, `get_insurance_policies`, and `get_equity_grants`, plus `get_meld_docs`). `get_meld_docs` is deferred and searches Meld's own docs section-by-section on demand (generated from the repository's canonical Markdown docs by `npm run docs:build`, keeping it in sync with the documentation while keeping context minimal). Ask Meld is read-only and can't change anything."
   },
   {
     "id": "features/ask-meld#fast-responses-by-default",
     "doc": "features/ask-meld",
     "docTitle": "Ask Meld",
     "heading": "Fast responses by default",
-    "content": "Claude uses `low` effort on Sonnet/Haiku and `medium` on Opus (override with `ANTHROPIC_CHAT_EFFORT`), caches the static prompt prefix across sessions, and defers specialist planning tool schemas via Anthropic tool search when supported. ChatGPT and OpenRouter set low reasoning effort, Ollama disables hidden thinking tokens by default (`OLLAMA_THINK=1` re-enables them), and `get_investment_performance` / `get_cash_plan` use cached market data instead of blocking chat on slow external price lookups.\n\nAdd your income, filing status, state, age and employer benefits under **Plan → Profile** (also in the account menu on web) for better tax and insurance answers.\n\nPDF reading, value lookups and fund make-up go through a provider interface in `apps/api/src/ai/provider.ts`, run by Anthropic or OpenRouter (see below). With Anthropic, chat defaults to `ANTHROPIC_CHAT_MODEL` (default `claude-sonnet-5-5`), property value lookups use `ANTHROPIC_LOOKUP_MODEL` (default `claude-haiku-5-5`), and policy PDF extraction `ANTHROPIC_MODEL` (default `claude-opus-5-5`)."
+    "content": "Claude uses `low` effort on Sonnet/Haiku and `medium` on Opus (override with `ANTHROPIC_CHAT_EFFORT`), caches the static prompt prefix across sessions, and defers specialist planning tool schemas via Anthropic tool search when supported. ChatGPT and OpenRouter set low reasoning effort, Ollama disables hidden thinking tokens by default (`OLLAMA_THINK=1` re-enables them), and `get_investment_performance` / `get_cash_plan` use cached market data instead of blocking chat on slow external price lookups.\n\nAdd your filing status, state, age and employer benefits under **Plan → Profile** (also in the account menu on web), and your earned income baseline under **Cash Flow → Income**, for better tax and insurance answers.\n\nPDF reading, value lookups and fund make-up go through a provider interface in `apps/api/src/ai/provider.ts`, run by Anthropic or OpenRouter (see below). With Anthropic, chat defaults to `ANTHROPIC_CHAT_MODEL` (default `claude-sonnet-5-5`), property value lookups use `ANTHROPIC_LOOKUP_MODEL` (default `claude-haiku-5-5`), and policy PDF extraction `ANTHROPIC_MODEL` (default `claude-opus-5-5`)."
   },
   {
     "id": "features/ask-meld#pick-the-model",
