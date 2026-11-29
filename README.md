@@ -6,7 +6,7 @@ Meld brings your bank accounts, cards, investments, loans and insurance into one
 
 > **Built for the US.** Meld is designed for US households (USD, US bank connections through Plaid, 401(k)/IRA/HSA accounts, Social Security, and US federal & state taxes) and won't work well outside the US.
 
-Download for Mac: [Apple silicon](https://github.com/meld-finance/meld/releases/latest/download/Meld-arm64.dmg) or [Intel](https://github.com/meld-finance/meld/releases/latest/download/Meld-x64.dmg) · [Windows (preview)](https://github.com/meld-finance/meld/releases/latest/download/Meld-x64-setup.exe) · [Website](https://meld-finance.github.io/meld/) · [Docs](https://meld-finance.github.io/meld/docs/) · [Install](docs/install.md) · [Features](docs/features.md) · [Phone access](docs/phone-access.md) · [Docker](docs/docker.md) · [Privacy](PRIVACY.md) · [Security](SECURITY.md)
+Download for Mac: [Apple silicon](https://github.com/meld-finance/meld/releases/latest/download/Meld-arm64.dmg) or [Intel](https://github.com/meld-finance/meld/releases/latest/download/Meld-x64.dmg) · [Windows (preview)](https://github.com/meld-finance/meld/releases/latest/download/Meld-x64-setup.exe) · [Website](https://meld-finance.github.io/meld/) · [Docs](https://meld-finance.github.io/meld/docs/) · [Install](docs/install.md) · [Features](docs/features.md) · [Phone access](docs/phone-access.md) · [Docker](docs/docker.md) · [Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Feedback](https://tally.so/r/VpJD5M?source=github)
 
 ![Meld's Home screen: Ask Meld bar, net worth chart, cash and spending vitals, prioritized to-dos and upcoming bills](site/images/home.png)
 
@@ -121,7 +121,7 @@ Docker is for machines the app doesn't run on (Linux, a NAS) or for when Meld ha
 
 ## Development
 
-Meld is a TypeScript monorepo: a Fastify API with Postgres, an Expo app (web now, iOS and Android later) and an Electron shell for macOS and Windows. [docs/development.md](docs/development.md) covers running it from source, building the Mac and Windows apps and releases. Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
+Meld is a TypeScript monorepo: a Fastify API with Postgres, an Expo app (web now, iOS and Android later) and an Electron shell for macOS and Windows. [docs/development.md](docs/development.md) covers running it from source, building the Mac and Windows apps and releases. Issues and pull requests are welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)), or share feedback without a GitHub account via the [feedback form](https://tally.so/r/VpJD5M?source=github).
 
 ## Security
 

@@ -1,10 +1,19 @@
-import type { DesktopBridge, UpdateState } from '@meld/shared';
+import type { DesktopBridge, FeedbackInstallMethod, UpdateState } from '@meld/shared';
 import { useEffect, useState } from 'react';
 
 /** The Mac app's bridge (its window's preload sets it); null in a browser, on a phone and in native builds. */
 export function desktop(): DesktopBridge | null {
   if (typeof window === 'undefined') return null;
   return (window as { meldDesktop?: DesktopBridge }).meldDesktop ?? null;
+}
+
+/** Infers the GitHub / Tally install option only when running inside the Electron desktop window. */
+export function desktopInstallMethod(bridge: DesktopBridge | null): FeedbackInstallMethod | null {
+  if (!bridge) return null;
+  if (bridge.platform === 'win32') return 'Windows app';
+  if (bridge.platform === 'darwin') return 'Mac app';
+  if (bridge.platform === 'linux') return null;
+  return typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent) ? 'Windows app' : 'Mac app';
 }
 
 /** The desktop app's update state, kept current; null outside the Mac app. */

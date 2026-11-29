@@ -17,6 +17,7 @@ export const API_DOCS_OUT_REL = 'apps/api/src/ai/meld-docs.generated.ts';
 const apiDocsOutFile = join(root, API_DOCS_OUT_REL);
 
 const REPO_URL = 'https://github.com/meld-finance/meld';
+const FEEDBACK_FORM_URL = 'https://tally.so/r/VpJD5M?source=docs';
 const SITE_HOME_REL = '../';
 const DOCS_SUBTITLE = 'Guides for installing, connecting banks, securing your setup, and developing Meld.';
 
@@ -919,6 +920,7 @@ function renderFooter(docsRoot, siteRoot = docsRoot === '.' ? '..' : '../..') {
       <a href="${docsIndex}privacy/">Privacy</a>
       <a href="${docsIndex}security/">Security</a>
       <a href="${docsIndex}contributing/">Contributing</a>
+      <a href="${FEEDBACK_FORM_URL}">Feedback</a>
       <a href="${REPO_URL}">GitHub</a>
     </nav>
   </div>

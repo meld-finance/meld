@@ -49,6 +49,7 @@ function RootNavigator() {
             <Stack.Screen name="alerts" />
             <Stack.Screen name="settings" />
             <Stack.Screen name="releases" />
+            <Stack.Screen name="feedback" />
             <Stack.Screen name="connect" />
           </Stack.Protected>
           <Stack.Protected guard={configured && !isLoggedIn} redirectTo={configured ? '/' : '/setup'}>

@@ -5,6 +5,7 @@ import type { DesktopBridge, UpdateState } from '@meld/shared';
 
 const bridge: DesktopBridge = {
   version: ipcRenderer.sendSync('meld:version') as string,
+  platform: process.platform === 'darwin' || process.platform === 'win32' || process.platform === 'linux' ? process.platform : undefined,
   sessionToken: ipcRenderer.sendSync('meld:session') as string,
   getUpdateState: () => ipcRenderer.invoke('meld:update-state') as Promise<UpdateState>,
   onUpdateState: (listener) => {

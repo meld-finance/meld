@@ -166,6 +166,10 @@ function AboutCard() {
         <ThemedText themeColor="tint" accessibilityRole="link" onPress={() => router.push('/releases')}>
           What’s new
         </ThemedText>
+        {' · '}
+        <ThemedText themeColor="tint" accessibilityRole="link" onPress={() => router.push('/feedback')}>
+          Send feedback
+        </ThemedText>
         {ABOUT_LINKS.map((l) => (
           <Text key={l.url}>
             {' · '}

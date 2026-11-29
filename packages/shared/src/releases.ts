@@ -33,6 +33,8 @@ export type UpdateState =
 /** What the Mac app's window exposes to the page as `window.meldDesktop`. Absent in a browser. */
 export type DesktopBridge = {
   version: string;
+  /** Node `process.platform` from the Electron preload; absent on older desktop builds. */
+  platform?: 'darwin' | 'win32' | 'linux';
   /** Signs this window in without a passphrase; empty on a page that isn't Meld's own. Older apps don't have it. */
   sessionToken?: string;
   getUpdateState: () => Promise<UpdateState>;

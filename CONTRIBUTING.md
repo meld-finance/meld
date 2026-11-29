@@ -7,6 +7,7 @@ Thanks for helping. Meld is a side project with one maintainer, so small, focuse
 ## Before you start
 
 - For anything bigger than a bug fix, open an issue first so we can agree on the approach.
+- Don't have a GitHub account, or want to share general feedback, a rating, or a private note? Use the [feedback form](https://tally.so/r/VpJD5M?source=docs) instead of opening a GitHub issue.
 - Meld is single-user and local-first on purpose. Changes that send more data to outside services, or add accounts, telemetry or a hosted backend, are unlikely to be accepted.
 - Never paste real financial data, Plaid keys or `.env` contents into issues or PRs. Use Plaid Sandbox data for screenshots and repros.
 
