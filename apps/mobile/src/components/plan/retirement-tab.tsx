@@ -14,16 +14,13 @@ import {
   RetirementPlan,
   retirementCashFlow,
   saleProceeds,
-  SIMULATION_DEFAULTS,
-  simulateRetirement,
   socialSecurityAtFullAge,
   SPENDING_DECLINE_AGE,
   type PlanningMode,
   type RetirementAccount,
-  type RetirementInputs,
   type RetirementSummary,
 } from '@meld/shared';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
@@ -49,7 +46,7 @@ import {
   type EventSeed,
   type Suggestion,
 } from '@/components/plan/life-events';
-import { MonteCarlo } from '@/components/plan/monte-carlo';
+import { MonteCarloChart, MonteCarloControls, useMonteCarloSimulation } from '@/components/plan/monte-carlo';
 import { Field, Input, Row } from '@/components/plan/profile-tab';
 import { RetirementAccounts } from '@/components/plan/retirement-accounts';
 import {
@@ -65,8 +62,8 @@ import { TIPS } from '@/components/plan/retirement-tips';
 import { ScenarioBar, ScenarioCompare } from '@/components/plan/scenarios';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
-import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useTheme } from '@/hooks/use-theme';
+import { useContentWidth } from '@/lib/chat-panel';
 import { formatCompactCurrency, formatWholeCurrency } from '@/lib/format';
 import { useRetirement, useSaveRetirementPlan } from '@/lib/queries';
 
@@ -93,8 +90,8 @@ const FIELDS = [
 ] as const;
 type NumberField = (typeof FIELDS)[number];
 
-type WorkspaceSection = 'assumptions' | 'detailed' | 'events' | 'accounts' | 'properties' | 'stress' | 'compare';
-type ChartMode = 'balance' | 'cashflow';
+type WorkspaceSection = 'assumptions' | 'detailed' | 'events' | 'accounts' | 'properties' | 'compare';
+type ChartMode = 'balance' | 'cashflow' | 'stress';
 
 const MORTGAGE_LABEL = 'Mortgage paid off';
 /** The age kids are assumed to leave home; the user changes it per child. */
@@ -278,13 +275,11 @@ function RetirementPlanner({
   const projection = resolved.inputs && projectRetirement(resolved.inputs);
   const cashFlow = resolved.inputs && retirementCashFlow(resolved.inputs);
 
-  // Debounced live Monte Carlo rate for the headline KPI tile.
-  const simKey = useDebouncedValue(resolved.inputs ? JSON.stringify(resolved.inputs) : '', 250);
-  const liveSuccessRate = useMemo(() => {
-    if (!simKey) return null;
-    const parsed = JSON.parse(simKey) as RetirementInputs;
-    return simulateRetirement(parsed, SIMULATION_DEFAULTS).successRate;
-  }, [simKey]);
+  const contentWidth = useContentWidth();
+  const compactChartToggle = contentWidth < 520;
+  const monteCarlo = useMonteCarloSimulation(summary.scenario.id, resolved.inputs);
+  const liveSuccessRate = monteCarlo.shown?.result.successRate ?? null;
+  const successPct = liveSuccessRate !== null ? Math.round(liveSuccessRate * 100) : null;
 
   const dirty =
     FIELDS.some((f) => values[f] !== summary.plan[f]) ||
@@ -573,7 +568,6 @@ function RetirementPlanner({
           },
         ]
       : []),
-    ...(resolved.inputs ? [{ id: 'stress' as const, label: 'Stress test' }] : []),
     ...(resolved.inputs && summary.scenarios.length > 1
       ? [{ id: 'compare' as const, label: 'Compare', badge: String(summary.scenarios.length) }]
       : []),
@@ -684,7 +678,9 @@ function RetirementPlanner({
           inputs={resolved.inputs}
           projection={projection}
           successRate={liveSuccessRate}
-          onPressStress={() => setSection('stress')}
+          trials={monteCarlo.shown?.settings.trials}
+          stressActive={chartMode === 'stress'}
+          onPressStress={() => setChartMode('stress')}
         />
       ) : (
         <Card title="A couple of things first">
@@ -710,23 +706,38 @@ function RetirementPlanner({
 
       {resolved.inputs && projection && cashFlow && (
         <Card
-          title={chartMode === 'balance' ? 'Projected savings' : 'Yearly cash flow'}
-          tip={TIPS.projected}
+          title={
+            chartMode === 'balance'
+              ? 'Projected savings'
+              : chartMode === 'cashflow'
+                ? 'Yearly cash flow'
+                : 'Stress test (Monte Carlo)'
+          }
+          tip={chartMode === 'stress' ? TIPS.monteCarlo : TIPS.projected}
           subtitle={
             chartMode === 'balance'
               ? staggered
                 ? `Growing ${resolved.inputs.expectedReturn}% a year after inflation, bridging from ${firstRetireAge(resolved.inputs)} to ${fullRetireAge(resolved.inputs)}, then drawn down. Tap or hover for any year.`
                 : `Growing ${resolved.inputs.expectedReturn}% a year after inflation, then drawn down from age ${resolved.inputs.retirementAge}. Tap or hover for any year.`
-              : staggered
-                ? 'What you save before retirement, bridge paychecks, and how spending is covered afterward. Tap or hover for any year.'
-                : 'What you save before retirement, and how spending is covered afterward. Tap or hover for any year.'
+              : chartMode === 'cashflow'
+                ? staggered
+                  ? 'What you save before retirement, bridge paychecks, and how spending is covered afterward. Tap or hover for any year.'
+                  : 'What you save before retirement, and how spending is covered afterward. Tap or hover for any year.'
+                : monteCarlo.shown
+                  ? `${monteCarlo.shown.settings.trials.toLocaleString()} runs of your plan with returns that rise and fall at random each year, averaging ${monteCarlo.shown.inputs.expectedReturn}% after inflation (${monteCarlo.shown.settings.volatility}% volatility).`
+                  : 'Replays your plan across random sequences of good and bad market years.'
           }
           action={
             <Segmented
               size="small"
+              scrollable={compactChartToggle}
               options={[
                 { value: 'balance', label: 'Balance' },
                 { value: 'cashflow', label: 'Cash flow' },
+                {
+                  value: 'stress',
+                  label: compactChartToggle || successPct === null ? 'Stress test' : `Stress test · ${successPct}%`,
+                },
               ]}
               value={chartMode}
               onChange={setChartMode}
@@ -745,7 +756,7 @@ function RetirementPlanner({
               onActiveAgeChange={setActiveAge}
               highlightedSpan={highlightedSpan}
             />
-          ) : (
+          ) : chartMode === 'cashflow' ? (
             <RetirementCashFlow
               rows={cashFlow}
               retirementAge={resolved.inputs.retirementAge}
@@ -756,28 +767,38 @@ function RetirementPlanner({
               onActiveAgeChange={setActiveAge}
               highlightedSpan={highlightedSpan}
             />
+          ) : (
+            <MonteCarloChart
+              sim={monteCarlo}
+              activeAge={activeAge}
+              onActiveAgeChange={setActiveAge}
+              highlightedSpan={highlightedSpan}
+            />
           )}
-          <RetirementTimeline
-            inputs={resolved.inputs}
-            events={timelineEvents}
-            properties={timelineProperties}
-            activeAge={activeAge}
-            onHoverAge={setActiveAge}
-            onHighlight={setHighlightedSpan}
-            onSelectEvent={(key) => {
-              setSection('events');
-              setEvents((all) => all.map((e) => (e.key === key ? { ...e, open: true } : e)));
-            }}
-            onSelectProperty={(assetId) => {
-              setSection('properties');
-              setProperties((all) => ({ ...all, [assetId]: { ...all[assetId]!, open: true } }));
-            }}
-            onSelectAssumptions={() => setSection('assumptions')}
-            onAddEvent={() => {
-              setSection('events');
-              addEvents([{}]);
-            }}
-          />
+          {!(chartMode === 'stress' && monteCarlo.saved) && (
+            <RetirementTimeline
+              inputs={resolved.inputs}
+              events={timelineEvents}
+              properties={timelineProperties}
+              activeAge={activeAge}
+              onHoverAge={setActiveAge}
+              onHighlight={setHighlightedSpan}
+              onSelectEvent={(key) => {
+                setSection('events');
+                setEvents((all) => all.map((e) => (e.key === key ? { ...e, open: true } : e)));
+              }}
+              onSelectProperty={(assetId) => {
+                setSection('properties');
+                setProperties((all) => ({ ...all, [assetId]: { ...all[assetId]!, open: true } }));
+              }}
+              onSelectAssumptions={() => setSection('assumptions')}
+              onAddEvent={() => {
+                setSection('events');
+                addEvents([{}]);
+              }}
+            />
+          )}
+          {chartMode === 'stress' && <MonteCarloControls sim={monteCarlo} dirty={dirty} />}
         </Card>
       )}
 
@@ -1358,6 +1379,7 @@ function RetirementPlanner({
         <RetirementDetailedSettings
           draft={detailedDraft}
           summary={summary}
+          inputs={resolved.inputs}
           projection={projection}
           firstRetireAge={resolved.inputs ? firstRetireAge(resolved.inputs) : retireFallback}
           invalidTaxableBasis={invalidTaxableBasis}
@@ -1420,10 +1442,6 @@ function RetirementPlanner({
           onChangeAppreciation={set('propertyAppreciation')}
           onChangeSellingCost={set('sellingCostPercent')}
         />
-      )}
-
-      {activeSection === 'stress' && resolved.inputs && (
-        <MonteCarlo scenarioId={summary.scenario.id} inputs={resolved.inputs} dirty={dirty} />
       )}
 
       {activeSection === 'compare' && resolved.inputs && summary.scenarios.length > 1 && (

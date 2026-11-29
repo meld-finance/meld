@@ -8,7 +8,7 @@ AI chat about your money and how Meld itself works. Optional: everything else in
 
 ## Where to find it
 
-- **Ask Meld** tab — searchable, time-grouped past conversations, topic-grouped example prompts, and inline chat on desktop
+- **Ask Meld** tab — searchable, time-grouped past conversations in a resizable sidebar with wrapped titles, topic-grouped example prompts, and inline chat on desktop
 - Sparkle button next to your name (web) — side panel for the page you're on
 - Home's question box
 - **Settings → AI** — Claude, ChatGPT plan, OpenRouter, Ollama
@@ -19,7 +19,7 @@ AI isn't part of first-run setup. Until a model is set up, Ask Meld (the page an
 
 ## What it answers
 
-**Ask Meld** answers questions about both your money (spending, debt payoff, investments, tax moves, insurance gaps) and how to use Meld itself (features, screens, calculations, settings, Plaid, phone access, Docker, privacy and security). Answers stream in and conversations are saved. The Ask Meld page organizes past conversations by date with search and quick delete, pairs the composer with topic-grouped starters for your finances, planning, and how to use Meld, and lets you switch or continue chats inline on desktop. On web, the sparkle button next to your name opens a chat panel beside the page you're on, with financial and "How Meld works" questions about that page.
+**Ask Meld** answers questions about both your money (spending, debt payoff, investments, tax moves, insurance gaps) and how to use Meld itself (features, screens, calculations, settings, Plaid, phone access, Docker, privacy and security). Answers stream in and conversations are saved. The Ask Meld page organizes past conversations by date in a resizable sidebar with wrapped titles, search, and quick delete, pairs the composer with topic-grouped starters for your finances, planning, and how to use Meld, and lets you switch or continue chats inline on desktop. On web, the sparkle button next to your name opens a chat panel beside the page you're on, with financial and "How Meld works" questions about that page.
 
 ## Progressive context & tools
 

@@ -1,26 +1,34 @@
 import {
+  compareDetailedTaxStrategies,
   is457bSubtype,
   rmdStartAge,
   stateName,
   US_STATES,
   type ContributionSplit,
+  type DetailedStrategyComparison,
+  type RetirementInputs,
   type RetirementPlan,
   type RetirementProjection,
   type RetirementSummary,
   type RothConversionBracket,
+  type StrategyRankReason,
   type WithdrawalOrder,
 } from '@meld/shared';
+import { useMemo } from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 
+import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Chip } from '@/components/chip';
 import { Dropdown } from '@/components/dropdown';
+import { Icon } from '@/components/icon';
 import { WithTip } from '@/components/info-tip';
 import { StatTile, TileRow } from '@/components/investments/common';
 import { Field, Input, Row } from '@/components/plan/profile-tab';
 import { TIPS } from '@/components/plan/retirement-tips';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
+import { useAccents } from '@/hooks/use-accents';
 import { useTheme } from '@/hooks/use-theme';
 import { formatWholeCurrency } from '@/lib/format';
 
@@ -59,6 +67,89 @@ const STATE_OPTIONS = [
   ...US_STATES.map((s) => ({ value: s.code, label: `${s.name} (${s.code})` })),
 ];
 
+const ORDER_LABELS = Object.fromEntries(ORDER_OPTIONS.map((o) => [o.value, o.label])) as Record<WithdrawalOrder, string>;
+const CONVERSION_LABELS = new Map<RothConversionBracket | null, string>(
+  CONVERSION_OPTIONS.map((o) => [o.value, o.label]),
+);
+
+function formatTaxShort(tax: number): string {
+  const rounded = Math.round(tax);
+  if (rounded >= 999_500) return `$${(rounded / 1_000_000).toFixed(2)}M`;
+  if (rounded >= 100_000) return `$${Math.round(rounded / 1_000)}K`;
+  return formatWholeCurrency(rounded);
+}
+
+function orderBadgeLabel(reason: StrategyRankReason): string {
+  if (reason === 'lasts_longest') return 'Lasts longest';
+  if (reason === 'avoids_penalty') return 'No penalty';
+  return 'Lowest tax';
+}
+
+function strategySummaryLabel(order: WithdrawalOrder, bracket: RothConversionBracket | null): string {
+  const orderName = ORDER_LABELS[order];
+  const convName = CONVERSION_LABELS.get(bracket) ?? 'Off';
+  return bracket === null ? `${orderName} (no conversions)` : `${orderName} + ${convName} conversions`;
+}
+
+function describeOverallRecommendation(cmp: DetailedStrategyComparison): {
+  alreadyBest: boolean;
+  headline: string;
+  detail: string;
+  tradeoff: string | null;
+} | null {
+  const overall = cmp.bestOverall;
+  if (!overall) return null;
+  const best = overall.outcome;
+  const cur = cmp.current;
+  const sameSurvival = best.depletionAge === cur.depletionAge;
+  const samePenaltyStatus = (best.lifetimeEarlyPenalty === 0) === (cur.lifetimeEarlyPenalty === 0);
+  const alreadyBest = sameSurvival && samePenaltyStatus && cur.lifetimeTax - best.lifetimeTax <= 1_000;
+
+  if (alreadyBest) {
+    const reasonText =
+      overall.reason === 'lasts_longest'
+        ? 'lasts the longest'
+        : overall.reason === 'avoids_penalty'
+          ? `avoids early penalties (${formatWholeCurrency(cur.lifetimeTax)} est. lifetime tax)`
+          : `gives the lowest est. lifetime tax (${formatWholeCurrency(cur.lifetimeTax)})`;
+    return {
+      alreadyBest: true,
+      headline: 'Best for your plan',
+      detail: `Current setup ${reasonText}.`,
+      tradeoff: null,
+    };
+  }
+
+  const name = strategySummaryLabel(best.withdrawalOrder, best.rothConversionBracket);
+  let detail: string;
+  if (best.depletionAge === null && cur.depletionAge !== null) {
+    detail = `${name} avoids running short at age ${cur.depletionAge}.`;
+  } else if (best.depletionAge !== null && cur.depletionAge !== null && best.depletionAge > cur.depletionAge) {
+    detail = `${name} stretches your savings to age ${best.depletionAge} (vs. ${cur.depletionAge}).`;
+  } else if (cur.lifetimeEarlyPenalty > 0 && best.lifetimeEarlyPenalty === 0) {
+    const saved = cur.lifetimeTax - best.lifetimeTax;
+    detail =
+      saved > 1_000
+        ? `${name} avoids ${formatWholeCurrency(cur.lifetimeEarlyPenalty)} in early penalties and lowers est. tax by ${formatWholeCurrency(saved)}.`
+        : `${name} avoids ${formatWholeCurrency(cur.lifetimeEarlyPenalty)} in early penalties before 59½.`;
+  } else {
+    const saved = Math.max(0, cur.lifetimeTax - best.lifetimeTax);
+    detail = `${name} lowers est. lifetime tax by ${formatWholeCurrency(saved)} (to ${formatWholeCurrency(best.lifetimeTax)}).`;
+  }
+
+  const tradeoff =
+    best.rothConversionBracket !== null && best.endingBalance < cur.endingBalance - 10_000
+      ? 'Paying conversion taxes earlier cuts lifetime taxes and future RMDs, with a slightly lower ending balance from earlier tax payments.'
+      : null;
+
+  return {
+    alreadyBest: false,
+    headline: 'Recommended for your plan',
+    detail,
+    tradeoff,
+  };
+}
+
 export type DetailedSettingsDraft = {
   withdrawalOrder: WithdrawalOrder;
   rothConversionBracket: RothConversionBracket | null;
@@ -74,6 +165,7 @@ export type DetailedSettingsDraft = {
 export function RetirementDetailedSettings({
   draft,
   summary,
+  inputs,
   projection,
   firstRetireAge,
   invalidTaxableBasis,
@@ -83,6 +175,7 @@ export function RetirementDetailedSettings({
 }: {
   draft: DetailedSettingsDraft;
   summary: RetirementSummary;
+  inputs: RetirementInputs | null;
   projection: RetirementProjection | null;
   firstRetireAge: number;
   invalidTaxableBasis: boolean;
@@ -91,6 +184,7 @@ export function RetirementDetailedSettings({
   onShowProfile: () => void;
 }) {
   const theme = useTheme();
+  const accents = useAccents();
   const d = summary.defaults;
   const included = summary.accounts.filter((a) => a.included);
   const pretax457b = included
@@ -99,6 +193,14 @@ export function RetirementDetailedSettings({
   const effectiveState = draft.retirementState ?? d.state;
   const startRmd = d.birthYear !== null ? rmdStartAge(d.birthYear) : 75;
   const split = draft.contributionSplit;
+
+  const comparison = useMemo(() => (inputs?.detailed ? compareDetailedTaxStrategies(inputs) : null), [inputs]);
+  const recommendation = useMemo(() => (comparison ? describeOverallRecommendation(comparison) : null), [comparison]);
+  const bestConvOutcome =
+    comparison?.bestConversion
+      ? comparison.byConversion.find((c) => c.rothConversionBracket === comparison.bestConversion!.bracket) ?? null
+      : null;
+  const offConvOutcome = comparison?.byConversion.find((c) => c.rothConversionBracket === null) ?? null;
 
   const setSplitField = (key: keyof ContributionSplit, raw: string) => {
     const val = raw.trim() ? Number(raw.replace(/[^0-9.]/g, '')) : 0;
@@ -153,9 +255,62 @@ export function RetirementDetailedSettings({
             title="Withdrawal order & Roth conversions"
             tip={TIPS.withdrawalOrder}
             subtitle="Choose which account bucket you draw from first once retired.">
+            {recommendation && comparison?.bestOverall ? (
+              <View
+                style={[
+                  styles.recBanner,
+                  {
+                    backgroundColor: recommendation.alreadyBest ? accents.green.bg : accents.blue.bg,
+                    borderColor: recommendation.alreadyBest ? 'transparent' : theme.border,
+                  },
+                ]}>
+                <View style={styles.recMain}>
+                  <View style={styles.recIcon}>
+                    <Icon
+                      name={recommendation.alreadyBest ? 'check' : 'sparkles'}
+                      size={16}
+                      color={recommendation.alreadyBest ? accents.green.fg : accents.blue.fg}
+                    />
+                  </View>
+                  <View style={styles.recTextWrap}>
+                    <ThemedText
+                      type="smallBold"
+                      style={{ color: recommendation.alreadyBest ? accents.green.fg : accents.blue.fg }}>
+                      {recommendation.headline}
+                    </ThemedText>
+                    <ThemedText type="small">{recommendation.detail}</ThemedText>
+                    {recommendation.tradeoff && (
+                      <ThemedText type="small" themeColor="textSecondary">
+                        {recommendation.tradeoff}
+                      </ThemedText>
+                    )}
+                  </View>
+                </View>
+                {!recommendation.alreadyBest && (
+                  <Button
+                    label="Apply"
+                    size="small"
+                    variant="secondary"
+                    onPress={() =>
+                      onChange({
+                        withdrawalOrder: comparison.bestOverall!.outcome.withdrawalOrder,
+                        rothConversionBracket: comparison.bestOverall!.outcome.rothConversionBracket,
+                      })
+                    }
+                  />
+                )}
+              </View>
+            ) : comparison ? (
+              <ThemedText type="small" themeColor="textSecondary">
+                All withdrawal and conversion options produce similar estimated taxes for your current account mix.
+              </ThemedText>
+            ) : null}
+
             <View style={styles.orderList}>
               {ORDER_OPTIONS.map((opt) => {
                 const selected = draft.withdrawalOrder === opt.value;
+                const outcome = comparison?.byOrder.find((o) => o.withdrawalOrder === opt.value) ?? null;
+                const isBest = comparison?.bestOrder?.order === opt.value;
                 return (
                   <Pressable
                     key={opt.value}
@@ -171,18 +326,42 @@ export function RetirementDetailedSettings({
                       pressed && styles.pressed,
                     ]}>
                     <View style={styles.orderHead}>
-                      <View
-                        style={[
-                          styles.radio,
-                          { borderColor: selected ? theme.tint : theme.border },
-                        ]}>
-                        {selected && <View style={[styles.radioDot, { backgroundColor: theme.tint }]} />}
+                      <View style={styles.orderHeadLeft}>
+                        <View
+                          style={[
+                            styles.radio,
+                            { borderColor: selected ? theme.tint : theme.border },
+                          ]}>
+                          {selected && <View style={[styles.radioDot, { backgroundColor: theme.tint }]} />}
+                        </View>
+                        <ThemedText type="smallBold">{opt.label}</ThemedText>
+                        {isBest && comparison?.bestOrder && (
+                          <View style={[styles.badge, { backgroundColor: accents.green.bg }]}>
+                            <ThemedText type="smallBold" style={[styles.badgeText, { color: accents.green.fg }]}>
+                              {orderBadgeLabel(comparison.bestOrder.reason)}
+                            </ThemedText>
+                          </View>
+                        )}
                       </View>
-                      <ThemedText type="smallBold">{opt.label}</ThemedText>
+                      {outcome && (
+                        <ThemedText
+                          type="small"
+                          themeColor={outcome.depletionAge !== null ? 'negative' : 'textSecondary'}
+                          style={styles.orderMetric}>
+                          {outcome.depletionAge !== null
+                            ? `Runs short at ${outcome.depletionAge} · ${formatTaxShort(outcome.lifetimeTax)} tax`
+                            : `${formatWholeCurrency(outcome.lifetimeTax)} tax`}
+                        </ThemedText>
+                      )}
                     </View>
                     <ThemedText type="small" themeColor="textSecondary" style={styles.orderDesc}>
                       {opt.desc}
                     </ThemedText>
+                    {outcome && outcome.lifetimeEarlyPenalty > 0 && (
+                      <ThemedText type="small" themeColor="warning" style={styles.orderDesc}>
+                        Includes {formatWholeCurrency(outcome.lifetimeEarlyPenalty)} in 10% early penalties before 59½.
+                      </ThemedText>
+                    )}
                   </Pressable>
                 );
               })}
@@ -196,16 +375,72 @@ export function RetirementDetailedSettings({
                 Optionally convert pre-tax savings into Roth during lower-income retirement years to shrink future
                 age-{startRmd} RMDs.
               </ThemedText>
-              <View style={styles.chips}>
-                {CONVERSION_OPTIONS.map((opt) => (
-                  <Chip
-                    key={String(opt.value)}
-                    label={opt.label}
-                    selected={draft.rothConversionBracket === opt.value}
-                    onPress={() => onChange({ rothConversionBracket: opt.value })}
-                  />
-                ))}
+              <View style={styles.conversionGrid} accessibilityRole="radiogroup">
+                {CONVERSION_OPTIONS.map((opt) => {
+                  const selected = draft.rothConversionBracket === opt.value;
+                  const outcome = comparison?.byConversion.find((c) => c.rothConversionBracket === opt.value) ?? null;
+                  const isBest = comparison?.bestConversion?.bracket === opt.value;
+                  return (
+                    <Pressable
+                      key={String(opt.value)}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: selected }}
+                      onPress={() => onChange({ rothConversionBracket: opt.value })}
+                      style={({ hovered, pressed }) => [
+                        styles.conversionPill,
+                        {
+                          backgroundColor: selected
+                            ? theme.tint
+                            : hovered
+                              ? theme.backgroundSelected
+                              : theme.background,
+                          borderColor: selected ? theme.tint : isBest ? accents.green.fg : theme.border,
+                        },
+                        pressed && styles.pressed,
+                      ]}>
+                      <View style={styles.conversionHead}>
+                        <ThemedText
+                          type={selected ? 'smallBold' : 'small'}
+                          style={{ color: selected ? '#ffffff' : theme.text }}>
+                          {opt.label}
+                        </ThemedText>
+                        {isBest && (
+                          <View
+                            style={[
+                              styles.miniBadge,
+                              { backgroundColor: selected ? 'rgba(255,255,255,0.22)' : accents.green.bg },
+                            ]}>
+                            <ThemedText
+                              type="smallBold"
+                              style={[styles.miniBadgeText, { color: selected ? '#ffffff' : accents.green.fg }]}>
+                              Best
+                            </ThemedText>
+                          </View>
+                        )}
+                      </View>
+                      {outcome && (
+                        <ThemedText
+                          type="small"
+                          style={[
+                            styles.conversionTax,
+                            { color: selected ? 'rgba(255,255,255,0.88)' : theme.textSecondary },
+                          ]}>
+                          {formatTaxShort(outcome.lifetimeTax)} tax
+                        </ThemedText>
+                      )}
+                    </Pressable>
+                  );
+                })}
               </View>
+              {comparison?.bestConversion && bestConvOutcome && (
+                <ThemedText type="small" themeColor="textSecondary">
+                  {comparison.bestConversion.bracket === null
+                    ? `Off already gives the lowest est. tax for ${ORDER_LABELS[draft.withdrawalOrder]}.`
+                    : offConvOutcome && offConvOutcome.lifetimeTax - bestConvOutcome.lifetimeTax > 1_000
+                      ? `Lowest est. tax with ${ORDER_LABELS[draft.withdrawalOrder]}: ${CONVERSION_LABELS.get(comparison.bestConversion.bracket)} (${formatWholeCurrency(bestConvOutcome.lifetimeTax)} — saves ${formatWholeCurrency(offConvOutcome.lifetimeTax - bestConvOutcome.lifetimeTax)} vs. Off).`
+                      : `Best horizon with ${ORDER_LABELS[draft.withdrawalOrder]}: ${CONVERSION_LABELS.get(comparison.bestConversion.bracket)}.`}
+                </ThemedText>
+              )}
             </View>
           </Card>
         </View>
@@ -399,14 +634,59 @@ const styles = StyleSheet.create({
   column: { flexGrow: 1, flexShrink: 1, flexBasis: 420, minWidth: 0 },
   side: { gap: Spacing.three },
   orderList: { gap: Spacing.two },
+  recBanner: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: Spacing.two + Spacing.half,
+    borderWidth: 1,
+    borderRadius: Spacing.three,
+    padding: Spacing.three,
+  },
+  recMain: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.two + Spacing.half,
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 230,
+    minWidth: 0,
+  },
+  recIcon: { paddingTop: 2 },
+  recTextWrap: { flex: 1, minWidth: 0, gap: 2 },
   orderOption: {
     borderWidth: 1,
     borderRadius: Spacing.three,
     padding: Spacing.two + Spacing.half,
     gap: 4,
   },
-  orderHead: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  orderHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: Spacing.two,
+  },
+  orderHeadLeft: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, flexWrap: 'wrap' },
+  orderMetric: { fontSize: 12, lineHeight: 17, fontVariant: ['tabular-nums'] },
+  badge: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
+  badgeText: { fontSize: 11, lineHeight: 14 },
   orderDesc: { paddingLeft: 24 },
+  conversionGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  conversionPill: {
+    flexGrow: 1,
+    flexBasis: 210,
+    borderWidth: 1,
+    borderRadius: Spacing.three,
+    paddingVertical: Spacing.two,
+    paddingHorizontal: Spacing.three,
+    gap: 2,
+  },
+  conversionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.one },
+  conversionTax: { fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'] },
+  miniBadge: { borderRadius: 999, paddingHorizontal: 6, paddingVertical: 1 },
+  miniBadgeText: { fontSize: 10, lineHeight: 13 },
   radio: {
     width: 16,
     height: 16,

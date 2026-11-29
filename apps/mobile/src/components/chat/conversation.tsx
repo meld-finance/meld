@@ -3,10 +3,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   ScrollView,
   StyleSheet,
   View,
   type ScrollViewInstance,
+  type TextStyle,
 } from 'react-native';
 
 import { Button } from '@/components/button';
@@ -15,7 +17,7 @@ import { PromptComposer } from '@/components/chat/prompt-composer';
 import { Icon } from '@/components/icon';
 import { Markdown } from '@/components/markdown';
 import { ThemedText } from '@/components/themed-text';
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
 import { useAccents } from '@/hooks/use-accents';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
@@ -212,13 +214,24 @@ function AssistantBadge() {
   );
 }
 
+const DARK_USER_SMOOTHING: TextStyle | undefined =
+  Platform.OS === 'web'
+    ? ({
+        letterSpacing: 0.1,
+        WebkitFontSmoothing: 'antialiased',
+        MozOsxFontSmoothing: 'grayscale',
+      } as TextStyle)
+    : { letterSpacing: 0.1 };
+
 function UserBubble({ text }: { text: string }) {
   const accents = useAccents();
   const dark = useColorScheme() === 'dark';
   const borderColor = dark ? 'rgba(127, 168, 255, 0.22)' : 'rgba(37, 99, 235, 0.14)';
   return (
     <View style={[styles.user, { backgroundColor: accents.blue.bg, borderColor }]}>
-      <ThemedText>{text}</ThemedText>
+      <ThemedText themeColor="text" style={[styles.userText, dark && DARK_USER_SMOOTHING]}>
+        {text}
+      </ThemedText>
     </View>
   );
 }
@@ -237,13 +250,13 @@ function Lookups({ labels }: { labels: string[] }) {
   );
 }
 
-/** Centers chat content at a readable width; headers use it to line up with the messages. */
-export const chatColumn = { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center' } as const;
+/** Centers chat content at a readable measure; headers use it to line up with the messages. */
+export const chatColumn = { width: '100%', maxWidth: 740, alignSelf: 'center' } as const;
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   loader: { marginVertical: Spacing.three },
-  messages: { ...chatColumn, padding: Spacing.four, gap: Spacing.four, flexGrow: 1 },
+  messages: { ...chatColumn, padding: Spacing.four, gap: 28, flexGrow: 1 },
   user: {
     alignSelf: 'flex-end',
     maxWidth: '82%',
@@ -253,7 +266,8 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     borderBottomRightRadius: 6,
   },
-  assistant: { gap: Spacing.two },
+  userText: { fontSize: 15, lineHeight: 23, fontWeight: '400' },
+  assistant: { gap: 10 },
   assistantHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   assistantIcon: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   assistantLabel: { fontSize: 12, lineHeight: 16 },

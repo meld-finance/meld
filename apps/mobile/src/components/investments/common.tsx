@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { Icon, type IconName } from '@/components/icon';
@@ -28,8 +28,14 @@ export function TabHeading({ title, subtitle, actions }: { title: string; subtit
   );
 }
 
-export function TileRow({ children }: { children: ReactNode }) {
-  return <View style={styles.tiles}>{children}</View>;
+const TileRowContext = createContext<{ minTileWidth: number }>({ minTileWidth: 230 });
+
+export function TileRow({ children, minTileWidth = 230 }: { children: ReactNode; minTileWidth?: number }) {
+  return (
+    <TileRowContext.Provider value={{ minTileWidth }}>
+      <View style={styles.tiles}>{children}</View>
+    </TileRowContext.Provider>
+  );
 }
 
 /** A headline figure, with either a caption or a change against an earlier value. */
@@ -55,13 +61,16 @@ export function StatTile({
   onPress?: () => void;
 }) {
   const theme = useTheme();
+  const { minTileWidth } = useContext(TileRowContext);
   const amount = typeof value === 'number' ? value : 0;
   const pct = change ? percentChange(amount, change.previous) : null;
   const up = change ? amount >= change.previous : true;
+  const display = typeof value === 'number' ? formatWholeCurrency(value) : value;
+  const valueSize = display.length >= 14 ? styles.valueCompact : display.length >= 11 ? styles.valueMedium : undefined;
   const metrics = (
     <>
-      <ThemedText style={styles.value} themeColor={tone} numberOfLines={1}>
-        {typeof value === 'number' ? formatWholeCurrency(value) : value}
+      <ThemedText style={[styles.value, valueSize]} themeColor={tone} adjustsFontSizeToFit minimumFontScale={0.75}>
+        {display}
       </ThemedText>
       {change && pct !== null ? (
         <View style={styles.change}>
@@ -81,7 +90,7 @@ export function StatTile({
     </>
   );
   return (
-    <View style={[styles.tile, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+    <View style={[styles.tile, { flexBasis: minTileWidth, backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
       <WithTip tip={tip}>
         <ThemedText type="small" themeColor="textSecondary">
           {label}
@@ -90,7 +99,7 @@ export function StatTile({
       {onPress ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${label}: ${value}. ${caption ?? ''}`}
+          accessibilityLabel={`${label}: ${display}. ${caption ?? ''}`}
           onPress={onPress}
           style={({ hovered, pressed }) => [styles.tileAction, hovered && styles.tileHovered, pressed && styles.tilePressed]}>
           {metrics}
@@ -240,13 +249,16 @@ const styles = StyleSheet.create({
   tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.three },
   tile: {
     flexGrow: 1,
-    flexBasis: 200,
+    flexShrink: 1,
+    maxWidth: '100%',
     gap: Spacing.one,
-    padding: Spacing.four,
+    padding: Spacing.three + Spacing.one,
     borderRadius: Spacing.three + Spacing.one,
     borderWidth: 1,
   },
-  value: { fontSize: 28, lineHeight: 36, fontWeight: 700, letterSpacing: -0.4 },
+  value: { fontSize: 28, lineHeight: 36, fontWeight: 700, letterSpacing: -0.4, fontVariant: ['tabular-nums'] },
+  valueMedium: { fontSize: 24, lineHeight: 32 },
+  valueCompact: { fontSize: 21, lineHeight: 28 },
   change: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one, flexWrap: 'wrap' },
   callout: {
     flexDirection: 'row',

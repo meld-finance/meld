@@ -13,16 +13,21 @@ import { PromptStarters } from '@/components/chat/prompt-starters';
 import { Icon } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Spacing, WideContentWidth } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
 import { useAccents } from '@/hooks/use-accents';
 import { useTheme } from '@/hooks/use-theme';
 import { useChatModel } from '@/lib/chat-model';
 import { useContentWidth } from '@/lib/chat-panel';
 import { confirm } from '@/lib/confirm';
+import { prefs } from '@/lib/prefs';
 import { useChatSessions, useCreateChatSession, useDeleteChatSession, useProfile } from '@/lib/queries';
 import { useSetupStatus } from '@/lib/setup';
 
 const WIDE_BREAKPOINT = 840;
+const DEFAULT_RAIL_WIDTH = 340;
+const MIN_RAIL_WIDTH = 280;
+const MAX_RAIL_WIDTH = 520;
+const RAIL_WIDTH_KEY = 'chatHistoryRailWidth';
 
 type ActiveChat = { id: string; question?: string };
 
@@ -39,7 +44,32 @@ export function AskStart() {
   const { session: sessionParam } = useLocalSearchParams<{ session?: string }>();
   const [active, setActive] = useState<ActiveChat | null>(() => (sessionParam ? { id: sessionParam } : null));
   const [railOpen, setRailOpen] = useState(true);
+  const [rawRailWidth, setRawRailWidth] = useState(DEFAULT_RAIL_WIDTH);
   const [question, setQuestion] = useState('');
+
+  useEffect(() => {
+    void prefs.get(RAIL_WIDTH_KEY).then((v) => {
+      const saved = Number(v);
+      if (v && Number.isFinite(saved)) setRawRailWidth(saved);
+    });
+  }, []);
+
+  const clampRailWidth = useCallback(
+    (w: number) => {
+      const max = Math.max(MIN_RAIL_WIDTH, Math.min(MAX_RAIL_WIDTH, canvasWidth - 480));
+      return Math.min(Math.max(w, MIN_RAIL_WIDTH), max);
+    },
+    [canvasWidth],
+  );
+  const railWidth = clampRailWidth(rawRailWidth);
+  const handleRailResize = useCallback(
+    (next: number, save?: boolean) => {
+      const clamped = clampRailWidth(next);
+      setRawRailWidth(clamped);
+      if (save) void prefs.set(RAIL_WIDTH_KEY, String(Math.round(clamped)));
+    },
+    [clampRailWidth],
+  );
 
   const sessions = useChatSessions();
   const profile = useProfile();
@@ -149,6 +179,8 @@ export function AskStart() {
                 deletingId={deletingId}
                 isError={sessions.isError}
                 errorMessage={sessions.error?.message}
+                width={railWidth}
+                onResize={handleRailResize}
                 onNewChat={() => setActive(null)}
                 onCollapse={() => setRailOpen(false)}
                 isNewChat={!active}
@@ -400,8 +432,6 @@ const styles = StyleSheet.create({
   wideFrame: {
     flex: 1,
     width: '100%',
-    maxWidth: WideContentWidth,
-    alignSelf: 'center',
     flexDirection: 'row',
     paddingHorizontal: Spacing.four,
     paddingTop: Spacing.two,

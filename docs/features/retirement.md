@@ -14,7 +14,7 @@ Project savings to retirement age, compare with what you'll need, and see the mo
 
 ## The projection
 
-**Plan → Retirement** projects your savings to retirement age, compares that with what you'll need for your money to last to the age you plan for, and shows the gap and the extra monthly saving that closes it. The chart shows your balance by age, growing until you retire and drawn down after.
+**Plan → Retirement** projects your savings to retirement age, compares that with what you'll need for your money to last to the age you plan for, and shows the gap and the extra monthly saving that closes it. The main chart toggles between **Balance**, **Cash flow**, and **Stress test** (Monte Carlo), synced with the **Chance of success** tile and the interactive life-event timeline.
 
 Everything is in **today's dollars**: the return is after inflation (5% by default), and spending, contributions, Social Security and pensions are today's amounts.
 
@@ -67,7 +67,7 @@ In Detailed mode, Meld automatically sorts your included accounts into these thr
 
 ### Withdrawal order strategies
 
-In **Taxes & withdrawals**, choose which bucket Meld taps first when you need spending money (after any mandatory RMDs are satisfied):
+In **Taxes & withdrawals**, Meld compares all four orders and Roth conversion caps, shows estimated lifetime tax per option, and highlights the best choice with one-click **Apply**:
 
 1. **Taxable → Pre-tax → Roth (`Taxable first`, default):** Spends brokerage accounts first, letting tax-advantaged accounts keep compounding, then draws pre-tax, saving tax-free Roth for last. Simple and classic—though if your pre-tax balance is very large, waiting until RMD age can cause a tax spike in your 70s.
 2. **Fill low tax bracket first (`Bracket fill`):** Pulls from pre-tax accounts up to the top of the 12% federal tax bracket (or your Roth conversion ceiling if set), then covers the rest of your spending from taxable and Roth. Smooths taxes across retirement and reduces future RMD spikes.

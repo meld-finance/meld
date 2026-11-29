@@ -153,11 +153,15 @@ export function Summary({
   inputs,
   projection: p,
   successRate,
+  trials = SIMULATION_DEFAULTS.trials,
+  stressActive = false,
   onPressStress,
 }: {
   inputs: RetirementInputs;
   projection: Projection;
   successRate: number | null;
+  trials?: number;
+  stressActive?: boolean;
   onPressStress: () => void;
 }) {
   const firstRetire = firstRetireAge(inputs);
@@ -181,8 +185,10 @@ export function Summary({
       : `To your ${yourEnd} & ${inputs.partner.name}’s ${inputs.partner.lifeExpectancy}`
     : `To age ${inputs.lifeExpectancy}`;
 
+  const tileCount = 3 + (successPct !== null ? 1 : 0) + (p.taxSummary ? 1 : 0) + (p.sales.length > 0 ? 1 : 0);
+
   return (
-    <TileRow>
+    <TileRow minTileWidth={tileCount >= 5 ? 325 : undefined}>
       <StatTile
         label={retired ? 'Saved today' : `Projected at ${firstRetire}`}
         tip={TIPS.projected}
@@ -227,7 +233,11 @@ export function Summary({
           tip={TIPS.monteCarlo}
           tone={successTone}
           value={`${successPct}%`}
-          caption={`Of ${SIMULATION_DEFAULTS.trials.toLocaleString()} market runs · Stress test →`}
+          caption={
+            stressActive
+              ? `Showing below · ${trials.toLocaleString()} runs`
+              : `Of ${trials.toLocaleString()} market runs · Stress test →`
+          }
           onPress={onPressStress}
         />
       )}
