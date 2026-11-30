@@ -32,7 +32,7 @@ With Meld you link your accounts once and they sync automatically every few hour
 - **Investments across all your accounts.** See your overall asset allocation across multiple brokerage and retirement accounts combined, look-through sector/region/bond exposure inside funds, time-weighted returns and dividend income.
 - **Retirement.** A projection in today's dollars with Social Security, property sales, life events, what-if scenarios and 1,000 simulated markets.
 - **Estate & family packet.** Flags missing beneficiaries and documents, keeps trusts/wills/POAs and contacts organized, and exports a PDF family packet (optionally password-protected) listing every account and who to call.
-- **Tax & insurance.** Simple federal and state tax estimates (all 50 US states + DC) with a year-end checklist for straightforward W-2 and investment situations, plus life and disability policy coverage read from PDFs and checked against your family's needs.
+- **Tax & insurance.** Simple federal and state tax estimates (all 50 US states + DC) with interactive bracket maps, a capital gains simulator, and a year-end checklist for straightforward W-2 and investment situations, plus life and disability policy coverage read from PDFs and checked against your family's needs.
 - **Ask Meld.** Ask about your own numbers using free local models through Ollama, your ChatGPT Go, Plus, Pro or Business plan (no API key needed), Gemini and other models through OpenRouter, or Claude.
 
 <table>

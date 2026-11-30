@@ -267,6 +267,111 @@ describe('estimateTax', () => {
       }),
     ).toBe(0);
   });
+
+  it('exposes preferential income, capital gains brackets, NIIT headroom, and state bracket rooms', () => {
+    const e = estimateTax(
+      inputs({
+        year: 2026,
+        filingStatus: 'married_joint',
+        state: 'CA',
+        wagesGross: 120_000,
+        qualifiedDividends: 10_000,
+        longTermGains: 20_000,
+        hsa: 8_750,
+      }),
+    );
+    expect(e.federal.preferentialIncome).toBe(30_000);
+    expect(e.federal.capitalGainsBracketRate).toBe(0.15);
+    expect(e.federal.zeroRateGainRoom).toBe(0);
+    expect(e.federal.fifteenRateGainRoom).toBe(613_700 - e.federal.taxableIncome);
+    expect(e.federal.niitThreshold).toBe(250_000);
+    expect(e.federal.niitRoom).toBe(250_000 - e.federal.agi);
+    expect(e.federal.capitalGainsBrackets.map((b) => [b.rate, b.taxed])).toEqual([
+      [0, 98_900 - e.federal.ordinaryIncome],
+      [0.15, 30_000 - (98_900 - e.federal.ordinaryIncome)],
+      [0.2, 0],
+    ]);
+
+    // CA adds back HSA ($8,750), deducts $11,800 standard deduction, and lands in 8% bracket.
+    expect(e.state).toMatchObject({
+      state: 'CA',
+      method: 'tables',
+      hsaAddedBack: 8_750,
+      deduction: 11_800,
+      bracketRate: 0.08,
+    });
+    expect(e.state!.bracketRoom).toBeCloseTo(150_394 - e.state!.taxableIncome, 2);
+    expect(e.state!.brackets.reduce((sum, b) => sum + b.taxed, 0)).toBeCloseTo(e.state!.taxableIncome, 2);
+
+    // Flat state (CO), surcharge state (MA), no-tax state (TX), and custom flat rate.
+    expect(estimateTax(inputs({ state: 'CO', wagesGross: 100_000 })).state).toMatchObject({
+      method: 'tables',
+      bracketRoom: null,
+      hsaAddedBack: 0,
+      surcharge: null,
+    });
+    expect(estimateTax(inputs({ state: 'MA', wagesGross: 200_000 })).state).toMatchObject({
+      method: 'tables',
+      bracketRoom: 1_107_750 - (200_000 - 4_400),
+      surcharge: { rate: 0.04, from: 1_107_750 },
+    });
+    expect(estimateTax(inputs({ state: 'TX', wagesGross: 100_000 })).state).toMatchObject({
+      method: 'none',
+      bracketRoom: null,
+      brackets: [],
+    });
+    expect(estimateTax(inputs({ state: 'NY', stateFlatRate: 9.5, wagesGross: 100_000 })).state).toMatchObject({
+      method: 'flat',
+      bracketRoom: null,
+      brackets: [{ rate: 0.095, from: 0, upTo: null, taxed: 100_000 }],
+    });
+  });
+
+  it('models capturing additional long-term vs. short-term gains accurately', () => {
+    const baseInputs = inputs({
+      year: 2026,
+      filingStatus: 'married_joint',
+      state: 'CA',
+      childrenUnder17: 2,
+      dependents: 2,
+      wagesGross: 92_900,
+      pretax401k: 30_187,
+      selfEmployment: 125,
+      interest: 3_298,
+      qualifiedDividends: 10_915,
+      ordinaryDividends: 8_127,
+      longTermGains: 27_741,
+      hsa: 8_750,
+    });
+    const base = estimateTax(baseInputs);
+    expect(base.federal.taxableIncome).toBe(71_969);
+    expect(base.federal.ordinaryIncome).toBe(33_313);
+    expect(base.federal.preferentialIncome).toBe(38_656);
+    expect(base.federal.zeroRateGainRoom).toBe(26_931);
+    expect(base.federal.total).toBe(0);
+    expect(base.state!.taxableIncome).toBe(101_119);
+    expect(base.state!.bracketRoom).toBe(17_877);
+
+    // Capturing the full $26,931 0% LTCG room keeps federal tax at $0 while crossing CA 6% -> 8%.
+    const fillZero = estimateTax({ ...baseInputs, longTermGains: baseInputs.longTermGains + 26_931 });
+    expect(fillZero.federal.total).toBe(0);
+    expect(fillZero.federal.zeroRateGainRoom).toBe(0);
+    expect(fillZero.state!.taxableIncome).toBe(128_050);
+    expect(fillZero.state!.bracketRate).toBe(0.08);
+    expect(fillZero.state!.total - base.state!.total).toBeGreaterThan(1_700);
+
+    // Going past 0% room (+$50,000 LTCG) triggers 15% federal LTCG on spillover and absorbs unused CTC.
+    const overZero = estimateTax({ ...baseInputs, longTermGains: baseInputs.longTermGains + 50_000 });
+    expect(overZero.federal.capitalGainsTax).toBeCloseTo((50_000 - 26_931) * 0.15, 2);
+    expect(overZero.federal.childTaxCredit).toBe(4_400);
+    expect(overZero.federal.total).toBeLessThan(overZero.federal.capitalGainsTax);
+
+    // Adding $40,000 short-term gains is taxed at 12% ordinary AND bumps existing LTCG into 15%.
+    const shortTerm = estimateTax({ ...baseInputs, shortTermGains: 40_000 });
+    expect(shortTerm.federal.ordinaryIncome).toBe(73_313);
+    expect(shortTerm.federal.capitalGainsBrackets[1]!.taxed).toBe(13_069);
+    expect(shortTerm.federal.capitalGainsTax).toBeCloseTo(13_069 * 0.15, 2);
+  });
 });
 
 const A = 'acct';

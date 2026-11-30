@@ -1,7 +1,7 @@
-import { EMPTY_TAX_SETTINGS, type FederalTax, type HarvestCandidate, type TaxPlan, type TaxSettings, type TaxSuggestion } from '@meld/shared';
+import { EMPTY_TAX_SETTINGS, type HarvestCandidate, type TaxPlan, type TaxSettings, type TaxSuggestion } from '@meld/shared';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
@@ -10,20 +10,23 @@ import { Chip } from '@/components/chip';
 import { Icon } from '@/components/icon';
 import { InsightCallout, StatTile, TabHeading, TileRow } from '@/components/investments/common';
 import { Field, Input, Row } from '@/components/plan/profile-tab';
-import { showsChecklist, TaxChecklist } from '@/components/plan/tax-checklist';
+import { TaxBracketExplorer } from '@/components/plan/tax-brackets';
+import { checklistMeta, showsChecklist, TaxChecklist } from '@/components/plan/tax-checklist';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useAccents } from '@/hooks/use-accents';
 import { useTheme } from '@/hooks/use-theme';
 import { useVizColors } from '@/hooks/use-viz-colors';
 import { formatDate, formatWholeCurrency } from '@/lib/format';
-import { useSaveTaxSettings, useTaxPlan } from '@/lib/queries';
+import { useSaveTaxSettings, useSetChecklistDone, useTaxPlan } from '@/lib/queries';
 
 const thisYear = new Date().getFullYear();
 const YEARS = [
   { value: String(thisYear - 1), label: String(thisYear - 1) },
   { value: String(thisYear), label: String(thisYear) },
 ];
+
+type TaxSubView = 'overview' | 'actions' | 'inputs';
 
 const percent = (n: number | null) => (n === null ? '—' : `${(Math.round(n * 1000) / 10).toLocaleString('en-US')}%`);
 const signed = (n: number) => `${n < 0 ? '−' : ''}${formatWholeCurrency(Math.abs(n))}`;
@@ -36,7 +39,7 @@ export function TaxTab({ onShowProfile, onShowIncome }: { onShowProfile: () => v
     <>
       <TabHeading
         title="Taxes"
-        subtitle="A simple ballpark estimate of US federal and state income tax from your profile, synced accounts and the inputs below. Built for straightforward W-2 and investment situations — not tax advice."
+        subtitle="A simple ballpark estimate of US federal and state income tax from your profile, synced accounts and your tax inputs. Built for straightforward W-2 and investment situations — not tax advice."
         actions={<Segmented size="small" options={YEARS} value={year} onChange={setYear} />}
       />
       {plan.isPending ? (
@@ -59,11 +62,17 @@ function TaxPlanView({
   onShowProfile: () => void;
   onShowIncome: () => void;
 }) {
-  const accent = useAccents().orange;
+  const theme = useTheme();
+  const accents = useAccents();
+  const accent = accents.orange;
+  const { width: windowWidth } = useWindowDimensions();
+  const narrowNav = windowWidth < 430;
   const { federal, state } = plan;
   const save = useSaveTaxSettings(plan.year);
+  const [view, setView] = useState<TaxSubView>('overview');
   const [inputsOpen, setInputsOpen] = useState(() => JSON.stringify(plan.settings) === JSON.stringify(EMPTY_TAX_SETTINGS));
   const [inputsSaved, setInputsSaved] = useState(false);
+
   const contractorProjected = Math.round(plan.detected.projectedContractorDeposits);
   const showUseContractor = plan.missing.includes('income') && contractorProjected > 0;
   const unclear = plan.unclearAccounts;
@@ -73,6 +82,35 @@ function TaxPlanView({
       : plan.missing.includes('filingStatus')
         ? 'The estimate needs your filing status from your profile and earned income from Cash Flow → Income (W-2 pay is auto-estimated when paychecks are detected).'
         : 'Add your W-2 cash pay or self-employment profit under Cash Flow → Income (or enter them in Tax inputs below).';
+
+  const checklistSuggestionIds = new Set(plan.checklist.map((c) => c.suggestionId).filter((id): id is string => Boolean(id)));
+  const extraSuggestions = plan.suggestions.filter((s) => !checklistSuggestionIds.has(s.id));
+  const openChecklistCount = plan.checklist.filter((c) => !c.done).length;
+  const openActionCount = openChecklistCount + extraSuggestions.length;
+  const hasUrgentAction = plan.suggestions.some((s) => s.kind === 'warning');
+  const hasOverrides = JSON.stringify(plan.settings) !== JSON.stringify(EMPTY_TAX_SETTINGS);
+  const meta = checklistMeta(plan);
+  const countdownText =
+    meta.toYearEnd >= 0
+      ? meta.toYearEnd === 0
+        ? 'Year ends today'
+        : `${meta.toYearEnd} day${meta.toYearEnd === 1 ? '' : 's'} left`
+      : meta.nextDeadlineDays !== null
+        ? `${meta.nextDeadlineDays} days to next deadline`
+        : '';
+
+  const hasEstimate = Boolean(federal && plan.totalTax !== null);
+
+  const marginalCaption = federal
+    ? [
+        `Fed ${percent(federal.bracketRate)} ord`,
+        `${percent(federal.capitalGainsBracketRate)} LTCG`,
+        state && state.method !== 'none' ? `${state.state} ${percent(state.bracketRate)}` : null,
+        federal.niitRoom === 0 ? '+3.8% NIIT' : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : undefined;
 
   return (
     <>
@@ -112,43 +150,55 @@ function TaxPlanView({
         </Card>
       )}
 
-      {plan.missing.length > 0 && showsChecklist(plan) && (
-        <TaxChecklist plan={plan} onShowProfile={onShowProfile} onShowIncome={onShowIncome} />
-      )}
-
-      {plan.missing.length > 0 && !showsChecklist(plan) && (
-        <Card title="A couple of details first" subtitle={missingSubtitle}>
-          {showUseContractor && (
-            <ThemedText type="small" themeColor="textSecondary">
-              Detected {formatWholeCurrency(plan.detected.contractorDeposits)} in contractor deposits
-              {plan.elapsed < 1 ? ` (~${formatWholeCurrency(contractorProjected)}/yr pace)` : ''} before business expenses.
-            </ThemedText>
+      {plan.missing.length > 0 && (
+        <>
+          {showsChecklist(plan) ? (
+            <TaxChecklist plan={plan} onShowProfile={onShowProfile} onShowIncome={onShowIncome} />
+          ) : (
+            <Card title="A couple of details first" subtitle={missingSubtitle}>
+              {showUseContractor && (
+                <ThemedText type="small" themeColor="textSecondary">
+                  Detected {formatWholeCurrency(plan.detected.contractorDeposits)} in contractor deposits
+                  {plan.elapsed < 1 ? ` (~${formatWholeCurrency(contractorProjected)}/yr pace)` : ''} before business expenses.
+                </ThemedText>
+              )}
+              {save.isError && <ThemedText themeColor="negative">{save.error.message}</ThemedText>}
+              <View style={styles.buttons}>
+                {plan.missing.includes('filingStatus') && <Button label="Open profile" size="small" onPress={onShowProfile} />}
+                {plan.missing.includes('income') && (
+                  <Button
+                    label="Set earned income"
+                    size="small"
+                    variant={plan.missing.includes('filingStatus') ? 'secondary' : 'primary'}
+                    onPress={onShowIncome}
+                  />
+                )}
+                {showUseContractor && (
+                  <Button
+                    label={`Use detected (${formatWholeCurrency(contractorProjected)})`}
+                    variant="secondary"
+                    size="small"
+                    loading={save.isPending}
+                    onPress={() => save.mutate({ ...plan.settings, selfEmploymentIncome: contractorProjected })}
+                  />
+                )}
+              </View>
+            </Card>
           )}
-          {save.isError && <ThemedText themeColor="negative">{save.error.message}</ThemedText>}
-          <View style={styles.buttons}>
-            {plan.missing.includes('filingStatus') && <Button label="Open profile" size="small" onPress={onShowProfile} />}
-            {plan.missing.includes('income') && (
-              <Button
-                label="Set earned income"
-                size="small"
-                variant={plan.missing.includes('filingStatus') ? 'secondary' : 'primary'}
-                onPress={onShowIncome}
-              />
-            )}
-            {showUseContractor && (
-              <Button
-                label={`Use detected (${formatWholeCurrency(contractorProjected)})`}
-                variant="secondary"
-                size="small"
-                loading={save.isPending}
-                onPress={() => save.mutate({ ...plan.settings, selfEmploymentIncome: contractorProjected })}
-              />
-            )}
-          </View>
-        </Card>
+          {plan.harvest.length > 0 && <HarvestCard candidates={plan.harvest} />}
+          <TaxInputs
+            key={JSON.stringify(plan.settings)}
+            plan={plan}
+            open={inputsOpen}
+            onToggle={() => setInputsOpen((o) => !o)}
+            saved={inputsSaved}
+            onSaved={setInputsSaved}
+          />
+          <LimitationsAndNotesCard notes={plan.notes} />
+        </>
       )}
 
-      {federal && plan.totalTax !== null && (
+      {hasEstimate && federal && plan.totalTax !== null && (
         <>
           <TileRow>
             <StatTile
@@ -160,74 +210,262 @@ function TaxPlanView({
             <StatTile
               label="Marginal rate"
               value={percent(plan.marginalRate)}
-              caption={`${percent(federal.bracketRate)} federal bracket${state && state.method !== 'none' ? ` · ${percent(state.bracketRate)} ${state.state}` : ''}`}
+              caption={marginalCaption}
+              tip={{
+                title: 'Why rates differ by income type',
+                body: 'Ordinary income (wages, interest, short-term gains) is taxed in your ordinary federal bracket.\n\nLong-term gains and qualified dividends use lower 0% / 15% / 20% federal rates. Most states tax all gains at your ordinary state rate.',
+              }}
             />
             <StatTile
               label={plan.balanceDue === null ? 'At filing' : plan.balanceDue > 0 ? 'Projected to owe' : 'Projected refund'}
               value={plan.balanceDue === null ? '—' : formatWholeCurrency(Math.abs(plan.balanceDue))}
-              caption={plan.balanceDue === null ? 'Enter withholding below to see' : 'After withholding at this pace'}
+              tone={
+                plan.balanceDue === null
+                  ? undefined
+                  : plan.balanceDue > 1_000
+                    ? 'warning'
+                    : plan.balanceDue < 0
+                      ? 'positive'
+                      : undefined
+              }
+              caption={plan.balanceDue === null ? 'Tap to enter withholding' : 'After withholding at this pace'}
+              onPress={plan.balanceDue === null ? () => setView('inputs') : undefined}
             />
           </TileRow>
 
           {!state && (
-            <Card
-              title="Add your state to include state tax"
-              subtitle="Meld covers all 50 US states and DC. Set your state in Profile to add a state tax estimate (optional — leave blank for federal only).">
-              <View style={styles.buttons}>
-                <Button label="Set state in profile" size="small" variant="secondary" onPress={onShowProfile} />
-              </View>
-            </Card>
+            <View style={[styles.stateBanner, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+              <ThemedText type="small" themeColor="textSecondary" style={styles.stateBannerText}>
+                Add your US state in Profile to include state income tax across all 50 states and DC.
+              </ThemedText>
+              <Button label="Set state in profile" size="small" variant="secondary" onPress={onShowProfile} />
+            </View>
           )}
 
-          <TaxChecklist plan={plan} onShowProfile={onShowProfile} onShowIncome={onShowIncome} />
-
-          <Suggestions suggestions={plan.suggestions} />
-
-          <View style={styles.columns}>
-            <IncomeCard plan={plan} onShowIncome={onShowIncome} style={styles.half} />
-            <TaxCard plan={plan} style={styles.half} />
+          <View style={styles.navBar}>
+            <Segmented<TaxSubView>
+              scrollable
+              size={narrowNav ? 'small' : 'default'}
+              options={[
+                { value: 'overview', label: 'Overview' },
+                {
+                  value: 'actions',
+                  label: openActionCount > 0 ? `${narrowNav ? 'Actions' : 'Action plan'} (${openActionCount})` : narrowNav ? 'Actions' : 'Action plan',
+                  showDot: hasUrgentAction,
+                  activeColor: hasUrgentAction ? accents.orange.fg : undefined,
+                },
+                { value: 'inputs', label: 'Tax inputs', showDot: hasOverrides },
+              ]}
+              value={view}
+              onChange={setView}
+            />
+            {view === 'overview' && meta.totalCount > 0 && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setView('actions')}
+                style={({ hovered, pressed }) => [
+                  styles.statusPill,
+                  {
+                    backgroundColor: theme.backgroundElement,
+                    borderColor: hovered ? theme.tint : theme.border,
+                    opacity: pressed ? 0.75 : 1,
+                  },
+                ]}>
+                <ThemedText type="small" themeColor="textSecondary">
+                  {countdownText ? `${countdownText} · ` : ''}
+                  {meta.doneCount}/{meta.totalCount} done →
+                </ThemedText>
+              </Pressable>
+            )}
           </View>
 
-          <BracketLadder federal={federal} year={plan.federalTablesYear ?? plan.year} />
+          {view === 'overview' && (
+            <>
+              <TaxBracketExplorer plan={plan} onShowProfile={onShowProfile} />
+
+              <View style={styles.columns}>
+                <IncomeCard
+                  plan={plan}
+                  onShowIncome={onShowIncome}
+                  onEditInputs={() => setView('inputs')}
+                  style={styles.half}
+                />
+                <TaxCard plan={plan} style={styles.half} />
+              </View>
+
+              {(plan.checklist.length > 0 || extraSuggestions.length > 0 || plan.harvest.length > 0) && (
+                <ActionPlanPreview
+                  plan={plan}
+                  extraSuggestions={extraSuggestions}
+                  onOpenActions={() => setView('actions')}
+                />
+              )}
+
+              <LimitationsAndNotesCard notes={plan.notes} />
+            </>
+          )}
+
+          {view === 'actions' && (
+            <>
+              <TaxChecklist plan={plan} onShowProfile={onShowProfile} onShowIncome={onShowIncome} />
+              <Suggestions suggestions={extraSuggestions} hasChecklist={showsChecklist(plan)} />
+              {plan.harvest.length > 0 && <HarvestCard candidates={plan.harvest} />}
+              {!showsChecklist(plan) && extraSuggestions.length === 0 && plan.harvest.length === 0 && (
+                <Card
+                  title="Nothing left for this tax year"
+                  subtitle={`All ${plan.year} planning deadlines have passed and no extra checks apply.`}>
+                  {null}
+                </Card>
+              )}
+            </>
+          )}
+
+          {view === 'inputs' && (
+            <TaxInputs
+              key={JSON.stringify(plan.settings)}
+              plan={plan}
+              open={true}
+              standalone
+              saved={inputsSaved}
+              onSaved={setInputsSaved}
+            />
+          )}
         </>
       )}
-
-      {plan.harvest.length > 0 && <HarvestCard candidates={plan.harvest} />}
-
-      <TaxInputs
-        key={JSON.stringify(plan.settings)}
-        plan={plan}
-        open={inputsOpen}
-        onToggle={() => setInputsOpen((o) => !o)}
-        saved={inputsSaved}
-        onSaved={setInputsSaved}
-      />
-
-      <LimitationsCard />
-
-      {plan.notes.length > 0 && (
-        <View style={styles.notes}>
-          {plan.notes.map((n) => (
-            <ThemedText key={n} type="small" themeColor="textSecondary">
-              {n}
-            </ThemedText>
-          ))}
-        </View>
-      )}
     </>
+  );
+}
+
+function ActionPlanPreview({
+  plan,
+  extraSuggestions,
+  onOpenActions,
+}: {
+  plan: TaxPlan;
+  extraSuggestions: TaxSuggestion[];
+  onOpenActions: () => void;
+}) {
+  const theme = useTheme();
+  const accents = useAccents();
+  const toggle = useSetChecklistDone(plan.year);
+  const meta = checklistMeta(plan);
+  const openItems = plan.checklist.filter((c) => !c.done);
+  const warnings = extraSuggestions.filter((s) => s.kind === 'warning');
+
+  const maxRows = 4;
+  const shownWarnings = warnings.slice(0, maxRows);
+  const shownChecklist = openItems.slice(0, Math.max(0, maxRows - shownWarnings.length));
+  const remainingCount = Math.max(0, openItems.length - shownChecklist.length) + Math.max(0, extraSuggestions.length - shownWarnings.length);
+  const lossTotal = plan.harvest.reduce((sum, h) => sum + Math.max(0, -h.gain), 0);
+
+  const subtitleParts: string[] = [];
+  if (meta.toYearEnd >= 0) subtitleParts.push(`${meta.toYearEnd} day${meta.toYearEnd === 1 ? '' : 's'} left in ${plan.year}`);
+  else if (meta.nextDeadlineDays !== null) subtitleParts.push(`${meta.nextDeadlineDays} days to next deadline`);
+  if (meta.totalCount > 0) subtitleParts.push(`${meta.doneCount} of ${meta.totalCount} done`);
+  else if (extraSuggestions.length > 0) subtitleParts.push(`${extraSuggestions.length} planning check${extraSuggestions.length === 1 ? '' : 's'}`);
+
+  return (
+    <Card
+      title="Action plan"
+      subtitle={subtitleParts.join(' · ') || 'Upcoming tax deadlines and moves'}
+      action={<Button label="Open action plan" variant="secondary" size="small" onPress={onOpenActions} />}>
+      <View>
+        {shownWarnings.map((w) => (
+          <Pressable
+            key={`warn-${w.id}`}
+            accessibilityRole="button"
+            onPress={onOpenActions}
+            style={({ hovered, pressed }) => [
+              styles.previewRow,
+              { borderTopColor: theme.border },
+              hovered && { opacity: 0.85 },
+              pressed && { opacity: 0.7 },
+            ]}>
+            <View style={[styles.previewBadge, { backgroundColor: accents.orange.bg }]}>
+              <Icon name="info" size={14} color={accents.orange.fg} />
+            </View>
+            <View style={styles.previewText}>
+              <ThemedText type="smallBold" numberOfLines={1}>
+                {w.title}
+              </ThemedText>
+              <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+                Needs attention · see details in Action plan
+              </ThemedText>
+            </View>
+            <Icon name="chevronRight" size={16} themeColor="textSecondary" />
+          </Pressable>
+        ))}
+
+        {shownChecklist.map((item) => (
+          <View key={item.id} style={[styles.previewRow, { borderTopColor: theme.border }]}>
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: item.done }}
+              accessibilityLabel={item.title}
+              hitSlop={8}
+              onPress={() => toggle.mutate({ id: item.id, done: !item.done })}
+              style={[
+                styles.previewCheck,
+                {
+                  borderColor: item.done ? accents.green.fg : theme.textSecondary,
+                  backgroundColor: item.done ? accents.green.fg : 'transparent',
+                },
+              ]}>
+              {item.done && <Icon name="check" size={13} color={theme.background} strokeWidth={2.5} />}
+            </Pressable>
+            <View style={styles.previewText}>
+              <ThemedText type="smallBold" numberOfLines={1}>
+                {item.title}
+              </ThemedText>
+              <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+                {item.dueLabel} · {formatDate(item.due)}
+              </ThemedText>
+            </View>
+            {item.impact !== null && item.impact > 0 && (
+              <View style={[styles.savePill, { backgroundColor: accents.green.bg }]}>
+                <ThemedText type="smallBold" style={{ color: accents.green.fg }}>
+                  Saves ~{formatWholeCurrency(item.impact)}
+                </ThemedText>
+              </View>
+            )}
+          </View>
+        ))}
+
+        {shownWarnings.length === 0 && shownChecklist.length === 0 && (
+          <ThemedText type="small" themeColor="textSecondary">
+            {meta.totalCount > 0 && meta.doneCount === meta.totalCount
+              ? `All ${meta.totalCount} checklist items ticked off.`
+              : 'Review planning checks and harvestable holdings in the Action plan tab.'}
+          </ThemedText>
+        )}
+      </View>
+
+      {(remainingCount > 0 || lossTotal > 0) && (
+        <ThemedText type="small" themeColor="textSecondary">
+          {[
+            remainingCount > 0 ? `+${remainingCount} more item${remainingCount === 1 ? '' : 's'}` : null,
+            lossTotal > 0 ? `${formatWholeCurrency(lossTotal)} unrealized losses to review` : null,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </ThemedText>
+      )}
+    </Card>
   );
 }
 
 const ICONS = { warning: 'info', save: 'sparkles', info: 'info' } as const;
 const ACCENTS = { warning: 'orange', save: 'green', info: 'blue' } as const;
 
-function Suggestions({ suggestions }: { suggestions: TaxSuggestion[] }) {
+function Suggestions({ suggestions, hasChecklist }: { suggestions: TaxSuggestion[]; hasChecklist: boolean }) {
   if (!suggestions.length) return null;
   return (
     <View style={styles.suggestions}>
-      <ThemedText type="cardTitle">Common planning checks</ThemedText>
+      <ThemedText type="cardTitle">{hasChecklist ? 'Other planning checks' : 'Common planning checks'}</ThemedText>
       <ThemedText type="small" themeColor="textSecondary">
-        Simple rules applied to your numbers for common W-2 and investment moves—estimates only, not tax advice. Confirm with tax software or a CPA before acting.
+        {hasChecklist
+          ? 'Additional checks without a year-end checklist deadline — estimates only, not tax advice.'
+          : 'Simple rules applied to your numbers for common W-2 and investment moves—estimates only, not tax advice. Confirm with tax software or a CPA before acting.'}
       </ThemedText>
       {suggestions.map((s) => (
         <InsightCallout
@@ -244,8 +482,19 @@ function Suggestions({ suggestions }: { suggestions: TaxSuggestion[] }) {
   );
 }
 
-function IncomeCard({ plan, onShowIncome, style }: { plan: TaxPlan; onShowIncome: () => void; style?: object }) {
+function IncomeCard({
+  plan,
+  onShowIncome,
+  onEditInputs,
+  style,
+}: {
+  plan: TaxPlan;
+  onShowIncome: () => void;
+  onEditInputs: () => void;
+  style?: object;
+}) {
   const theme = useTheme();
+  const viz = useVizColors();
   const save = useSaveTaxSettings(plan.year);
   const income = plan.income!;
   const d = plan.detected;
@@ -275,7 +524,8 @@ function IncomeCard({ plan, onShowIncome, style }: { plan: TaxPlan; onShowIncome
           : undefined;
   const showWagesRow = income.wages !== 0 || d.paychecks > 0 || plan.incomeSources.wages !== 'none';
 
-  const rows: [string, number, string?, boolean?][] = [
+  type IncomeRow = [string, number, string?, boolean?];
+  const ordinaryRows: IncomeRow[] = [
     ['Wages', income.wages, wagesNote, showWagesRow],
     [
       'RSU vesting',
@@ -288,23 +538,48 @@ function IncomeCard({ plan, onShowIncome, style }: { plan: TaxPlan; onShowIncome
       plan.incomeSources.selfEmployment === 'override' ? `${plan.year} override` : 'From Income baseline',
     ],
     ['Interest', income.interest, `${formatWholeCurrency(d.interest)} so far`],
-    ['Qualified dividends', income.qualifiedDividends, `${formatWholeCurrency(d.qualifiedDividends)} so far, taxable accounts`],
     ['Ordinary dividends', income.ordinaryDividends, `${formatWholeCurrency(d.ordinaryDividends)} so far`],
     [
       'Short-term gains',
       income.shortTermGains,
       plan.settings.realizedGainsOverride ? 'From your broker' : `${signed(d.realizedShortTerm)} realized`,
     ],
-    [
-      'Long-term gains',
-      income.longTermGains,
-      plan.settings.realizedGainsOverride
-        ? 'From your broker, plus fund distributions'
-        : `${signed(d.realizedLongTerm)} realized, ${formatWholeCurrency(d.capitalGainDistributions)} fund distributions`,
-    ],
+    ...(income.longTermGains < 0
+      ? [
+          [
+            'Long-term losses',
+            income.longTermGains,
+            plan.settings.realizedGainsOverride
+              ? 'From your broker, plus fund distributions'
+              : `${signed(d.realizedLongTerm)} realized, ${formatWholeCurrency(d.capitalGainDistributions)} fund distributions`,
+          ] as IncomeRow,
+        ]
+      : []),
     ['Other income', income.other],
     ['HSA (deducted)', -income.hsa],
   ];
+
+  const preferentialRows: IncomeRow[] = [
+    ['Qualified dividends', income.qualifiedDividends, `${formatWholeCurrency(d.qualifiedDividends)} so far, taxable accounts`],
+    ...(income.longTermGains > 0
+      ? [
+          [
+            'Long-term gains',
+            income.longTermGains,
+            plan.settings.realizedGainsOverride
+              ? 'From your broker, plus fund distributions'
+              : `${signed(d.realizedLongTerm)} realized, ${formatWholeCurrency(d.capitalGainDistributions)} fund distributions`,
+          ] as IncomeRow,
+        ]
+      : []),
+  ];
+
+  const visibleOrdinary = ordinaryRows.filter(([, amount, , force]) => force || amount !== 0);
+  const visiblePreferential = preferentialRows.filter(([, amount, , force]) => force || amount !== 0);
+  const hasBothGroups = visibleOrdinary.length > 0 && visiblePreferential.length > 0;
+  const ordSum = visibleOrdinary.reduce((s, [, a]) => s + a, 0);
+  const prefSum = visiblePreferential.reduce((s, [, a]) => s + a, 0);
+  const showOrdinarySubtotal = hasBothGroups && Math.abs(ordSum + prefSum - plan.federal!.agi) <= 2;
 
   const comparisonParts = [
     !showPaycheckMismatchStrip && d.paychecks > 0 ? `${formatWholeCurrency(d.paychecks)} of paychecks` : null,
@@ -312,13 +587,40 @@ function IncomeCard({ plan, onShowIncome, style }: { plan: TaxPlan; onShowIncome
   ].filter(Boolean);
 
   return (
-    <Card title={`Income for ${plan.year}`} subtitle={projected ? `Projected for the full year from what’s in through ${formatDate(plan.asOf)}` : undefined} style={style}>
+    <Card
+      title={`Income for ${plan.year}`}
+      subtitle={projected ? `Projected for the full year from what’s in through ${formatDate(plan.asOf)}` : undefined}
+      action={<Button label="Edit inputs" variant="secondary" size="small" onPress={onEditInputs} />}
+      style={style}>
       <View>
-        {rows
-          .filter(([, amount, , force]) => force || amount !== 0)
-          .map(([label, amount, note]) => (
-            <Line key={label} label={label} value={signed(amount)} note={note} />
-          ))}
+        {hasBothGroups && (
+          <View style={styles.groupHeading}>
+            <View style={[styles.groupDot, { backgroundColor: viz.series1 }]} />
+            <ThemedText type="smallBold" themeColor="textSecondary">
+              Ordinary income
+            </ThemedText>
+          </View>
+        )}
+        {visibleOrdinary.map(([label, amount, note]) => (
+          <Line key={label} label={label} value={signed(amount)} note={note} />
+        ))}
+        {showOrdinarySubtotal && <Line label="Ordinary subtotal" value={signed(ordSum)} strong />}
+
+        {visiblePreferential.length > 0 && (
+          <>
+            <View style={[styles.groupHeading, hasBothGroups && styles.groupHeadingSpaced]}>
+              <View style={[styles.groupDot, { backgroundColor: viz.categorical[2] }]} />
+              <ThemedText type="smallBold" themeColor="textSecondary">
+                Long-term gains & qualified dividends
+              </ThemedText>
+            </View>
+            {visiblePreferential.map(([label, amount, note]) => (
+              <Line key={label} label={label} value={signed(amount)} note={note} />
+            ))}
+            {hasBothGroups && <Line label="Long-term & qual. div. subtotal" value={signed(prefSum)} strong />}
+          </>
+        )}
+
         <Line label="Federal AGI" value={formatWholeCurrency(plan.federal!.agi)} strong />
       </View>
       {showContractorStrip && (
@@ -370,40 +672,56 @@ function IncomeCard({ plan, onShowIncome, style }: { plan: TaxPlan; onShowIncome
 function TaxCard({ plan, style }: { plan: TaxPlan; style?: object }) {
   const f = plan.federal!;
   const s = plan.state;
-  const parts: [string, number][] = [
+  const showZeroLtcgRow = f.preferentialIncome > 0 && f.capitalGainsTax === 0;
+  const parts: [string, number, string?, boolean?][] = [
     ['Ordinary income tax', f.ordinaryTax],
-    ['Capital gains and qualified dividends', f.capitalGainsTax],
+    [
+      'Capital gains and qualified dividends',
+      f.capitalGainsTax,
+      showZeroLtcgRow ? 'Taxed at 0% federal' : undefined,
+      showZeroLtcgRow,
+    ],
     ['Net investment income tax', f.netInvestmentIncomeTax],
     ['Additional Medicare tax', f.additionalMedicareTax],
     ['Self-employment tax', f.selfEmploymentTax],
     ['Child tax credit', -f.childTaxCredit],
   ];
+  const taxableNote =
+    f.preferentialIncome > 0
+      ? `${formatWholeCurrency(f.ordinaryIncome)} ordinary · ${formatWholeCurrency(f.preferentialIncome)} long-term/qual. div`
+      : undefined;
+  const stateNote = s
+    ? s.method === 'none'
+      ? 'No state income tax on wages'
+      : s.method === 'flat'
+        ? `Your ${percent(s.bracketRate)} custom state/local rate on federal AGI`
+        : [
+            `On ${formatWholeCurrency(s.taxableIncome)} taxable`,
+            s.hsaAddedBack > 0 ? `+ ${formatWholeCurrency(s.hsaAddedBack)} HSA add-back` : null,
+            s.tablesYear ? `${s.tablesYear} brackets` : null,
+          ]
+            .filter(Boolean)
+            .join(' · ')
+    : undefined;
+
   return (
     <Card title="How it adds up" subtitle={plan.federalTablesYear ? `Using ${plan.federalTablesYear} federal tables` : undefined} style={style}>
       <View>
         <Line label={f.itemized ? 'Itemized deductions' : 'Standard deduction'} value={signed(-f.deduction)} />
-        <Line label="Taxable income" value={formatWholeCurrency(f.taxableIncome)} strong />
+        <Line label="Taxable income" value={formatWholeCurrency(f.taxableIncome)} note={taxableNote} strong />
         {parts
-          .filter(([, amount]) => amount !== 0)
-          .map(([label, amount]) => (
-            <Line key={label} label={label} value={signed(amount)} />
+          .filter(([, amount, , force]) => force || amount !== 0)
+          .map(([label, amount, note]) => (
+            <Line key={label} label={label} value={signed(amount)} note={note} />
           ))}
         <Line label="Federal tax" value={formatWholeCurrency(f.total)} strong />
         {s && (
-          <>
-            <Line
-              label={`${s.state} tax`}
-              value={formatWholeCurrency(s.total)}
-              note={
-                s.method === 'none'
-                  ? 'No state income tax on wages'
-                  : s.method === 'flat'
-                    ? `Your ${percent(s.bracketRate)} custom state/local rate on federal AGI`
-                    : `On ${formatWholeCurrency(s.taxableIncome)} taxable${s.tablesYear ? `, ${s.tablesYear} brackets` : ''}`
-              }
-              strong
-            />
-          </>
+          <Line
+            label={`${s.state} tax`}
+            value={formatWholeCurrency(s.total)}
+            note={stateNote}
+            strong
+          />
         )}
         <Line label="Total" value={formatWholeCurrency(plan.totalTax)} strong />
       </View>
@@ -427,53 +745,6 @@ function Line({ label, value, note, strong }: { label: string; value: string; no
         {value}
       </ThemedText>
     </View>
-  );
-}
-
-/** Each federal bracket, filled as far as your ordinary income reaches. */
-function BracketLadder({ federal, year }: { federal: FederalTax; year: number }) {
-  const viz = useVizColors();
-  const theme = useTheme();
-  const shown = federal.brackets.filter((b, i) => b.taxed > 0 || federal.brackets[i - 1]?.taxed);
-  return (
-    <Card
-      title="Where your income lands"
-      subtitle={`${year} federal brackets for ordinary income. Long-term gains and qualified dividends stack on top at 0/15/20%.`}>
-      <View style={styles.ladder}>
-        {shown.map((b) => {
-          const width = b.upTo === null ? null : b.upTo - b.from;
-          const fill = width === null ? (b.taxed > 0 ? 1 : 0) : b.taxed / width;
-          const current = b.rate === federal.bracketRate;
-          const range = b.upTo === null ? `over ${formatWholeCurrency(b.from)}` : `${formatWholeCurrency(b.from)}–${formatWholeCurrency(b.upTo)}`;
-          return (
-            <View
-              key={b.rate}
-              style={styles.rung}
-              accessible
-              accessibilityLabel={`${percent(b.rate)} bracket, ${range}: ${formatWholeCurrency(b.taxed)} of your income`}>
-              <ThemedText type={current ? 'smallBold' : 'small'} style={styles.rate}>
-                {percent(b.rate)}
-              </ThemedText>
-              <View style={[styles.track, { backgroundColor: viz.track }]}>
-                <View style={[styles.fill, { width: `${Math.min(1, fill) * 100}%`, backgroundColor: viz.series1 }]} />
-              </View>
-              <ThemedText type="small" themeColor="textSecondary" style={styles.range} numberOfLines={1}>
-                {range}
-              </ThemedText>
-              <ThemedText type={current ? 'smallBold' : 'small'} style={styles.num}>
-                {formatWholeCurrency(b.taxed)}
-              </ThemedText>
-            </View>
-          );
-        })}
-      </View>
-      <ThemedText type="small" themeColor="textSecondary" style={{ borderTopColor: theme.border }}>
-        {federal.bracketRoom === null
-          ? 'You’re in the top bracket.'
-          : `${formatWholeCurrency(federal.bracketRoom)} more ordinary income stays in the ${percent(federal.bracketRate)} bracket.`}
-        {federal.zeroRateGainRoom > 0 ? ` Up to ${formatWholeCurrency(federal.zeroRateGainRoom)} of long-term gains would be taxed at 0%.` : ''}
-      </ThemedText>
-    </Card>
   );
 }
 
@@ -531,12 +802,14 @@ function TaxInputs({
   plan,
   open,
   onToggle,
+  standalone,
   saved,
   onSaved,
 }: {
   plan: TaxPlan;
   open: boolean;
-  onToggle: () => void;
+  onToggle?: () => void;
+  standalone?: boolean;
   saved: boolean;
   onSaved: (v: boolean) => void;
 }) {
@@ -628,12 +901,14 @@ function TaxInputs({
     </Row>
   );
 
+  const expanded = standalone || open;
+
   return (
     <Card
       title={`Tax inputs for ${plan.year}`}
       subtitle="Overrides for this tax year and inputs Meld can’t see in your accounts. Leave blank to use your Profile or auto-detected figures."
-      action={<Button label={open ? 'Hide' : 'Edit'} variant="secondary" size="small" onPress={onToggle} />}>
-      {open && (
+      action={!standalone && onToggle ? <Button label={open ? 'Hide' : 'Edit'} variant="secondary" size="small" onPress={onToggle} /> : undefined}>
+      {expanded && (
         <>
           <ThemedText type="smallBold">Income and pre-tax savings</ThemedText>
           {fields('earned')}
@@ -686,22 +961,44 @@ function TaxInputs({
 const LIMITATIONS = [
   ['Pass-through & business filings', 'K-1s (partnerships, S-corps, trusts), Schedule C business expenses, QBI (§199A), and rental depreciation or passive loss rules.'],
   ['Complex investments & equity', 'REIT §199A or return-of-capital splits, AMT, ISOs / ESPP dispositions, prior-year capital loss carryforwards, and specific broker tax lots (Meld estimates average cost).'],
-  ['Local & specialized state rules', 'City and county income taxes (NYC, Maryland counties, PA/OH/IN locals — use the custom rate override above), multi-state returns, state-specific credits/deductions, and Washington’s capital gains tax.'],
+  ['Local & specialized state rules', 'City and county income taxes (NYC, Maryland counties, PA/OH/IN locals — use the custom rate override in Tax inputs), multi-state returns, state-specific credits/deductions, and Washington’s capital gains tax.'],
   ['Non-US tax systems', 'Meld models US federal and state income taxes only.'],
 ] as const;
 
-function LimitationsCard() {
+function LimitationsAndNotesCard({ notes }: { notes: string[] }) {
+  const theme = useTheme();
+  const [open, setOpen] = useState(false);
+  const summary = [
+    `${LIMITATIONS.length} limitations`,
+    notes.length > 0 ? `${notes.length} calculation note${notes.length === 1 ? '' : 's'}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
   return (
     <Card
-      title="What this simple estimate doesn’t cover"
-      subtitle="If any of these apply to your return, treat Meld’s numbers as rough context and use tax software or a CPA.">
-      <View style={styles.limitations}>
-        {LIMITATIONS.map(([title, body]) => (
-          <ThemedText key={title} type="small" themeColor="textSecondary">
-            • <ThemedText type="smallBold">{title}:</ThemedText> {body}
-          </ThemedText>
-        ))}
-      </View>
+      title="Assumptions & what’s not covered"
+      subtitle={open ? 'Treat Meld’s numbers as rough context and use tax software or a CPA for complex filings.' : summary}
+      action={<Button label={open ? 'Hide' : 'Show'} variant="secondary" size="small" onPress={() => setOpen((o) => !o)} />}>
+      {open && (
+        <View style={styles.limitations}>
+          {LIMITATIONS.map(([title, body]) => (
+            <ThemedText key={title} type="small" themeColor="textSecondary">
+              • <ThemedText type="smallBold">{title}:</ThemedText> {body}
+            </ThemedText>
+          ))}
+          {notes.length > 0 && (
+            <View style={[styles.notesSection, { borderTopColor: theme.border }]}>
+              <ThemedText type="smallBold">How these numbers were estimated</ThemedText>
+              {notes.map((n) => (
+                <ThemedText key={n} type="small" themeColor="textSecondary">
+                  • {n}
+                </ThemedText>
+              ))}
+            </View>
+          )}
+        </View>
+      )}
     </Card>
   );
 }
@@ -710,6 +1007,69 @@ const styles = StyleSheet.create({
   columns: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: Spacing.three },
   half: { flexGrow: 1, flexShrink: 1, flexBasis: 420, maxWidth: '100%', minWidth: 0 },
   suggestions: { gap: Spacing.two },
+  navBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
+  statusPill: {
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.one + 2,
+    borderRadius: Spacing.five,
+    borderWidth: 1,
+  },
+  stateBanner: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+    borderRadius: Spacing.three,
+    borderWidth: 1,
+  },
+  stateBannerText: { flex: 1, minWidth: 200 },
+  previewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+    paddingVertical: Spacing.two,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  previewBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewCheck: {
+    width: 20,
+    height: 20,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewText: { flex: 1, minWidth: 0, gap: 1 },
+  savePill: {
+    paddingHorizontal: Spacing.two,
+    paddingVertical: 2,
+    borderRadius: Spacing.four,
+  },
+  groupHeading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    paddingBottom: Spacing.one,
+  },
+  groupHeadingSpaced: {
+    paddingTop: Spacing.three,
+  },
+  groupDot: { width: 8, height: 8, borderRadius: 4 },
   line: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -719,12 +1079,6 @@ const styles = StyleSheet.create({
   },
   lineLabel: { flex: 1, minWidth: 0, gap: Spacing.half },
   num: { minWidth: 84, textAlign: 'right', fontVariant: ['tabular-nums'] },
-  ladder: { gap: Spacing.two },
-  rung: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  rate: { width: 44 },
-  track: { flex: 1, height: 8, borderRadius: 4, overflow: 'hidden' },
-  fill: { height: '100%', borderRadius: 4 },
-  range: { width: 150, textAlign: 'right' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.three },
   unclearBanner: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.two + Spacing.half },
@@ -732,5 +1086,5 @@ const styles = StyleSheet.create({
   unclearBody: { flex: 1, minWidth: 0, gap: Spacing.two },
   depositStrip: { gap: Spacing.two, padding: Spacing.three, borderRadius: Spacing.three, borderWidth: 1 },
   limitations: { gap: Spacing.one },
-  notes: { gap: Spacing.one },
+  notesSection: { gap: Spacing.one, marginTop: Spacing.two, paddingTop: Spacing.two, borderTopWidth: StyleSheet.hairlineWidth },
 });

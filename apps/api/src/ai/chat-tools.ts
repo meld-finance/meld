@@ -575,10 +575,15 @@ export function createChatTools(db: Db): ChatTool[] {
       run: async ({ year, includeDetails }) => {
         const plan = await getTaxPlan(db, year ?? Number(localDate().slice(0, 4)));
         if (includeDetails) return plan;
-        const federal = plan.federal ? (({ brackets: _b, ...rest }) => rest)(plan.federal) : null;
+        const federal = plan.federal
+          ? (({ brackets: _b, capitalGainsBrackets: _cgb, ...rest }) => rest)(plan.federal)
+          : null;
+        const state = plan.state ? (({ brackets: _sb, ...rest }) => rest)(plan.state) : null;
+        const { calcInputs: _ci, ...summaryPlan } = plan;
         return {
-          ...plan,
+          ...summaryPlan,
           federal,
+          state,
           suggestions: plan.suggestions.map(({ id, kind, title, impact }) => ({ id, kind, title, impact })),
           checklist: plan.checklist.map(({ id, due, dueLabel, title, impact, general, done }) => ({
             id,

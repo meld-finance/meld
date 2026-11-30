@@ -4,19 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tax — Meld Docs</title>
-<meta name="description" content="Federal and state estimates, realized gains, contribution room, and harvest suggestions.">
+<meta name="description" content="Federal and state estimates, interactive bracket maps, capital gains simulator, and year-end checks.">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Meld Docs">
 <meta property="og:url" content="https://meld-finance.github.io/meld/docs/features/tax/">
 <meta property="og:title" content="Tax — Meld Docs">
-<meta property="og:description" content="Federal and state estimates, realized gains, contribution room, and harvest suggestions.">
+<meta property="og:description" content="Federal and state estimates, interactive bracket maps, capital gains simulator, and year-end checks.">
 <meta property="og:image" content="https://meld-finance.github.io/meld/social-preview.png">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta property="og:image:alt" content="Meld — Your whole financial picture. No subscription, no cloud.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Tax — Meld Docs">
-<meta name="twitter:description" content="Federal and state estimates, realized gains, contribution room, and harvest suggestions.">
+<meta name="twitter:description" content="Federal and state estimates, interactive bracket maps, capital gains simulator, and year-end checks.">
 <meta name="twitter:image" content="https://meld-finance.github.io/meld/social-preview.png">
 <meta name="theme-color" content="#1a7fe6">
 <link rel="icon" type="image/svg+xml" href="../../../logo.svg">
@@ -111,9 +111,9 @@
           <span aria-current="page">Tax</span>
         </nav>
         <h1>Tax</h1>
-        <p class="doc-summary">Federal and state estimates, realized gains, contribution room, and harvest suggestions.</p>
+        <p class="doc-summary">Federal and state estimates, interactive bracket maps, capital gains simulator, and year-end checks.</p>
         <div class="doc-meta">
-          <span class="doc-meta-pill">5 min read</span>
+          <span class="doc-meta-pill">6 min read</span>
           <a class="edit-link" href="https://github.com/meld-finance/meld/blob/main/docs/features/tax.md">View docs/features/tax.md on GitHub ↗</a>
         </div>
       </div>
@@ -122,6 +122,7 @@
         <nav aria-label="On this page">
           <a class="depth-2" href="#where-to-find-it">Where to find it</a>
           <a class="depth-2" href="#the-estimate">The estimate</a>
+          <a class="depth-2" href="#tax-brackets--capital-gains">Tax brackets &amp; capital gains</a>
           <a class="depth-2" href="#income-and-gains">Income and gains</a>
           <a class="depth-2" href="#tax-inputs">Tax inputs</a>
           <a class="depth-2" href="#tables">Tables</a>
@@ -130,9 +131,9 @@
         </nav>
       </details>
       <div class="prose">
-        <p>Get a simple ballpark estimate of this year's (or last year's) US federal and state income tax across all 50 US states and DC, see where you land in the brackets, and review common year-end planning checks.</p>
+        <p>Get a simple ballpark estimate of this year's (or last year's) US federal and state income tax across all 50 US states and DC, see where your income and capital gains land in federal and state brackets, test extra gains before you sell, and review common year-end planning checks.</p>
 
-<p><a class="doc-figure" href="../../images/features/tax.png" target="_blank" rel="noopener"><img src="../../images/features/tax.png" alt="Tax plan with rates and suggestions" loading="lazy"></a></p>
+<p><a class="doc-figure" href="../../images/features/tax.png" target="_blank" rel="noopener"><img src="../../images/features/tax.png" alt="Tax overview with headline rates, capital gains simulator, and federal and state bracket maps" loading="lazy"></a></p>
 
 <h2 id="where-to-find-it">Where to find it<a class="heading-anchor" href="#where-to-find-it" aria-label="Link to Where to find it">#</a></h2>
 
@@ -144,9 +145,27 @@
 
 <h2 id="the-estimate">The estimate<a class="heading-anchor" href="#the-estimate" aria-label="Link to The estimate">#</a></h2>
 
-<p><strong>Plan → Tax</strong> gives a simple ballpark estimate of this year's (or last year's) US federal and state income tax: effective and marginal rates, where your income lands in the brackets, and what you're on track to owe or get back. It is built for straightforward US W-2 and investment situations—it's a simple estimate, not tax advice and not a return.</p>
+<p><strong>Plan → Tax</strong> gives a simple ballpark estimate of this year's (or last year's) US federal and state income tax: effective and marginal rates, proportional federal and state bracket maps, an interactive capital-gains capture preview, and what you're on track to owe or get back. It is built for straightforward US W-2 and investment situations. It is a simple estimate, not tax advice and not a return.</p>
 
 <p>If you set your US state under <strong>Plan → Profile</strong>, Meld estimates state tax for all 50 states and DC using built-in 2025/2026 state rules (no-income-tax states, flat-rate states, or progressive brackets). State is optional; leave it unset for federal only.</p>
+
+<p>Once an estimate is available, <strong>Plan → Tax</strong> splits into three tabs so key numbers stay at the top:</p>
+
+<ul>
+<li><strong>Overview:</strong> Headline tax KPIs, the interactive <strong>Tax brackets &amp; capital gains</strong> explorer, side-by-side <strong>Income</strong> (grouped into ordinary vs. preferential long-term/qualified dividend streams) and <strong>How it adds up</strong> cards, a compact <strong>Action plan</strong> preview card, and collapsible assumptions/notes.</li>
+<li><strong>Action plan:</strong> Your dated year-end checklist (with progress bar and a <strong>To do / All</strong> filter once items are checked off), additional non-deadline planning checks (deduplicated from the checklist), and taxable <strong>Holdings with losses</strong> for tax-loss harvesting.</li>
+<li><strong>Tax inputs:</strong> Per-year overrides for W-2 pay, self-employment profit, pre-tax deferrals, withholding, estimated payments, itemized deductions, broker realized gains, and custom state/local tax rates.</li>
+</ul>
+
+<h2 id="tax-brackets--capital-gains">Tax brackets &amp; capital gains<a class="heading-anchor" href="#tax-brackets--capital-gains" aria-label="Link to Tax brackets &amp; capital gains">#</a></h2>
+
+<p>The <strong>Tax brackets &amp; capital gains</strong> explorer shows how income stacks across federal and state brackets:</p>
+
+<ul>
+<li><strong>Proportional federal bracket map:</strong> Ordinary income (wages, RSU vesting, self-employment, interest, ordinary dividends, and short-term capital gains) fills the 10%–37% brackets from left to right. Long-term capital gains and qualified dividends stack on top and are taxed on the aligned <strong>0% / 15% / 20%</strong> federal tiers (plus the <strong>3.8% NIIT</strong> surtax above $250K MAGI joint / $200K single, shown as <strong>18.8%</strong> / <strong>23.8%</strong>). Hover or tap any bar segment, vertical bracket boundary pin, or track label to inspect exact cutoffs and rules.</li>
+<li><strong>State bracket map:</strong> Shows your state taxable income (including HSA add-backs in nonconforming states like CA and NJ and state deductions/exemptions) across state brackets, noting when your state taxes capital gains as ordinary income, at a flat rate, or not at all.</li>
+<li><strong>Test capturing more gains:</strong> Add simulated <strong>Long-term (&gt;1 yr)</strong> and <strong>Short-term (≤1 yr)</strong> gains simultaneously (or use presets like <strong>Fill 0% Fed</strong>, <strong>Before 3.8% NIIT</strong>, or your current state bracket ceiling) to preview the live dollar/rate effect, plain-English explanations, and side-by-side <strong>Current</strong> vs. <strong>With test</strong> bracket comparison columns without changing your saved inputs.</li>
+</ul>
 
 <h2 id="income-and-gains">Income and gains<a class="heading-anchor" href="#income-and-gains" aria-label="Link to Income and gains">#</a></h2>
 
@@ -233,6 +252,7 @@
     <ul class="toc-list">
       <li><a class="toc-link depth-2" href="#where-to-find-it">Where to find it</a></li>
           <li><a class="toc-link depth-2" href="#the-estimate">The estimate</a></li>
+          <li><a class="toc-link depth-2" href="#tax-brackets--capital-gains">Tax brackets &amp; capital gains</a></li>
           <li><a class="toc-link depth-2" href="#income-and-gains">Income and gains</a></li>
           <li><a class="toc-link depth-2" href="#tax-inputs">Tax inputs</a></li>
           <li><a class="toc-link depth-2" href="#tables">Tables</a></li>

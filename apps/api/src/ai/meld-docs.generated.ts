@@ -441,7 +441,7 @@ export const MELD_DOC_GUIDES: readonly MeldDocGuide[] = [
   {
     "slug": "features/tax",
     "title": "Tax",
-    "description": "Federal and state estimates, realized gains, contribution room, and harvest suggestions.",
+    "description": "Federal and state estimates, interactive bracket maps, capital gains simulator, and year-end checks.",
     "sourcePath": "docs/features/tax.md",
     "sections": [
       {
@@ -455,6 +455,10 @@ export const MELD_DOC_GUIDES: readonly MeldDocGuide[] = [
       {
         "id": "features/tax#the-estimate",
         "heading": "The estimate"
+      },
+      {
+        "id": "features/tax#tax-brackets--capital-gains",
+        "heading": "Tax brackets & capital gains"
       },
       {
         "id": "features/tax#income-and-gains",
@@ -908,7 +912,7 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "doc": "features",
     "docTitle": "Overview",
     "heading": "Guides",
-    "content": "| Guide | What it's for |\n| --- | --- |\n| [Demo data & tour](features/demo.md) | Look around with the Rivera household and the product tour |\n| [Linking accounts](features/accounts.md) | Connect banks with Plaid, sync, reconnect, Sandbox |\n| [Home, cash flow & budgets](features/home-and-spending.md) | Net worth, cash flow, income, categories, rules, budgets |\n| [Recurring, autopay & alerts](features/recurring-and-alerts.md) | Subscriptions, bills, autopay coverage, ntfy push |\n| [Cash & emergency fund](features/cash.md) | Liquid cash, APYs, runway, idle-cash nudges |\n| [Investments & loans](features/investments.md) | Holdings, performance, exposure, RSU equity, loan payoff |\n| [Retirement](features/retirement.md) | Today's-dollar projections, Simple & tax-aware Detailed mode, RMDs, Roth conversions, Social Security |\n| [Tax](features/tax.md) | Simple US federal & state estimates (all 50 states + DC), common checks, deadlines |\n| [Insurance](features/insurance.md) | Life and disability policies, PDF upload |\n| [Estate](features/estate.md) | Beneficiaries, documents, family packet |\n| [Ask Meld](features/ask-meld.md) | Claude, ChatGPT, Gemini, OpenRouter, or Ollama |\n| [External agents (MCP)](features/mcp.md) | Read-only MCP for Claude Code, Cursor, and others |\n\nSetup that isn't a product screen: [Phone access over Tailscale](phone-access.md) · [Docker self-hosting](docker.md) · [Privacy](../PRIVACY.md) · [Security](../SECURITY.md)\n\nTo report a bug, suggest a feature, or share general feedback, open **Send feedback** from the account menu, **Settings → About Meld**, or the desktop **Help** menu—or use the [feedback form](https://tally.so/r/VpJD5M?source=docs) (no GitHub account needed)."
+    "content": "| Guide | What it's for |\n| --- | --- |\n| [Demo data & tour](features/demo.md) | Look around with the Rivera household and the product tour |\n| [Linking accounts](features/accounts.md) | Connect banks with Plaid, sync, reconnect, Sandbox |\n| [Home, cash flow & budgets](features/home-and-spending.md) | Net worth, cash flow, income, categories, rules, budgets |\n| [Recurring, autopay & alerts](features/recurring-and-alerts.md) | Subscriptions, bills, autopay coverage, ntfy push |\n| [Cash & emergency fund](features/cash.md) | Liquid cash, APYs, runway, idle-cash nudges |\n| [Investments & loans](features/investments.md) | Holdings, performance, exposure, RSU equity, loan payoff |\n| [Retirement](features/retirement.md) | Today's-dollar projections, Simple & tax-aware Detailed mode, RMDs, Roth conversions, Social Security |\n| [Tax](features/tax.md) | Simple US federal & state estimates (all 50 states + DC), bracket maps, capital gains preview, deadlines |\n| [Insurance](features/insurance.md) | Life and disability policies, PDF upload |\n| [Estate](features/estate.md) | Beneficiaries, documents, family packet |\n| [Ask Meld](features/ask-meld.md) | Claude, ChatGPT, Gemini, OpenRouter, or Ollama |\n| [External agents (MCP)](features/mcp.md) | Read-only MCP for Claude Code, Cursor, and others |\n\nSetup that isn't a product screen: [Phone access over Tailscale](phone-access.md) · [Docker self-hosting](docker.md) · [Privacy](../PRIVACY.md) · [Security](../SECURITY.md)\n\nTo report a bug, suggest a feature, or share general feedback, open **Send feedback** from the account menu, **Settings → About Meld**, or the desktop **Help** menu—or use the [feedback form](https://tally.so/r/VpJD5M?source=docs) (no GitHub account needed)."
   },
   {
     "id": "features/demo#overview",
@@ -1265,7 +1269,7 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "doc": "features/tax",
     "docTitle": "Tax",
     "heading": "Overview",
-    "content": "Get a simple ballpark estimate of this year's (or last year's) US federal and state income tax across all 50 US states and DC, see where you land in the brackets, and review common year-end planning checks."
+    "content": "Get a simple ballpark estimate of this year's (or last year's) US federal and state income tax across all 50 US states and DC, see where your income and capital gains land in federal and state brackets, test extra gains before you sell, and review common year-end planning checks."
   },
   {
     "id": "features/tax#where-to-find-it",
@@ -1279,7 +1283,14 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "doc": "features/tax",
     "docTitle": "Tax",
     "heading": "The estimate",
-    "content": "**Plan → Tax** gives a simple ballpark estimate of this year's (or last year's) US federal and state income tax: effective and marginal rates, where your income lands in the brackets, and what you're on track to owe or get back. It is built for straightforward US W-2 and investment situations—it's a simple estimate, not tax advice and not a return.\n\nIf you set your US state under **Plan → Profile**, Meld estimates state tax for all 50 states and DC using built-in 2025/2026 state rules (no-income-tax states, flat-rate states, or progressive brackets). State is optional; leave it unset for federal only."
+    "content": "**Plan → Tax** gives a simple ballpark estimate of this year's (or last year's) US federal and state income tax: effective and marginal rates, proportional federal and state bracket maps, an interactive capital-gains capture preview, and what you're on track to owe or get back. It is built for straightforward US W-2 and investment situations. It is a simple estimate, not tax advice and not a return.\n\nIf you set your US state under **Plan → Profile**, Meld estimates state tax for all 50 states and DC using built-in 2025/2026 state rules (no-income-tax states, flat-rate states, or progressive brackets). State is optional; leave it unset for federal only.\n\nOnce an estimate is available, **Plan → Tax** splits into three tabs so key numbers stay at the top:\n\n- **Overview:** Headline tax KPIs, the interactive **Tax brackets & capital gains** explorer, side-by-side **Income** (grouped into ordinary vs. preferential long-term/qualified dividend streams) and **How it adds up** cards, a compact **Action plan** preview card, and collapsible assumptions/notes.\n- **Action plan:** Your dated year-end checklist (with progress bar and a **To do / All** filter once items are checked off), additional non-deadline planning checks (deduplicated from the checklist), and taxable **Holdings with losses** for tax-loss harvesting.\n- **Tax inputs:** Per-year overrides for W-2 pay, self-employment profit, pre-tax deferrals, withholding, estimated payments, itemized deductions, broker realized gains, and custom state/local tax rates."
+  },
+  {
+    "id": "features/tax#tax-brackets--capital-gains",
+    "doc": "features/tax",
+    "docTitle": "Tax",
+    "heading": "Tax brackets & capital gains",
+    "content": "The **Tax brackets & capital gains** explorer shows how income stacks across federal and state brackets:\n\n- **Proportional federal bracket map:** Ordinary income (wages, RSU vesting, self-employment, interest, ordinary dividends, and short-term capital gains) fills the 10%–37% brackets from left to right. Long-term capital gains and qualified dividends stack on top and are taxed on the aligned **0% / 15% / 20%** federal tiers (plus the **3.8% NIIT** surtax above $250K MAGI joint / $200K single, shown as **18.8%** / **23.8%**). Hover or tap any bar segment, vertical bracket boundary pin, or track label to inspect exact cutoffs and rules.\n- **State bracket map:** Shows your state taxable income (including HSA add-backs in nonconforming states like CA and NJ and state deductions/exemptions) across state brackets, noting when your state taxes capital gains as ordinary income, at a flat rate, or not at all.\n- **Test capturing more gains:** Add simulated **Long-term (>1 yr)** and **Short-term (≤1 yr)** gains simultaneously (or use presets like **Fill 0% Fed**, **Before 3.8% NIIT**, or your current state bracket ceiling) to preview the live dollar/rate effect, plain-English explanations, and side-by-side **Current** vs. **With test** bracket comparison columns without changing your saved inputs."
   },
   {
     "id": "features/tax#income-and-gains",
