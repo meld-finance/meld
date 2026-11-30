@@ -1,5 +1,5 @@
 import { useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { Icon } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
@@ -7,7 +7,7 @@ import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
-const MAX_WIDTH = 320;
+const MAX_WIDTH = 340;
 const EDGE = Spacing.three;
 const GAP = Spacing.one + Spacing.half;
 
@@ -16,11 +16,13 @@ type Rect = { x: number; y: number; width: number; height: number };
 /** A term and its explanation; blank lines in `body` start new paragraphs. */
 export type Tip = { title: string; body: string };
 
+export type InfoTipProps = { title: string; children: ReactNode };
+
 /**
  * A small ⓘ that explains a term in plain words. Tapping opens a bubble next to it; tapping anywhere
  * (or Escape on the web) closes it.
  */
-export function InfoTip({ title, children }: { title: string; children: ReactNode }) {
+export function InfoTip({ title, children }: InfoTipProps) {
   const theme = useTheme();
   const window = useWindowDimensions();
   const anchor = useRef<ComponentRef<typeof Pressable>>(null);
@@ -30,12 +32,19 @@ export function InfoTip({ title, children }: { title: string; children: ReactNod
   const close = () => setAt(null);
 
   const width = Math.min(MAX_WIDTH, window.width - EDGE * 2);
-  // Centered on the icon but kept on screen; below it in the top half of the screen, above it otherwise.
-  const place = at && {
-    width,
-    left: Math.min(Math.max(at.x + at.width / 2 - width / 2, EDGE), window.width - EDGE - width),
-    ...(at.y < window.height * 0.55 ? { top: at.y + at.height + GAP } : { bottom: window.height - at.y + GAP }),
-  };
+  const place = (() => {
+    if (!at) return null;
+    const spaceBelow = window.height - (at.y + at.height + GAP) - EDGE;
+    const spaceAbove = at.y - GAP - EDGE;
+    const placeUp = spaceBelow < 360 && spaceAbove > spaceBelow;
+    const availableSpace = placeUp ? spaceAbove : spaceBelow;
+    return {
+      width,
+      left: Math.min(Math.max(at.x + at.width / 2 - width / 2, EDGE), window.width - EDGE - width),
+      ...(placeUp ? { bottom: window.height - at.y + GAP } : { top: at.y + at.height + GAP }),
+      maxHeight: Math.max(160, availableSpace),
+    };
+  })();
 
   return (
     <>
@@ -55,16 +64,18 @@ export function InfoTip({ title, children }: { title: string; children: ReactNod
             type="backgroundElement"
             accessibilityRole="summary"
             style={[styles.bubble, place, { borderColor: theme.border }]}>
-            <ThemedText type="smallBold">{title}</ThemedText>
-            {typeof children === 'string' ? (
-              children.split('\n\n').map((p) => (
-                <ThemedText key={p} type="small" themeColor="textSecondary">
-                  {p}
-                </ThemedText>
-              ))
-            ) : (
-              children
-            )}
+            <ScrollView contentContainerStyle={styles.bubbleContent} showsVerticalScrollIndicator>
+              <ThemedText type="smallBold">{title}</ThemedText>
+              {typeof children === 'string' ? (
+                children.split('\n\n').map((p, i) => (
+                  <ThemedText key={`${i}-${p}`} type="small" themeColor="textSecondary">
+                    {p}
+                  </ThemedText>
+                ))
+              ) : (
+                children
+              )}
+            </ScrollView>
           </ThemedView>
         )}
       </Modal>
@@ -88,14 +99,17 @@ const styles = StyleSheet.create({
   labelled: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one, flexShrink: 1 },
   bubble: {
     position: 'absolute',
-    gap: Spacing.two,
-    padding: Spacing.three,
     borderRadius: Spacing.three,
     borderWidth: 1,
+    overflow: 'hidden',
     shadowColor: '#000',
     shadowOpacity: 0.16,
     shadowRadius: 18,
     shadowOffset: { width: 0, height: 6 },
     elevation: 6,
+  },
+  bubbleContent: {
+    gap: Spacing.two,
+    padding: Spacing.three,
   },
 });

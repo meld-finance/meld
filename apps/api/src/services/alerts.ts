@@ -175,8 +175,8 @@ async function estateCandidates(db: Db, today: string): Promise<AlertCandidate[]
       type: 'estate',
       severity: 'info',
       key: 'estate:beneficiaries',
-      title: missing.length === 1 ? `${names[0]} has no beneficiary` : `${missing.length} accounts and policies have no beneficiary`,
-      body: `${names.slice(0, 4).join(', ')}${names.length > 4 ? ` and ${names.length - 4} more` : ''}. Without one they go to your estate and through probate. Name beneficiaries with each institution, then record them in Meld.`,
+      title: missing.length === 1 ? `${names[0]} has no beneficiary recorded` : `${missing.length} accounts and policies have no beneficiary recorded`,
+      body: `${names.slice(0, 4).join(', ')}${names.length > 4 ? ` and ${names.length - 4} more` : ''}. Meld can’t detect beneficiaries from connected institutions, so you may already have them set up. Confirm with each institution and record them in Meld—without one they go to your estate through probate.`,
       href: '/plan?tab=estate',
     });
   }

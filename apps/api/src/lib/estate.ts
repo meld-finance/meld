@@ -103,16 +103,16 @@ function baseStatus(t: TargetDraft, hasRevocableTrust: boolean): EstateStatus {
 
 const MISSING_BODY: Partial<Record<EstateCategory, string>> = {
   retirement:
-    'The beneficiary form decides who inherits a retirement account, not your will. Without one it usually goes to your estate, through probate, and your heirs may have to withdraw it faster.',
-  hsa: 'Without a beneficiary, an HSA goes to your estate and is taxed as income. A spouse named as beneficiary keeps it as their own HSA.',
-  life: 'Without a named beneficiary, the death benefit is paid to your estate and goes through probate. Update it with the insurer, then here.',
+    'The beneficiary form on file with the plan decides who inherits a retirement account, not your will. Without one it usually goes to your estate, through probate, and heirs may face faster forced withdrawals. Check what the plan has on file and record it here.',
+  hsa: 'A spouse named as beneficiary keeps the HSA as their own, tax-free. A non-spouse beneficiary avoids probate, but owes income tax on the balance that year. Without any beneficiary, it goes through probate and is taxed on your final return. Check what’s on file and record it here.',
+  life: 'Without a named beneficiary, the death benefit is paid to your estate and goes through probate. Confirm or update it with the insurer, then record it here.',
 };
 
 /** The one-line version shown on the target's own row. */
 const MISSING_TODO: Partial<Record<EstateCategory, string>> = {
-  retirement: 'Name a beneficiary with the plan. Without one it goes to your estate, through probate.',
-  hsa: 'Name a beneficiary with the HSA. Without one it goes to your estate and is taxed as income.',
-  life: 'Name a beneficiary with the insurer. Without one the death benefit goes through probate.',
+  retirement: 'Confirm or name a beneficiary with the plan. Without one it goes to your estate, through probate.',
+  hsa: 'Confirm or name a beneficiary with the HSA. A spouse keeps it tax-free; otherwise it’s taxed as income (and goes through probate without one).',
+  life: 'Confirm or name a beneficiary with the insurer. Without one the death benefit goes through probate.',
 };
 
 /** Issues whose id ends in the target's or document's id, so they can be shown on its row. */
@@ -143,7 +143,7 @@ export function summarizeEstate(input: EstateInput): Omit<EstateSummary, 'docume
         issues.push({
           id: `missing:${t.id}`,
           severity: 'warning',
-          title: isNew ? `New account: name a beneficiary for ${t.name}` : `${t.name} has no beneficiary`,
+          title: isNew ? `New account: confirm a beneficiary for ${t.name}` : `${t.name} has no beneficiary recorded`,
           body: MISSING_BODY[t.category] ?? '',
           href: t.href,
         });
@@ -164,10 +164,10 @@ export function summarizeEstate(input: EstateInput): Omit<EstateSummary, 'docume
       body: [
         `${list(probate.map((t) => t.name))}.`,
         hasRevocableTrust
-          ? 'Retitle them to your trust (or name it as the TOD/POD beneficiary) so they skip probate.'
-          : 'Add a transfer- or payable-on-death beneficiary with the bank or brokerage, a TOD deed for property where your state allows it, or title them to a trust.',
-        education.length ? 'For a 529, name a successor owner so it isn’t stuck in probate.' : '',
-        'If you’ve decided to leave something to your will, mark it “By will”.',
+          ? 'Retitle bank or brokerage accounts to your trust (or name it as POD/TOD beneficiary), and retitle property by deed so they skip probate.'
+          : 'For bank or brokerage accounts, add a payable-on-death (POD) or transfer-on-death (TOD) beneficiary, hold them jointly with survivorship, or title them to a trust. For property, check whether the deed is joint with survivorship, in a trust, or uses a TOD deed where your state allows one.',
+        education.length ? 'For a 529, confirm or name a successor owner so it isn’t stuck in probate.' : '',
+        'Meld can’t detect what institutions or deeds already have on file—record each one here, or mark “By will” if that’s your plan.',
       ]
         .filter(Boolean)
         .join(' '),
@@ -204,15 +204,32 @@ export function summarizeEstate(input: EstateInput): Omit<EstateSummary, 'docume
   const unreviewedIds = new Set(unreviewed.map((t) => t.id));
   const todo = (t: (typeof statused)[number]): string | null => {
     if (problemsById.has(t.id)) return problemsById.get(t.id)!;
-    if (t.status === 'missing') return MISSING_TODO[t.category] ?? 'Name a beneficiary.';
+    if (t.status === 'missing') return MISSING_TODO[t.category] ?? 'Confirm or name a beneficiary.';
     if (probateIds.has(t.id)) {
-      if (t.category === 'education') return 'Name a successor owner with the plan so it skips probate.';
-      return hasRevocableTrust
-        ? 'Outside your trust. Retitle it to the trust, or name the trust as its TOD/POD beneficiary.'
-        : 'Would go through probate. Add a TOD/POD beneficiary with the institution, or mark it “By will” if that’s your plan.';
+      if (t.category === 'education') return 'Confirm or name a successor owner with the plan so it skips probate.';
+      if (hasRevocableTrust) {
+        if (t.category === 'property') return 'Outside your trust. Record a new deed retitling the property to your trust (or confirm how the deed is titled).';
+        if (t.category === 'bank') return 'Outside your trust. Retitle it to your trust, or name the trust as its payable-on-death (POD) beneficiary.';
+        if (t.category === 'taxable') return 'Outside your trust. Retitle it to your trust, or name the trust as its transfer-on-death (TOD) beneficiary.';
+        return 'Outside your trust. Retitle it to your trust, or record how it passes if you’re leaving it outside.';
+      }
+      if (t.category === 'property') {
+        return 'Would go through probate if solely in your name. Check your deed for joint survivorship, a trust, or a transfer-on-death deed (where your state allows one)—or mark “By will”.';
+      }
+      if (t.category === 'bank') {
+        return 'Would go through probate if solely in your name. Add a payable-on-death (POD) beneficiary, confirm joint survivorship or a trust—or mark “By will”.';
+      }
+      if (t.category === 'taxable') {
+        return 'Would go through probate if solely in your name. Add a transfer-on-death (TOD) beneficiary, confirm joint survivorship or a trust—or mark “By will”.';
+      }
+      return 'Would go through probate if solely in your name. Record joint ownership, a beneficiary/TOD designation, or a trust—or mark “By will”.';
     }
     if (noContingentIds.has(t.id)) return 'No contingent beneficiary. If your primary beneficiary dies first, it goes to your estate.';
-    if (unreviewedIds.has(t.id)) return `Last checked over ${settings.reviewIntervalYears} years ago. Compare it with the institution’s records.`;
+    if (unreviewedIds.has(t.id)) {
+      return t.category === 'property'
+        ? `Last checked over ${settings.reviewIntervalYears} years ago. Confirm it matches your recorded deed.`
+        : `Last checked over ${settings.reviewIntervalYears} years ago. Compare it with the institution’s records.`;
+    }
     return null;
   };
   const targets: EstateTarget[] = statused.map((t) => ({ ...t, todo: todo(t) }));

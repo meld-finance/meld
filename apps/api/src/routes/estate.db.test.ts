@@ -80,7 +80,7 @@ describe.skipIf(!testDatabaseUrl)('estate routes (Postgres)', () => {
     let s = await summary();
     expect(s.targets.find((t) => t.id === ira)).toMatchObject({ category: 'retirement', status: 'missing', designated: false });
     await evaluateAlerts(ctx.db, async () => {});
-    expect((await ctx.db.select().from(alerts)).map((a) => [a.key, a.title])).toEqual([['estate:beneficiaries', 'Rollover IRA has no beneficiary']]);
+    expect((await ctx.db.select().from(alerts)).map((a) => [a.key, a.title])).toEqual([['estate:beneficiaries', 'Rollover IRA has no beneficiary recorded']]);
 
     const base = { accountId: ira, manualAssetId: null, trustId: null, reviewedAt: '2026-11-01', notes: null };
     expect((await designate({ ...base, method: 'beneficiary', beneficiaries: [spouse] })).statusCode).toBe(200);

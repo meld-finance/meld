@@ -68,7 +68,7 @@ describe('summarizeEstate', () => {
     const r = run({ targets: [old, fresh] });
     expect(r.targets.map((t) => t.status)).toEqual(['missing', 'missing']);
     const titles = r.issues.filter((i) => i.severity === 'warning').map((i) => i.title);
-    expect(titles).toEqual(['Old IRA has no beneficiary', 'New account: name a beneficiary for New 401k']);
+    expect(titles).toEqual(['Old IRA has no beneficiary recorded', 'New account: confirm a beneficiary for New 401k']);
     expect(r.targets[0]).not.toHaveProperty('createdAt');
   });
 
@@ -131,7 +131,7 @@ describe('summarizeEstate', () => {
     // Each row says what to do about it.
     expect(without.targets.map((t) => [t.name, t.todo?.split('.')[0] ?? null])).toEqual([
       ['Brokerage', null],
-      ['Checking', 'Would go through probate'],
+      ['Checking', 'Would go through probate if solely in your name'],
       ['House', null],
       ['Car', null],
       ['Mortgage', null],
@@ -142,6 +142,47 @@ describe('summarizeEstate', () => {
     expect(probate.title).toBe('Fund your trust: 2 accounts and assets are outside it');
     expect(probate.body).toMatch(/^Checking, House\./);
     expect(withTrust.targets.find((t) => t.name === 'House')!.todo).toMatch(/^Outside your trust/);
+  });
+
+  it('tailors probate, deed, and HSA guidance by category', () => {
+    const withoutTrust = run({
+      targets: [
+        target({ name: 'Checking', category: 'bank' }),
+        target({ name: 'Brokerage', category: 'taxable' }),
+        target({ name: 'House', category: 'property', kind: 'asset', href: '/estate/asset/h1' }),
+        target({ name: 'HSA', category: 'hsa' }),
+      ],
+    });
+    const byName = (name: string) => withoutTrust.targets.find((t) => t.name === name)!;
+
+    expect(byName('House').todo).toContain('deed');
+    expect(byName('House').todo).toContain('joint survivorship');
+    expect(byName('House').todo).toContain('transfer-on-death deed');
+    expect(byName('House').todo).not.toContain('with the institution');
+    expect(byName('House').todo).not.toContain('TOD/POD');
+
+    expect(byName('Checking').todo).toContain('payable-on-death (POD)');
+    expect(byName('Checking').todo).toContain('joint survivorship');
+    expect(byName('Brokerage').todo).toContain('transfer-on-death (TOD)');
+    expect(byName('Brokerage').todo).toContain('joint survivorship');
+
+    const hsa = byName('HSA');
+    expect(hsa.todo).toContain('tax-free');
+    expect(hsa.todo).toContain('taxed as income');
+    expect(hsa.todo).toContain('probate');
+    const hsaIssue = withoutTrust.issues.find((i) => i.id === `missing:${hsa.id}`)!;
+    expect(hsaIssue.title).toBe('HSA has no beneficiary recorded');
+    expect(hsaIssue.body).toContain('tax-free');
+    expect(hsaIssue.body).toContain('income tax on the balance that year');
+    expect(hsaIssue.body).toContain('taxed on your final return');
+
+    const withTrust = run({
+      documents: [doc('revocable_trust'), doc('will'), doc('financial_poa'), doc('healthcare_directive')],
+      targets: [target({ name: 'House', category: 'property', kind: 'asset', href: '/estate/asset/h1' })],
+    });
+    const houseTrustTodo = withTrust.targets.find((t) => t.name === 'House')!.todo!;
+    expect(houseTrustTodo).toContain('deed');
+    expect(houseTrustTodo).not.toContain('TOD/POD');
   });
 
   it('asks for core documents and a guardian when there are minor children', () => {
