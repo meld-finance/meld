@@ -494,6 +494,7 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
     suggestions: [],
     checklist: [],
     notes: [],
+    calcInputs: null,
   };
   const ageAtYearEnd = profile.birthYear ? year - profile.birthYear : null;
   if (!profile.filingStatus || !hasIncome) {
@@ -641,6 +642,7 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
       employerBenefits: profile.employerBenefits,
     }),
     notes,
+    calcInputs: { ...inputs, rsuVesting: rsuTotal },
   };
 }
 

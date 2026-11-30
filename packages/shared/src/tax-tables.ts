@@ -905,8 +905,19 @@ export function calculateStateTax({
   hsa?: number;
   itemizedNonSalt?: number;
   dependents?: number;
-}): { taxableIncome: number; total: number; bracketRate: number } {
-  const stateAgi = federalAgi + (table.hsaTaxable ? hsa : 0);
+}): {
+  taxableIncome: number;
+  total: number;
+  bracketRate: number;
+  bracketRoom: number | null;
+  brackets: { rate: number; from: number; upTo: number | null; taxed: number }[];
+  hsaAddedBack: number;
+  deduction: number;
+  credits: number;
+  surcharge: { rate: number; from: number } | null;
+} {
+  const hsaAddedBack = table.hsaTaxable ? hsa : 0;
+  const stateAgi = federalAgi + hsaAddedBack;
   const fedStd = federalTables(year).standardDeduction[status];
   const stdDed = table.standardDeduction === 'federal' ? fedStd : table.standardDeduction[status];
   const canItemize = table.allowsItemized ?? stdDed > 0;
@@ -937,10 +948,35 @@ export function calculateStateTax({
     );
   }
 
-  const total = Math.max(0, bracketTax(table.brackets[status], taxable) + surcharge - credits);
+  const tableBrackets = table.brackets[status];
+  let from = 0;
+  const brackets = tableBrackets.map(({ rate, upTo }) => {
+    const taxed = Math.round(Math.max(0, Math.min(taxable, upTo ?? Infinity) - from) * 100) / 100;
+    const slice = { rate, from, upTo, taxed };
+    from = upTo ?? Infinity;
+    return slice;
+  });
+  const cur = bracketAt(tableBrackets, taxable);
+  let nextEdge = cur.upTo;
+  if (table.surcharge && taxable < table.surcharge.from) {
+    nextEdge = nextEdge === null ? table.surcharge.from : Math.min(nextEdge, table.surcharge.from);
+  }
+  const bracketRoom = nextEdge === null ? null : Math.round((nextEdge - taxable) * 100) / 100;
+
+  const total = Math.max(0, bracketTax(tableBrackets, taxable) + surcharge - credits);
   const bracketRate =
-    bracketAt(table.brackets[status], taxable).rate + (table.surcharge && taxable > table.surcharge.from ? table.surcharge.rate : 0);
-  return { taxableIncome: taxable, total, bracketRate };
+    cur.rate + (table.surcharge && taxable > table.surcharge.from ? table.surcharge.rate : 0);
+  return {
+    taxableIncome: taxable,
+    total,
+    bracketRate,
+    bracketRoom,
+    brackets,
+    hsaAddedBack,
+    deduction: deduction + exemptions,
+    credits,
+    surcharge: table.surcharge ?? null,
+  };
 }
 
 /** Tax on `income` through progressive brackets. */

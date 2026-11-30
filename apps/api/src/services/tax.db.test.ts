@@ -80,6 +80,7 @@ describe.skipIf(!testDatabaseUrl)('tax plan (Postgres)', () => {
       expect.objectContaining({ ticker: 'VTI', accountName: 'Joint brokerage', value: 750, costBasis: 1_000, gain: -250 }),
     ]);
     expect(plan.federal?.agi).toBeGreaterThan(0);
+    expect(plan.calcInputs).toMatchObject({ year: 2026, state: 'CA' });
     expect(plan.state?.state).toBe('CA');
     expect(plan.balanceDue).toBeNull();
     expect(plan.suggestions.map((s) => s.id)).toContain('harvest-losses');
@@ -122,6 +123,7 @@ describe.skipIf(!testDatabaseUrl)('tax plan (Postgres)', () => {
     const plan = await getTaxPlan(ctx.db, 2026, TODAY);
     expect(plan.missing).toEqual(['filingStatus', 'income']);
     expect(plan.federal).toBeNull();
+    expect(plan.calcInputs).toBeNull();
   });
 
   it('still lists the deadlines that need no estimate', async () => {

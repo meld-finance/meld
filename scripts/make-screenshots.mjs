@@ -922,30 +922,51 @@ async function captureAll(baseUrl, chatSessionId, profileDir, onlySet = null) {
         name: 'tax.png',
         url: `${baseUrl}/plan?tab=tax`,
         width: 1440,
-        height: 1400,
-        expectSvg: false,
-        extraMs: 500,
-        prepare: () => {
-          const items = [];
-          const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-          let n;
-          while ((n = w.nextNode())) {
-            const t = n.textContent?.trim();
-            if (!t || !n.parentElement) continue;
-            const r = n.parentElement.getBoundingClientRect();
-            if (r.width > 0 && r.height > 0 && r.left >= 243) items.push({ text: t, el: n.parentElement, r });
+        height: 2400,
+        expectSvg: true,
+        extraMs: 600,
+        prepare: async () => {
+          const texts = () => {
+            const out = [];
+            const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+            let n;
+            while ((n = w.nextNode())) {
+              const t = n.textContent?.trim();
+              if (!t || !n.parentElement) continue;
+              const r = n.parentElement.getBoundingClientRect();
+              if (r.width > 0 && r.height > 0 && r.left >= 243) out.push({ text: t, el: n.parentElement, r });
+            }
+            return out;
+          };
+
+          for (let i = 0; i < 20; i++) {
+            const items = texts();
+            if (items.some((x) => x.text === 'Tax brackets & capital gains')) break;
+            await new Promise((r) => setTimeout(r, 150));
           }
+
+          const firstPlus5k = texts().find((i) => i.text === '+$5K');
+          const plusBtn = firstPlus5k ? firstPlus5k.el.closest('[role="button"]') || firstPlus5k.el : null;
+          if (plusBtn) {
+            for (let k = 0; k < 5; k++) {
+              plusBtn.click();
+              await new Promise((r) => setTimeout(r, 60));
+            }
+            await new Promise((r) => setTimeout(r, 250));
+          }
+
+          const items = texts();
           const taxTab = items.find((i) => i.text === 'Tax' && i.r.top < 200);
           const taxes = items.find((i) => i.text === 'Taxes');
-          const checklistHead = items.find((i) => i.text.includes('year-end checklist'));
-          let checklistCard = checklistHead.el;
-          while (checklistCard && checklistCard.parentElement) {
-            if (parseFloat(getComputedStyle(checklistCard).borderRadius) >= 12 && checklistCard.getBoundingClientRect().width > 500) break;
-            checklistCard = checklistCard.parentElement;
+          const bracketsHead = items.find((i) => i.text === 'Tax brackets & capital gains');
+          let bracketsCard = bracketsHead?.el ?? null;
+          while (bracketsCard && bracketsCard.parentElement) {
+            if (parseFloat(getComputedStyle(bracketsCard).borderRadius) >= 12 && bracketsCard.getBoundingClientRect().width > 500) break;
+            bracketsCard = bracketsCard.parentElement;
           }
           const underlineBottom = taxTab ? Math.round(taxTab.r.bottom + 8) : 210;
           const yStart = Math.max(underlineBottom + 6, Math.round(taxes.r.top) - 12);
-          const cardBottom = checklistCard.getBoundingClientRect().bottom;
+          const cardBottom = bracketsCard ? bracketsCard.getBoundingClientRect().bottom : 1400;
           const nextItem = items.find((i) => i.r.top > cardBottom + 4);
           const yEnd = Math.round(Math.min(cardBottom + 14, (nextItem?.r.top ?? 9999) - 6));
           return { x: 248, y: yStart, width: 1192, height: yEnd - yStart };

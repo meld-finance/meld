@@ -126,7 +126,7 @@ export const DOC_GROUPS = [
         slug: 'features/tax',
         sourcePath: 'docs/features/tax.md',
         title: 'Tax',
-        description: 'Federal and state estimates, realized gains, contribution room, and harvest suggestions.',
+        description: 'Federal and state estimates, interactive bracket maps, capital gains simulator, and year-end checks.',
         icon: 'percent',
       },
       {

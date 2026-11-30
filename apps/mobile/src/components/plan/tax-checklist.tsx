@@ -1,14 +1,17 @@
 import type { ChecklistItem, TaxPlan } from '@meld/shared';
+import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
+import { Segmented } from '@/components/cashflow/segmented';
 import { Icon } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useAccents } from '@/hooks/use-accents';
 import { useStartChat } from '@/hooks/use-start-chat';
 import { useTheme } from '@/hooks/use-theme';
+import { useVizColors } from '@/hooks/use-viz-colors';
 import { formatWholeCurrency } from '@/lib/format';
 import { useSaveTaxSettings, useSetChecklistDone } from '@/lib/queries';
 
@@ -33,6 +36,15 @@ export function showsChecklist(plan: TaxPlan) {
   return plan.checklist.length > 0 || (plan.missing.length > 0 && plan.asOf <= `${plan.year + 1}-04-15`);
 }
 
+/** Countdown and completion counts shared between the full checklist and the Overview action preview. */
+export function checklistMeta(plan: TaxPlan) {
+  const yearEnd = `${plan.year}-12-31`;
+  const toYearEnd = daysBetween(plan.asOf, yearEnd);
+  const nextDeadlineDays = plan.checklist.length > 0 ? daysBetween(plan.asOf, plan.checklist[0]!.due) : null;
+  const doneCount = plan.checklist.filter((i) => i.done).length;
+  return { toYearEnd, nextDeadlineDays, doneCount, totalCount: plan.checklist.length };
+}
+
 /** The year's tax moves with a deadline, grouped by date and counting down. */
 export function TaxChecklist({
   plan,
@@ -44,43 +56,69 @@ export function TaxChecklist({
   onShowIncome: () => void;
 }) {
   const theme = useTheme();
+  const green = useAccents().green;
+  const viz = useVizColors();
   const save = useSaveTaxSettings(plan.year);
+  const [filter, setFilter] = useState<'todo' | 'all'>('all');
   const items = plan.checklist;
   if (!showsChecklist(plan)) return null;
-  const yearEnd = `${plan.year}-12-31`;
-  const toYearEnd = daysBetween(plan.asOf, yearEnd);
-  const done = items.filter((i) => i.done).length;
+  const { toYearEnd, nextDeadlineDays, doneCount: done, totalCount } = checklistMeta(plan);
+  const visibleItems = filter === 'todo' && done > 0 && done < totalCount ? items.filter((i) => !i.done) : items;
   const groups = new Map<string, ChecklistItem[]>();
-  for (const item of items) groups.set(item.due, [...(groups.get(item.due) ?? []), item]);
+  for (const item of visibleItems) groups.set(item.due, [...(groups.get(item.due) ?? []), item]);
   const contractorProjected = Math.round(plan.detected.projectedContractorDeposits);
   const showUseContractor = plan.missing.includes('income') && contractorProjected > 0;
+  const progress = totalCount > 0 ? done / totalCount : 0;
 
   return (
     <Card
       title={`${plan.year} year-end checklist`}
       subtitle="Common US tax deadlines and planning reminders, by date. Tick them off as you go. Estimates only, not tax advice.">
-      <View style={styles.hero}>
-        {toYearEnd >= 0 ? (
-          <View>
-            <ThemedText style={styles.big}>{toYearEnd === 0 ? 'Today' : `${toYearEnd} day${toYearEnd === 1 ? '' : 's'}`}</ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
-              {toYearEnd === 0 ? `is the last day of ${plan.year}` : `left in ${plan.year}`}
-            </ThemedText>
+      <View style={styles.heroWrap}>
+        <View style={styles.hero}>
+          {toYearEnd >= 0 ? (
+            <View>
+              <ThemedText style={styles.big}>{toYearEnd === 0 ? 'Today' : `${toYearEnd} day${toYearEnd === 1 ? '' : 's'}`}</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                {toYearEnd === 0 ? `is the last day of ${plan.year}` : `left in ${plan.year}`}
+              </ThemedText>
+            </View>
+          ) : nextDeadlineDays !== null ? (
+            <View>
+              <ThemedText style={styles.big}>{`${nextDeadlineDays} days`}</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                to the next {plan.year} deadline
+              </ThemedText>
+            </View>
+          ) : (
+            <View />
+          )}
+          <View style={styles.heroRight}>
+            {done > 0 && done < totalCount && (
+              <Segmented
+                size="small"
+                options={[
+                  { value: 'todo', label: `To do (${totalCount - done})` },
+                  { value: 'all', label: `All (${totalCount})` },
+                ]}
+                value={filter}
+                onChange={setFilter}
+              />
+            )}
+            {totalCount > 0 && (
+              <ThemedText type="small" themeColor="textSecondary">
+                {done} of {totalCount} done
+              </ThemedText>
+            )}
           </View>
-        ) : items.length > 0 ? (
-          <View>
-            <ThemedText style={styles.big}>{`${daysBetween(plan.asOf, items[0]!.due)} days`}</ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
-              to the next {plan.year} deadline
-            </ThemedText>
+        </View>
+        {totalCount > 0 && (
+          <View
+            style={[styles.progressTrack, { backgroundColor: viz.track }]}
+            accessibilityRole="progressbar"
+            accessibilityValue={{ min: 0, max: totalCount, now: done }}>
+            <View style={[styles.progressFill, { width: `${progress * 100}%`, backgroundColor: green.fg }]} />
           </View>
-        ) : (
-          <View />
-        )}
-        {items.length > 0 && (
-          <ThemedText type="small" themeColor="textSecondary">
-            {done} of {items.length} done
-          </ThemedText>
         )}
       </View>
       {plan.missing.length > 0 && (
@@ -211,7 +249,11 @@ function Row({ item, year }: { item: ChecklistItem; year: number }) {
 }
 
 const styles = StyleSheet.create({
-  hero: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: Spacing.three },
+  heroWrap: { gap: Spacing.two },
+  hero: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: Spacing.three },
+  heroRight: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
+  progressTrack: { height: 6, borderRadius: 3, overflow: 'hidden' },
+  progressFill: { height: '100%', borderRadius: 3 },
   big: { fontSize: 28, lineHeight: 36, fontWeight: 700, letterSpacing: -0.4, fontVariant: ['tabular-nums'] },
   missing: { gap: Spacing.one, padding: Spacing.three, borderRadius: Spacing.three, borderWidth: 1 },
   missingActions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, paddingTop: Spacing.one },

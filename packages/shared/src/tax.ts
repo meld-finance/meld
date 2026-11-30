@@ -37,6 +37,32 @@ export const TaxSettings = z.object({
 });
 export type TaxSettings = z.infer<typeof TaxSettings>;
 
+/** Resolved full-year inputs passed to the pure tax estimator (used on server and for live client what-if previews). */
+export const TaxCalcInputs = z.object({
+  year: z.number(),
+  filingStatus: FilingStatus,
+  state: z.string().nullable(),
+  childrenUnder17: z.number(),
+  dependents: z.number(),
+  wagesGross: z.number(),
+  rsuVesting: z.number().default(0),
+  selfEmployment: z.number(),
+  otherIncome: z.number(),
+  pretax401k: z.number(),
+  hsa: z.number(),
+  iraDeduction: z.number(),
+  selfEmployedRetirement: z.number(),
+  interest: z.number(),
+  ordinaryDividends: z.number(),
+  qualifiedDividends: z.number(),
+  shortTermGains: z.number(),
+  longTermGains: z.number(),
+  propertyTax: z.number(),
+  otherItemized: z.number(),
+  stateFlatRate: z.number().nullable(),
+});
+export type TaxCalcInputs = z.infer<typeof TaxCalcInputs>;
+
 export const EMPTY_TAX_SETTINGS: TaxSettings = {
   wagesOverride: null,
   selfEmploymentIncome: null,
@@ -90,6 +116,8 @@ export const FederalTax = z.object({
   taxableIncome: z.number(),
   /** Taxable income at ordinary rates; the rest is long-term gains and qualified dividends. */
   ordinaryIncome: z.number(),
+  /** Long-term gains and qualified dividends stacked on top of ordinary income. */
+  preferentialIncome: z.number(),
   ordinaryTax: z.number(),
   capitalGainsTax: z.number(),
   netInvestmentIncomeTax: z.number(),
@@ -102,8 +130,18 @@ export const FederalTax = z.object({
   /** Ordinary income that still fits in the current bracket; null in the top one. */
   bracketRoom: z.number().nullable(),
   brackets: z.array(BracketSlice),
+  /** Federal LTCG/qualified dividend tiers (0%, 15%, 20%) and dollars taxed in each. */
+  capitalGainsBrackets: z.array(BracketSlice),
+  /** Federal LTCG bracket rate the next dollar of long-term gain lands in (0, 0.15, or 0.2). */
+  capitalGainsBracketRate: z.number(),
   /** Long-term gains that would still be taxed at 0%. */
   zeroRateGainRoom: z.number(),
+  /** Long-term gains that would still fit below the 20% threshold (at 0% or 15%). */
+  fifteenRateGainRoom: z.number(),
+  /** MAGI threshold above which the 3.8% Net Investment Income Tax applies. */
+  niitThreshold: z.number(),
+  /** MAGI headroom remaining before the 3.8% NIIT applies. */
+  niitRoom: z.number(),
 });
 export type FederalTax = z.infer<typeof FederalTax>;
 
@@ -116,6 +154,17 @@ export const StateTax = z.object({
   taxableIncome: z.number(),
   total: z.number(),
   bracketRate: z.number(),
+  /** Taxable income still fitting in the current state bracket before the next bracket or surcharge; null at top/flat/none. */
+  bracketRoom: z.number().nullable(),
+  brackets: z.array(BracketSlice),
+  /** HSA contributions added back into state AGI in nonconforming states (CA, NJ). */
+  hsaAddedBack: z.number(),
+  /** Combined state standard/itemized deduction and personal/dependent exemptions subtracted from state AGI. */
+  deduction: z.number(),
+  /** State personal/dependent/deduction credits subtracted after bracket tax. */
+  credits: z.number(),
+  /** Optional high-earner surtax threshold above state taxable income (e.g. CA 1% over $1M, MA 4% over threshold). */
+  surcharge: z.object({ rate: z.number(), from: z.number() }).nullable(),
 });
 export type StateTax = z.infer<typeof StateTax>;
 
@@ -249,5 +298,7 @@ export const TaxPlan = z.object({
   checklist: z.array(ChecklistItem),
   /** Where the numbers rest on assumptions. */
   notes: z.array(z.string()),
+  /** Resolved full-year inputs passed to `estimateTax` for live client what-if previews, or null until an estimate exists. */
+  calcInputs: TaxCalcInputs.nullable(),
 });
 export type TaxPlan = z.infer<typeof TaxPlan>;

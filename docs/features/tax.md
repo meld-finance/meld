@@ -2,9 +2,9 @@
 
 # Tax
 
-Get a simple ballpark estimate of this year's (or last year's) US federal and state income tax across all 50 US states and DC, see where you land in the brackets, and review common year-end planning checks.
+Get a simple ballpark estimate of this year's (or last year's) US federal and state income tax across all 50 US states and DC, see where your income and capital gains land in federal and state brackets, test extra gains before you sell, and review common year-end planning checks.
 
-![Tax plan with rates and suggestions](../images/features/tax.png)
+![Tax overview with headline rates, capital gains simulator, and federal and state bracket maps](../images/features/tax.png)
 
 ## Where to find it
 
@@ -14,9 +14,23 @@ Get a simple ballpark estimate of this year's (or last year's) US federal and st
 
 ## The estimate
 
-**Plan → Tax** gives a simple ballpark estimate of this year's (or last year's) US federal and state income tax: effective and marginal rates, where your income lands in the brackets, and what you're on track to owe or get back. It is built for straightforward US W-2 and investment situations—it's a simple estimate, not tax advice and not a return.
+**Plan → Tax** gives a simple ballpark estimate of this year's (or last year's) US federal and state income tax: effective and marginal rates, proportional federal and state bracket maps, an interactive capital-gains capture preview, and what you're on track to owe or get back. It is built for straightforward US W-2 and investment situations. It is a simple estimate, not tax advice and not a return.
 
 If you set your US state under **Plan → Profile**, Meld estimates state tax for all 50 states and DC using built-in 2025/2026 state rules (no-income-tax states, flat-rate states, or progressive brackets). State is optional; leave it unset for federal only.
+
+Once an estimate is available, **Plan → Tax** splits into three tabs so key numbers stay at the top:
+
+- **Overview:** Headline tax KPIs, the interactive **Tax brackets & capital gains** explorer, side-by-side **Income** (grouped into ordinary vs. preferential long-term/qualified dividend streams) and **How it adds up** cards, a compact **Action plan** preview card, and collapsible assumptions/notes.
+- **Action plan:** Your dated year-end checklist (with progress bar and a **To do / All** filter once items are checked off), additional non-deadline planning checks (deduplicated from the checklist), and taxable **Holdings with losses** for tax-loss harvesting.
+- **Tax inputs:** Per-year overrides for W-2 pay, self-employment profit, pre-tax deferrals, withholding, estimated payments, itemized deductions, broker realized gains, and custom state/local tax rates.
+
+## Tax brackets & capital gains
+
+The **Tax brackets & capital gains** explorer shows how income stacks across federal and state brackets:
+
+- **Proportional federal bracket map:** Ordinary income (wages, RSU vesting, self-employment, interest, ordinary dividends, and short-term capital gains) fills the 10%–37% brackets from left to right. Long-term capital gains and qualified dividends stack on top and are taxed on the aligned **0% / 15% / 20%** federal tiers (plus the **3.8% NIIT** surtax above $250K MAGI joint / $200K single, shown as **18.8%** / **23.8%**). Hover or tap any bar segment, vertical bracket boundary pin, or track label to inspect exact cutoffs and rules.
+- **State bracket map:** Shows your state taxable income (including HSA add-backs in nonconforming states like CA and NJ and state deductions/exemptions) across state brackets, noting when your state taxes capital gains as ordinary income, at a flat rate, or not at all.
+- **Test capturing more gains:** Add simulated **Long-term (>1 yr)** and **Short-term (≤1 yr)** gains simultaneously (or use presets like **Fill 0% Fed**, **Before 3.8% NIIT**, or your current state bracket ceiling) to preview the live dollar/rate effect, plain-English explanations, and side-by-side **Current** vs. **With test** bracket comparison columns without changing your saved inputs.
 
 ## Income and gains
 
