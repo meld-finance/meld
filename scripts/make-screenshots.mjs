@@ -1,9 +1,11 @@
-// Captures 2x Retina PNG screenshots of Meld (from Plaid's sandbox database) into site/images/,
-// keeps width/height attributes in site/index.html in sync, and validates image resolution.
+// Captures 2x Retina PNG screenshots of Meld into site/images/ (and updates matching
+// docs/images/features/ screenshots), keeps width/height attributes in site/index.html in sync,
+// and validates image resolution. Uses freshly seeded demo data (meld_demo) for investments.png
+// and tax.png, and Plaid's sandbox database (meld_sandbox) for the remaining shots.
 //
 // Usage:
-//   npm run site:screenshots                 # export web app, launch isolated sandbox API, capture & check
-//   node scripts/make-screenshots.mjs --url http://127.0.0.1:4099   # capture against a running sandbox Meld
+//   npm run site:screenshots                 # export web app, launch isolated API(s), capture & check
+//   node scripts/make-screenshots.mjs --url http://127.0.0.1:4099   # capture against a running Meld
 //   npm run site:check                       # verify site/images/*.png & HTML/README without Chrome
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -14,6 +16,7 @@ import { join, resolve } from 'node:path';
 const root = resolve(import.meta.dirname, '..');
 const siteDir = join(root, 'site');
 const imagesDir = join(siteDir, 'images');
+const docsImagesDir = join(root, 'docs', 'images', 'features');
 const indexHtmlPath = join(siteDir, 'index.html');
 const readmePath = join(root, 'README.md');
 
@@ -33,6 +36,7 @@ const MIN_WIDTHS = {
   'phone-settings.png': 900,
   'mobile-home.png': 700,
 };
+const DEMO_SHOTS = new Set(['investments.png', 'tax.png']);
 
 const args = process.argv.slice(2);
 if (args.includes('--check')) {
@@ -58,19 +62,26 @@ const onlySet = onlyArg ? new Set(onlyArg.split(',').map((s) => s.trim()).filter
 await main();
 
 async function main() {
+  const knownNames = new Set(Object.keys(MIN_WIDTHS));
+  const selectedNames = onlySet ? [...onlySet].filter((n) => knownNames.has(n)) : [...knownNames];
+  if (onlySet && selectedNames.length === 0) {
+    throw new Error(`No matching screenshot specs for --only ${onlyArg}`);
+  }
+  const needsSandbox = selectedNames.some((n) => !DEMO_SHOTS.has(n));
+  const needsDemo = selectedNames.some((n) => DEMO_SHOTS.has(n));
+  const needsChat = selectedNames.includes('ask.png');
+
   const tmp = mkdtempSync(join(tmpdir(), 'meld-screenshots-'));
-  let apiProc = null;
+  let sandboxApiProc = null;
+  let demoApiProc = null;
 
   try {
-    let baseUrl = explicitUrl;
-    if (!baseUrl) {
-      const dbUrl = resolveSandboxDatabaseUrl();
-      assertSandboxDatabaseUrl(dbUrl);
+    let sandboxUrl = explicitUrl;
+    let demoUrl = explicitUrl;
 
+    if (!explicitUrl) {
       const webDir = join(tmp, 'web');
       const docsDir = join(tmp, 'docs');
-      const configFile = join(tmp, 'config.json');
-      const chatgptFile = join(tmp, 'chatgpt.json');
       execFileSync('mkdir', ['-p', docsDir]);
 
       console.log('▸ Exporting web app');
@@ -82,89 +93,179 @@ async function main() {
         stdio: 'inherit',
       });
 
-      const port = await findFreePort();
-      baseUrl = `http://127.0.0.1:${port}`;
-      console.log(`▸ Starting isolated sandbox API on ${baseUrl}`);
       const tsxBin = join(root, 'node_modules', '.bin', process.platform === 'win32' ? 'tsx.cmd' : 'tsx');
-      const apiEnv = {
-        ...process.env,
-        DATABASE_URL: dbUrl,
-        PLAID_ENV: 'sandbox',
-        PLAID_CLIENT_ID: process.env.PLAID_CLIENT_ID || 'sandbox-screenshots',
-        PLAID_SANDBOX_SECRET: process.env.PLAID_SANDBOX_SECRET || 'sandbox-screenshots',
-        PLAID_PRODUCTION_SECRET: '',
-        APP_PASSPHRASE: '',
-        APP_PASSPHRASE_HASH: '',
-        APP_PASSPHRASE_OFF: '1',
-        SESSION_SECRET: 'screenshot-session-secret-0123456789abcdef',
-        ENCRYPTION_KEY: process.env.ENCRYPTION_KEY || 'AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=',
-        ANTHROPIC_API_KEY: '',
-        OLLAMA_URL: '',
-        API_HOST: '127.0.0.1',
-        API_PORT: String(port),
-        WEB_DIR: webDir,
-        DOCUMENTS_DIR: docsDir,
-        MELD_CONFIG_FILE: configFile,
-        CHATGPT_AUTH_FILE: chatgptFile,
-        MIGRATE_ON_START: '0',
-        TAILSCALE_CONTROL: '0',
-        PHONE_ACCESS: '0',
-      };
-      delete apiEnv.SANDBOX_DATABASE_URL;
-      delete apiEnv.PRODUCTION_DATABASE_URL;
 
-      apiProc = spawn(tsxBin, [join(root, 'apps', 'api', 'src', 'index.ts')], {
-        cwd: join(root, 'apps', 'api'),
-        env: apiEnv,
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-      await waitForHealth(baseUrl, apiProc);
+      if (needsSandbox) {
+        const dbUrl = resolveSandboxDatabaseUrl();
+        assertDatabaseName(dbUrl, 'sandbox', 'sandbox');
+        const port = await findFreePort();
+        sandboxUrl = `http://127.0.0.1:${port}`;
+        console.log(`▸ Starting isolated sandbox API on ${sandboxUrl}`);
+        sandboxApiProc = startIsolatedApi(tsxBin, {
+          dbUrl,
+          port,
+          webDir,
+          docsDir,
+          configFile: join(tmp, 'sandbox-config.json'),
+          chatgptFile: join(tmp, 'sandbox-chatgpt.json'),
+        });
+        await waitForHealth(sandboxUrl, sandboxApiProc, 'Sandbox');
+      }
+
+      if (needsDemo) {
+        const demoDbUrl = resolveDemoDatabaseUrl();
+        assertDatabaseName(demoDbUrl, 'demo', 'demo');
+        console.log('▸ Seeding fresh demo database (meld_demo)');
+        seedDemoDatabase(tsxBin, demoDbUrl);
+        const port = await findFreePort();
+        demoUrl = `http://127.0.0.1:${port}`;
+        console.log(`▸ Starting isolated demo API on ${demoUrl}`);
+        demoApiProc = startIsolatedApi(tsxBin, {
+          dbUrl: demoDbUrl,
+          port,
+          webDir,
+          docsDir,
+          configFile: join(tmp, 'demo-config.json'),
+          chatgptFile: join(tmp, 'demo-chatgpt.json'),
+        });
+        await waitForHealth(demoUrl, demoApiProc, 'Demo');
+      }
     }
 
-    await assertSandboxData(baseUrl);
-    const chatSessionId = await findChatSessionId(baseUrl);
+    if (needsSandbox) await assertSandboxData(sandboxUrl);
+    if (needsDemo) await assertDemoData(demoUrl);
+    const chatSessionId = needsChat ? await findChatSessionId(sandboxUrl) : 'unused';
 
     console.log('▸ Capturing 2x Retina screenshots');
-    const captured = await captureAll(baseUrl, chatSessionId, join(tmp, 'chrome-profile'), onlySet);
+    const captured = await captureAll({ sandbox: sandboxUrl, demo: demoUrl }, chatSessionId, join(tmp, 'chrome-profile'), onlySet);
     syncHtmlDimensions(captured);
     checkScreenshots();
     console.log('\nReminder: run `npm run site:dev` and inspect callout pins on http://127.0.0.1:8000 if page layouts changed.');
   } finally {
-    await terminateProcess(apiProc);
+    await Promise.all([terminateProcess(sandboxApiProc), terminateProcess(demoApiProc)]);
     rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }
 
-function resolveSandboxDatabaseUrl() {
-  if (process.env.SANDBOX_DATABASE_URL) return process.env.SANDBOX_DATABASE_URL;
+function startIsolatedApi(tsxBin, { dbUrl, port, webDir, docsDir, configFile, chatgptFile }) {
+  const apiEnv = {
+    ...process.env,
+    DATABASE_URL: dbUrl,
+    MELD_DEMO: '0',
+    PLAID_ENV: 'sandbox',
+    PLAID_CLIENT_ID: process.env.PLAID_CLIENT_ID || 'sandbox-screenshots',
+    PLAID_SANDBOX_SECRET: process.env.PLAID_SANDBOX_SECRET || 'sandbox-screenshots',
+    PLAID_PRODUCTION_SECRET: '',
+    APP_PASSPHRASE: '',
+    APP_PASSPHRASE_HASH: '',
+    APP_PASSPHRASE_OFF: '1',
+    SESSION_SECRET: 'screenshot-session-secret-0123456789abcdef',
+    ENCRYPTION_KEY: process.env.ENCRYPTION_KEY || 'AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=',
+    ANTHROPIC_API_KEY: '',
+    OLLAMA_URL: '',
+    API_HOST: '127.0.0.1',
+    API_PORT: String(port),
+    WEB_DIR: webDir,
+    DOCUMENTS_DIR: docsDir,
+    MELD_CONFIG_FILE: configFile,
+    CHATGPT_AUTH_FILE: chatgptFile,
+    MIGRATE_ON_START: '0',
+    TAILSCALE_CONTROL: '0',
+    PHONE_ACCESS: '0',
+  };
+  delete apiEnv.SANDBOX_DATABASE_URL;
+  delete apiEnv.PRODUCTION_DATABASE_URL;
+  delete apiEnv.DEMO_DATABASE_URL;
+
+  return spawn(tsxBin, [join(root, 'apps', 'api', 'src', 'index.ts')], {
+    cwd: join(root, 'apps', 'api'),
+    env: apiEnv,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+}
+
+function seedDemoDatabase(tsxBin, demoDbUrl) {
+  const script = `
+    import { createDb } from './src/db/client';
+    import { migrateAll } from './src/db/migrations';
+    import { ensureDatabase, seedDemo } from './src/demo/seed';
+    const url = process.env.DEMO_SEED_URL;
+    await ensureDatabase(url);
+    await migrateAll([url]);
+    const { db, sql } = createDb(url);
+    try {
+      await seedDemo(db);
+    } finally {
+      await sql.end();
+    }
+  `;
+  execFileSync(tsxBin, ['--input-type=module', '-e', script], {
+    cwd: join(root, 'apps', 'api'),
+    env: { ...process.env, DEMO_SEED_URL: demoDbUrl },
+    stdio: 'inherit',
+  });
+}
+
+function readEnvVar(name) {
+  if (process.env[name]) return process.env[name];
   const envPath = join(root, '.env');
   if (existsSync(envPath)) {
+    const re = new RegExp(`^\\s*${name}\\s*=\\s*(.+?)\\s*$`);
     for (const line of readFileSync(envPath, 'utf8').split(/\r?\n/)) {
-      const m = line.match(/^\s*SANDBOX_DATABASE_URL\s*=\s*(.+?)\s*$/);
+      const m = line.match(re);
       if (m) return m[1].replace(/^['"]|['"]$/g, '');
     }
   }
-  return 'postgres://meld:meld@127.0.0.1:5432/meld_sandbox';
+  return null;
 }
 
-function assertSandboxDatabaseUrl(dbUrl) {
+function resolveSandboxDatabaseUrl() {
+  return readEnvVar('SANDBOX_DATABASE_URL') ?? 'postgres://meld:meld@127.0.0.1:5432/meld_sandbox';
+}
+
+function resolveDemoDatabaseUrl() {
+  const explicit = readEnvVar('DEMO_DATABASE_URL');
+  if (explicit) return explicit;
+  const url = new URL(resolveSandboxDatabaseUrl());
+  url.pathname = '/meld_demo';
+  return url.toString();
+}
+
+function assertDatabaseName(dbUrl, token, label) {
   const dbName = new URL(dbUrl).pathname.replace(/^\//, '');
-  if (!dbName.toLowerCase().includes('sandbox')) {
-    throw new Error(`Refusing to capture screenshots from non-sandbox database "${dbName}"`);
+  if (!dbName.toLowerCase().includes(token)) {
+    throw new Error(`Refusing to capture screenshots from non-${label} database "${dbName}"`);
   }
 }
 
-async function assertSandboxData(baseUrl) {
+async function assertAccounts(baseUrl, expectedInstitution, emptyMessage, mismatchMessage) {
   const res = await fetch(`${baseUrl}/api/accounts`);
   if (!res.ok) throw new Error(`GET ${baseUrl}/api/accounts failed with ${res.status}`);
   const accounts = await res.json();
   if (!Array.isArray(accounts) || accounts.length === 0) {
-    throw new Error(`No accounts found in sandbox database at ${baseUrl}. Seed Plaid sandbox first.`);
+    throw new Error(emptyMessage);
   }
-  const hasSandboxBank = accounts.some((a) => a.institutionName === 'First Platypus Bank');
-  if (!hasSandboxBank) {
-    throw new Error('Safety check failed: expected Plaid sandbox institution "First Platypus Bank" in /api/accounts.');
+  if (!accounts.some((a) => a.institutionName === expectedInstitution)) {
+    throw new Error(mismatchMessage);
   }
+}
+
+async function assertSandboxData(baseUrl) {
+  await assertAccounts(
+    baseUrl,
+    'First Platypus Bank',
+    `No accounts found in sandbox database at ${baseUrl}. Seed Plaid sandbox first.`,
+    'Safety check failed: expected Plaid sandbox institution "First Platypus Bank" in /api/accounts.',
+  );
+}
+
+async function assertDemoData(baseUrl) {
+  await assertAccounts(
+    baseUrl,
+    'Evergreen Investments',
+    `No accounts found in demo database at ${baseUrl}.`,
+    'Safety check failed: expected demo institution "Evergreen Investments" in /api/accounts.',
+  );
 }
 
 async function findChatSessionId(baseUrl) {
@@ -188,12 +289,12 @@ function findFreePort() {
   });
 }
 
-async function waitForHealth(baseUrl, proc) {
+async function waitForHealth(baseUrl, proc, label = 'API') {
   let stderr = '';
   proc.stderr?.on('data', (d) => { stderr += d.toString(); });
   for (let i = 0; i < 80; i++) {
     if (proc.exitCode !== null) {
-      throw new Error(`Sandbox API exited early with code ${proc.exitCode}\n${stderr}`);
+      throw new Error(`${label} API exited early with code ${proc.exitCode}\n${stderr}`);
     }
     try {
       const res = await fetch(`${baseUrl}/api/health`);
@@ -201,7 +302,7 @@ async function waitForHealth(baseUrl, proc) {
     } catch {}
     await new Promise((r) => setTimeout(r, 250));
   }
-  throw new Error(`Timed out waiting for sandbox API at ${baseUrl}\n${stderr}`);
+  throw new Error(`Timed out waiting for ${label} API at ${baseUrl}\n${stderr}`);
 }
 
 function findChrome() {
@@ -482,14 +583,14 @@ async function waitForPageReady(cdp, sessionId, { expectSvg, extraMs }) {
   await new Promise((r) => setTimeout(r, extraMs));
 }
 
-async function captureAll(baseUrl, chatSessionId, profileDir, onlySet = null) {
+async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
   const cdp = await launchCdp(profileDir);
   const results = [];
   try {
     const specs = [
       {
         name: 'home.png',
-        url: `${baseUrl}/`,
+        path: '/',
         width: 1500,
         height: 1800,
         expectSvg: true,
@@ -547,7 +648,7 @@ async function captureAll(baseUrl, chatSessionId, profileDir, onlySet = null) {
       },
       {
         name: 'recurring.png',
-        url: `${baseUrl}/spending?tab=recurring`,
+        path: '/spending?tab=recurring',
         width: 1440,
         height: 1400,
         expectSvg: false,
@@ -573,7 +674,7 @@ async function captureAll(baseUrl, chatSessionId, profileDir, onlySet = null) {
       },
       {
         name: 'spending.png',
-        url: `${baseUrl}/spending`,
+        path: '/spending',
         width: 1520,
         height: 1400,
         expectSvg: true,
@@ -597,7 +698,7 @@ async function captureAll(baseUrl, chatSessionId, profileDir, onlySet = null) {
       },
       {
         name: 'accounts.png',
-        url: `${baseUrl}/accounts`,
+        path: '/accounts',
         width: 1520,
         height: 1600,
         expectSvg: true,
@@ -624,7 +725,7 @@ async function captureAll(baseUrl, chatSessionId, profileDir, onlySet = null) {
       },
       {
         name: 'cash.png',
-        url: `${baseUrl}/accounts?tab=cash`,
+        path: '/accounts?tab=cash',
         width: 1440,
         height: 1400,
         expectSvg: false,
@@ -674,7 +775,7 @@ async function captureAll(baseUrl, chatSessionId, profileDir, onlySet = null) {
       },
       {
         name: 'investments.png',
-        url: `${baseUrl}/accounts?tab=investments`,
+        path: '/accounts?tab=investments',
         width: 1440,
         height: 1400,
         expectSvg: true,
@@ -710,7 +811,7 @@ async function captureAll(baseUrl, chatSessionId, profileDir, onlySet = null) {
       },
       {
         name: 'estate.png',
-        url: `${baseUrl}/plan?tab=estate`,
+        path: '/plan?tab=estate',
         width: 1440,
         height: 3600,
         expectSvg: false,
@@ -765,7 +866,7 @@ async function captureAll(baseUrl, chatSessionId, profileDir, onlySet = null) {
       },
       {
         name: 'retirement.png',
-        url: `${baseUrl}/plan?tab=retirement`,
+        path: '/plan?tab=retirement',
         width: 1520,
         height: 2400,
         expectSvg: true,
@@ -826,7 +927,7 @@ async function captureAll(baseUrl, chatSessionId, profileDir, onlySet = null) {
       },
       {
         name: 'retirement-detailed.png',
-        url: `${baseUrl}/plan?tab=retirement`,
+        path: '/plan?tab=retirement',
         width: 1520,
         height: 2600,
         expectSvg: true,
@@ -920,7 +1021,7 @@ async function captureAll(baseUrl, chatSessionId, profileDir, onlySet = null) {
       },
       {
         name: 'tax.png',
-        url: `${baseUrl}/plan?tab=tax`,
+        path: '/plan?tab=tax',
         width: 1440,
         height: 2400,
         expectSvg: true,
@@ -974,7 +1075,7 @@ async function captureAll(baseUrl, chatSessionId, profileDir, onlySet = null) {
       },
       {
         name: 'ask.png',
-        url: `${baseUrl}/chat/${chatSessionId}`,
+        path: `/chat/${chatSessionId}`,
         width: 740,
         height: 1800,
         expectSvg: false,
@@ -1008,7 +1109,7 @@ async function captureAll(baseUrl, chatSessionId, profileDir, onlySet = null) {
       },
       {
         name: 'phone-settings.png',
-        url: `${baseUrl}/settings`,
+        path: '/settings',
         width: 1080,
         height: 1200,
         expectSvg: true,
@@ -1035,7 +1136,7 @@ async function captureAll(baseUrl, chatSessionId, profileDir, onlySet = null) {
       },
       {
         name: 'mobile-home.png',
-        url: `${baseUrl}/`,
+        path: '/',
         width: 390,
         height: 844,
         mobile: true,
@@ -1066,9 +1167,12 @@ async function captureAll(baseUrl, chatSessionId, profileDir, onlySet = null) {
     }
 
     for (const spec of activeSpecs) {
-      const buf = await captureShot(cdp, spec);
+      const url = `${DEMO_SHOTS.has(spec.name) ? urls.demo : urls.sandbox}${spec.path}`;
+      const buf = await captureShot(cdp, { ...spec, url });
       const outPath = join(imagesDir, spec.name);
       writeFileSync(outPath, buf);
+      const docsPath = join(docsImagesDir, spec.name);
+      if (existsSync(docsPath)) writeFileSync(docsPath, buf);
       const { width: pxW, height: pxH } = readPngDimensions(buf);
       results.push({ name: spec.name, pxW, pxH, bytes: buf.length });
       console.log(`  ✓ ${spec.name.padEnd(18)} ${pxW}×${pxH} (${Math.round(pxW / 2)}×${Math.round(pxH / 2)} @1x, ${Math.round(buf.length / 1024)} KB)`);

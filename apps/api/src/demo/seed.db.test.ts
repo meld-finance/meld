@@ -1,9 +1,12 @@
+import { lookThrough } from '@meld/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { plaidItems } from '../db/schema';
 import { setupTestDb, testDatabaseUrl } from '../test/db';
 import { listAlerts } from '../services/alerts';
 import { getCashPlan } from '../services/cash';
+import { getInvestmentsSummary } from '../services/investments';
 import { getBudgetStatus } from '../services/overview';
+import { getInvestmentPerformance } from '../services/performance';
 import { getRecurringSummary } from '../services/recurring';
 import { getTaxPlan } from '../services/tax';
 import { ensureDemoData, seedDemo } from './seed';
@@ -56,8 +59,36 @@ describe.skipIf(!testDatabaseUrl)('demo data (Postgres)', () => {
       ].sort(),
     );
 
-    const tax = await getTaxPlan(db, Number(today.slice(0, 4)), today);
+    const year = Number(today.slice(0, 4));
+    const tax = await getTaxPlan(db, year, today);
     expect(tax.suggestions.map((s) => s.id)).toEqual(expect.arrayContaining(['harvest-losses']));
+    expect(tax.detected.realizedShortTerm).toBeGreaterThan(1_000);
+    expect(tax.detected.realizedLongTerm).toBeGreaterThan(10_000);
+    expect(tax.detected.sales).toBeGreaterThanOrEqual(2);
+    expect(tax.detected.realizedRough).toBe(false);
+    expect(tax.income?.shortTermGains).toBeGreaterThan(0);
+    expect(tax.income?.longTermGains).toBeGreaterThan(0);
+
+    if (today === '2026-11-25') {
+      const priorTax = await getTaxPlan(db, year - 1, today);
+      expect(priorTax.detected.realizedLongTerm).toBeGreaterThan(0);
+      expect(priorTax.detected.realizedRough).toBe(false);
+    }
+
+    const inv = await getInvestmentsSummary(db, null, today);
+    expect(inv.unprofiled).toBe(0);
+    expect(inv.change).not.toBeNull();
+    const exp = lookThrough(inv.holdings);
+    expect(exp.unclassified).toBe(0);
+    expect(exp.stocks).toBeGreaterThan(0);
+    expect(exp.bonds).toBeGreaterThan(0);
+
+    const perf = await getInvestmentPerformance(db, async () => null, today, { refresh: 'none' });
+    expect(perf.periods.length).toBeGreaterThan(0);
+    for (const p of perf.periods) {
+      expect(p.startValue).toBeGreaterThan(0);
+      expect(p.endValue).toBeGreaterThan(0);
+    }
 
     const cash = await getCashPlan(db, undefined, today);
     expect(cash.suggestions.some((n) => n.id.startsWith('low-yield:'))).toBe(true);

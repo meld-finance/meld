@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Beneficiary, Child, EstatePerson } from '@meld/shared';
+import type { Beneficiary, Child, EstatePerson, NetWorthSummary, SecurityProfile } from '@meld/shared';
 import type {
   accounts,
   autopayLinks,
@@ -24,8 +24,9 @@ import { addDays, addMonths, detectRecurring, type RecurringTxn } from '../lib/r
  * A made-up household for trying Meld before linking banks: two years of history dated up to
  * `today`, built so every area of the app has something to show. The checking account is short
  * for the card's autopay, a streaming price went up, a subscription stopped, the savings rate
- * is low, there's 401(k) and IRA room and a fund to harvest, and the estate plan has gaps.
- * Everything is deterministic for a given `today` and prices.
+ * is low, there's 401(k) and IRA room, realized short-term and long-term capital gains from
+ * brokerage stock sales, a fund to harvest, pre-profiled funds for look-through allocation,
+ * and an estate plan with gaps. Everything is deterministic for a given `today` and prices.
  */
 
 /** Plaid institution ids of demo data start with this, so it's never mistaken for a real link. */
@@ -39,6 +40,7 @@ export const DEFAULT_PRICES: Record<string, number> = {
   VFIFX: 56.2,
   ARKK: 64,
   AAPL: 236,
+  MSFT: 428,
 };
 
 type Insert<T extends { $inferInsert: unknown }> = T['$inferInsert'];
@@ -81,6 +83,8 @@ function rng(seed: number) {
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+const daysBetween = (from: string, to: string) =>
+  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 const dayOfMonth = (date: string) => Number(date.slice(8, 10));
 /** `date` moved to day `day` of its month (clamped to the month's length). */
 function onDay(date: string, day: number): string {
@@ -365,7 +369,13 @@ export function buildDemoData(today: string, prices: Record<string, number> = DE
   checking.availableBalance = checking.currentBalance;
 
   // --- Investments ----------------------------------------------------------
-  const security = (ticker: string, name: string, type: string, extra: Partial<Insert<typeof securities>> = {}) => ({
+  const profiledAt = new Date();
+  const security = (
+    ticker: string,
+    name: string,
+    type: string,
+    extra: Partial<Insert<typeof securities>> & { profile?: SecurityProfile } = {},
+  ) => ({
     id: randomUUID(),
     plaidSecurityId: `${DEMO_ID_PREFIX}sec_${ticker}`,
     tickerSymbol: ticker,
@@ -373,15 +383,138 @@ export function buildDemoData(today: string, prices: Record<string, number> = DE
     type,
     closePrice: price(ticker),
     closePriceAsOf: today,
+    ...(extra.profile ? { profiledAt } : {}),
     ...extra,
   });
-  const vti = security('VTI', 'Vanguard Total Stock Market ETF', 'etf');
-  const vxus = security('VXUS', 'Vanguard Total International Stock ETF', 'etf');
-  const bnd = security('BND', 'Vanguard Total Bond Market ETF', 'etf');
-  const vfifx = security('VFIFX', 'Vanguard Target Retirement 2050 Fund', 'mutual fund');
-  const arkk = security('ARKK', 'ARK Innovation ETF', 'etf');
-  const aapl = security('AAPL', 'Apple Inc.', 'equity', { sector: 'Technology', industry: 'Consumer Electronics' });
-  const allSecurities = [vti, vxus, bnd, vfifx, arkk, aapl];
+  const vti = security('VTI', 'Vanguard Total Stock Market ETF', 'etf', {
+    profile: {
+      category: 'US total market',
+      assetClasses: { us_stocks: 0.99, cash: 0.01 },
+      sectors: {
+        technology: 0.31,
+        financials: 0.14,
+        healthcare: 0.12,
+        consumer_discretionary: 0.11,
+        industrials: 0.09,
+        communication_services: 0.09,
+        consumer_staples: 0.05,
+        energy: 0.03,
+        utilities: 0.02,
+        real_estate: 0.02,
+        materials: 0.02,
+      },
+      regions: { united_states: 0.99, other: 0.01 },
+      bondTypes: {},
+    },
+  });
+  const vxus = security('VXUS', 'Vanguard Total International Stock ETF', 'etf', {
+    profile: {
+      category: 'International total market',
+      assetClasses: { intl_stocks: 0.98, cash: 0.02 },
+      sectors: {
+        financials: 0.22,
+        industrials: 0.15,
+        technology: 0.14,
+        consumer_discretionary: 0.11,
+        healthcare: 0.09,
+        materials: 0.07,
+        consumer_staples: 0.07,
+        energy: 0.05,
+        communication_services: 0.05,
+        utilities: 0.03,
+        real_estate: 0.02,
+      },
+      regions: { europe: 0.39, emerging_markets: 0.26, japan: 0.15, asia_pacific: 0.12, canada: 0.08 },
+      bondTypes: {},
+    },
+  });
+  const bnd = security('BND', 'Vanguard Total Bond Market ETF', 'etf', {
+    profile: {
+      category: 'US total bond market',
+      assetClasses: { bonds: 0.99, cash: 0.01 },
+      sectors: {},
+      regions: {},
+      bondTypes: { treasury: 0.48, corporate: 0.26, mortgage_backed: 0.21, government_related: 0.03, international: 0.02 },
+      bondStats: { secYield: 0.044, duration: 6.1 },
+    },
+  });
+  const vfifx = security('VFIFX', 'Vanguard Target Retirement 2050 Fund', 'mutual fund', {
+    profile: {
+      category: 'Target date 2050',
+      assetClasses: { us_stocks: 0.54, intl_stocks: 0.36, bonds: 0.09, cash: 0.01 },
+      sectors: {
+        technology: 0.24,
+        financials: 0.17,
+        industrials: 0.12,
+        healthcare: 0.11,
+        consumer_discretionary: 0.11,
+        communication_services: 0.07,
+        consumer_staples: 0.06,
+        energy: 0.04,
+        materials: 0.04,
+        utilities: 0.02,
+        real_estate: 0.02,
+      },
+      regions: { united_states: 0.6, europe: 0.16, emerging_markets: 0.1, japan: 0.06, asia_pacific: 0.05, canada: 0.03 },
+      bondTypes: { treasury: 0.45, corporate: 0.22, mortgage_backed: 0.16, international: 0.15, government_related: 0.02 },
+    },
+  });
+  const arkk = security('ARKK', 'ARK Innovation ETF', 'etf', {
+    profile: {
+      category: 'US disruptive innovation',
+      assetClasses: { us_stocks: 0.94, intl_stocks: 0.05, cash: 0.01 },
+      sectors: {
+        technology: 0.38,
+        healthcare: 0.22,
+        communication_services: 0.16,
+        financials: 0.14,
+        consumer_discretionary: 0.07,
+        industrials: 0.03,
+      },
+      regions: { united_states: 0.95, europe: 0.03, asia_pacific: 0.02 },
+      bondTypes: {},
+    },
+  });
+  const aapl = security('AAPL', 'Apple Inc.', 'equity', {
+    sector: 'Technology',
+    industry: 'Consumer Electronics',
+    profile: {
+      category: 'US large-cap technology',
+      assetClasses: { us_stocks: 1 },
+      sectors: { technology: 1 },
+      regions: { united_states: 1 },
+      bondTypes: {},
+    },
+  });
+  const msft = security('MSFT', 'Microsoft Corp.', 'equity', {
+    sector: 'Technology',
+    industry: 'Software',
+    profile: {
+      category: 'US large-cap technology',
+      assetClasses: { us_stocks: 1 },
+      sectors: { technology: 1 },
+      regions: { united_states: 1 },
+      bondTypes: {},
+    },
+  });
+  const allSecurities = [vti, vxus, bnd, vfifx, arkk, aapl, msft];
+
+  const yearStart = `${year}-01-01`;
+  const ytdDays = daysBetween(yearStart, today);
+  const ltSellDate = addDays(yearStart, Math.floor(ytdDays * 0.42));
+  const stSellDate = addDays(yearStart, Math.floor(ytdDays * 0.76));
+  const stBuyDate = addDays(stSellDate, -145);
+  const prevLtSellDate = `${year - 1}-08-14`;
+
+  // MSFT short-term position opened ~5 months before trimming 65% at a gain; derived from closePrice so startQty === 0.
+  const msftBuyPrice = round2(msft.closePrice! * 0.78);
+  const msftSellPrice = round2(msft.closePrice! * 0.97);
+  const msftBuyQty = Math.round((24000 / msftBuyPrice) * 1000) / 1000;
+  const msftBuyAmount = round2(msftBuyQty * msftBuyPrice);
+  const msftSellQty = Math.round(msftBuyQty * 0.65 * 1000) / 1000;
+  const msftSellProceeds = round2(msftSellQty * msftSellPrice);
+  const msftHoldQty = Math.round((msftBuyQty - msftSellQty) * 1000) / 1000;
+  const msftHoldCost = round2(msftBuyAmount * (msftHoldQty / msftBuyQty));
 
   const holdingRows: Insert<typeof holdings>[] = [];
   /** A position worth about `value` today, bought for `cost`. */
@@ -390,11 +523,19 @@ export function buildDemoData(today: string, prices: Record<string, number> = DE
     const quantity = Math.round((value / p) * 1000) / 1000;
     holdingRows.push({ accountId: a.id, securityId: s.id, quantity, institutionPrice: p, institutionValue: round2(quantity * p), costBasis: cost });
   };
-  hold(brokerage, vti, 38200, 29400);
-  hold(brokerage, vxus, 11300, 10100);
+  hold(brokerage, vti, 68000, 57500);
+  hold(brokerage, vxus, 26800, 23800);
   // Down about a third: a tax-loss harvest.
   hold(brokerage, arkk, 6150, 9820);
-  hold(brokerage, aapl, 8480, 4120);
+  hold(brokerage, aapl, 11800, 4480);
+  holdingRows.push({
+    accountId: brokerage.id,
+    securityId: msft.id,
+    quantity: msftHoldQty,
+    institutionPrice: msft.closePrice!,
+    institutionValue: round2(msftHoldQty * msft.closePrice!),
+    costBasis: msftHoldCost,
+  });
   hold(k401, vfifx, 212400, 168000);
   hold(roth, vti, 29600, 21000);
   hold(roth, vxus, 11800, 10400);
@@ -410,11 +551,21 @@ export function buildDemoData(today: string, prices: Record<string, number> = DE
   let m = 0;
   const inv = (a: AccountRow, date: string, fields: Omit<Insert<typeof investmentTransactions>, 'accountId' | 'date' | 'plaidInvestmentTransactionId'>) =>
     invTxns.push({ accountId: a.id, date, plaidInvestmentTransactionId: `${DEMO_ID_PREFIX}inv_${++m}`, ...fields });
-  const buy = (a: AccountRow, date: string, s: typeof vti, amount: number) => {
+  const priceAt = (s: typeof vti, date: string) => {
     // Prices drift up about 8% a year toward today's.
     const yearsAgo = (Date.parse(today) - Date.parse(date)) / (365 * 86_400_000);
-    const p = round2(s.closePrice! / 1.08 ** yearsAgo);
+    return round2(s.closePrice! / 1.08 ** yearsAgo);
+  };
+  const buy = (a: AccountRow, date: string, s: typeof vti, amount: number) => {
+    const p = priceAt(s, date);
     inv(a, date, { securityId: s.id, name: `BUY ${s.name}`, type: 'buy', subtype: 'buy', quantity: Math.round((amount / p) * 1000) / 1000, price: p, amount });
+  };
+  const sell = (a: AccountRow, date: string, s: typeof vti, proceeds: number) => {
+    const p = priceAt(s, date);
+    const qty = Math.round((proceeds / p) * 1000) / 1000;
+    const actual = round2(qty * p);
+    inv(a, date, { securityId: s.id, name: `SELL ${s.name}`, type: 'sell', subtype: 'sell', quantity: -qty, price: p, amount: -actual });
+    return actual;
   };
   // 401(k): $750 from every paycheck, invested in the target date fund. That leaves room under this year's limit.
   for (const d of every(14, lastPay, start)) {
@@ -431,11 +582,40 @@ export function buildDemoData(today: string, prices: Record<string, number> = DE
     inv(brokerage, d, { name: 'Deposit from Summit Bank', type: 'cash', subtype: 'deposit', amount: -500 });
     buy(brokerage, d, vti, 500);
   }
+  // Brokerage trims & rebalances: prior-year and current-year long-term AAPL trims into VTI, plus a short-term MSFT profit-take into VXUS.
+  if (prevLtSellDate >= start) {
+    const prevProceeds = sell(brokerage, prevLtSellDate, aapl, 8500);
+    buy(brokerage, prevLtSellDate, vti, prevProceeds);
+  }
+  const ltProceeds = sell(brokerage, ltSellDate, aapl, 32000);
+  buy(brokerage, ltSellDate, vti, ltProceeds);
+  inv(brokerage, stBuyDate, {
+    securityId: msft.id,
+    name: `BUY ${msft.name}`,
+    type: 'buy',
+    subtype: 'buy',
+    quantity: msftBuyQty,
+    price: msftBuyPrice,
+    amount: msftBuyAmount,
+  });
+  inv(brokerage, stSellDate, {
+    securityId: msft.id,
+    name: `SELL ${msft.name}`,
+    type: 'sell',
+    subtype: 'sell',
+    quantity: -msftSellQty,
+    price: msftSellPrice,
+    amount: -msftSellProceeds,
+  });
+  buy(brokerage, stSellDate, vxus, msftSellProceeds);
   // Quarterly dividends in the taxable account, plus reinvested dividends in retirement accounts.
   for (const d of monthly(26, start, today).filter((d) => ['03', '06', '09', '12'].includes(d.slice(5, 7)))) {
     inv(brokerage, d, { securityId: vti.id, name: 'DIVIDEND VTI', type: 'cash', subtype: 'qualified dividend', amount: -124.6 });
     inv(brokerage, d, { securityId: vxus.id, name: 'DIVIDEND VXUS', type: 'cash', subtype: 'qualified dividend', amount: -71.2 });
     inv(brokerage, d, { securityId: aapl.id, name: 'DIVIDEND AAPL', type: 'cash', subtype: 'qualified dividend', amount: -9.1 });
+    if (d > stBuyDate) {
+      inv(brokerage, d, { securityId: msft.id, name: 'DIVIDEND MSFT', type: 'cash', subtype: 'qualified dividend', amount: -14.5 });
+    }
 
     const yearsAgo = (Date.parse(today) - Date.parse(d)) / (365 * 86_400_000);
     const vfifxPrice = round2(vfifx.closePrice! / 1.08 ** yearsAgo);
@@ -584,6 +764,7 @@ export function buildDemoData(today: string, prices: Record<string, number> = DE
     // Markets rose about 9% a year with a few wobbles; loans were higher before their payments.
     const market = 1 / 1.09 ** years + 0.025 * Math.sin(back / 23) + 0.012 * Math.sin(back / 5);
     const balances: Record<string, number> = {};
+    const byType = new Map<NetWorthSummary['byType'][number]['type'], number>();
     let assets = 0;
     let debts = 0;
     for (const a of allAccounts) {
@@ -596,17 +777,22 @@ export function buildDemoData(today: string, prices: Record<string, number> = DE
       else then = now * (0.85 + 0.3 * ((Math.sin(back / 3) + 1) / 2));
       then = round2(Math.max(0, then));
       balances[a.id!] = then;
+      const t = a.type as NetWorthSummary['byType'][number]['type'];
+      byType.set(t, (byType.get(t) ?? 0) + then);
       if (isDebt(a)) debts += then;
       else assets += then;
     }
     balances[home.id] = 785000 - 18000 * years;
     balances[car.id] = round2(24500 * 1.12 ** years);
-    assets += balances[home.id]! + balances[car.id]!;
+    const manualTotal = round2(balances[home.id]! + balances[car.id]!);
+    byType.set('manual', manualTotal);
+    assets += manualTotal;
     snapshots.push({
       date,
       totalAssets: round2(assets),
       totalLiabilities: round2(debts),
       netWorth: round2(assets - debts),
+      breakdown: [...byType].map(([type, total]) => ({ type, total: round2(total) })),
       balances,
     });
   }
