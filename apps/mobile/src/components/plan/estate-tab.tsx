@@ -15,7 +15,9 @@ import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Input } from '@/components/form-fields';
 import { Icon } from '@/components/icon';
+import { InfoTip } from '@/components/info-tip';
 import { ContactsCard } from '@/components/plan/estate-contacts';
+import { ESTATE_TIPS, estateTodoTip } from '@/components/plan/estate-tips';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -136,13 +138,16 @@ function Targets({ targets, hasTrust }: { targets: EstateTarget[]; hasTrust: boo
   }
   const todo = listed.filter((t) => t.status === 'missing' || t.status === 'review');
   const done = listed.filter((t) => !todo.includes(t));
-  // Accounts with nothing set up that would go through probate; one tap says that's the plan.
+  // Items with nothing recorded that would go through probate; one tap says that's the plan.
   const probate = todo.filter((t) => t.kind !== 'policy' && t.status === 'review' && t.method === 'none' && t.category !== 'education');
+  const hasAccounts = probate.some((t) => t.kind === 'account');
+  const hasAssets = probate.some((t) => t.kind === 'asset');
+  const noun = hasAccounts && hasAssets ? 'item' : hasAssets ? 'asset' : 'account';
 
   async function leaveRest() {
     const ok = await confirm(
-      `Leave ${plural(probate.length, 'account')} to your will?`,
-      'They’ll be marked “By will”: they go through probate and pass as your will says. You can still add a TOD/POD beneficiary to any of them later.',
+      `Leave ${plural(probate.length, noun)} to your will?`,
+      'They’ll be marked “By will”: they go through probate and pass as your will says. You can still record joint ownership, a POD/TOD beneficiary, a transfer-on-death deed, or a trust on any of them later.',
       'Leave to will',
     );
     if (!ok) return;
@@ -155,17 +160,18 @@ function Targets({ targets, hasTrust }: { targets: EstateTarget[]; hasTrust: boo
   return (
     <Card
       title="Accounts and policies"
-      subtitle={`Tap one to record what the institution has on file. Beneficiaries are changed with the bank, brokerage or insurer, not here.${debts ? ` ${plural(debts, 'debt')} ${debts === 1 ? 'is' : 'are'} listed in the packet.` : ''}`}>
+      tip={ESTATE_TIPS.probateAndOptions}
+      subtitle={`Meld can’t detect beneficiaries or title details from your accounts or deeds, so you may already have these set up. Use this checklist to confirm what each institution or deed has on file and record it here—changes happen with the institution or on the deed.${debts ? ` ${plural(debts, 'debt')} ${debts === 1 ? 'is' : 'are'} listed in the packet.` : ''}`}>
       {todo.length > 0 ? (
         <>
           <ThemedText type="smallBold">To do ({todo.length})</ThemedText>
           {byCategory(todo).map(([category, list]) => (
-            <TargetGroup key={category} category={category} targets={list} />
+            <TargetGroup key={category} category={category} targets={list} hasTrust={hasTrust} />
           ))}
           {probate.length > 1 && !hasTrust && (
             <View style={styles.bulk}>
               <ThemedText type="small" themeColor="textSecondary" style={styles.shrink}>
-                Planning to leave the {probate.length} accounts with nothing set up to your will?
+                Planning to leave these {probate.length} {noun}s with nothing recorded to your will?
               </ThemedText>
               <Button label="Leave them to my will" variant="secondary" size="small" loading={leave.isPending} onPress={() => void leaveRest()} />
             </View>
@@ -187,44 +193,60 @@ function Targets({ targets, hasTrust }: { targets: EstateTarget[]; hasTrust: boo
             <ThemedText type="smallBold">Set up ({done.length})</ThemedText>
             <Icon name={showDone ? 'chevronUp' : 'chevronDown'} size={16} themeColor="textSecondary" />
           </Pressable>
-          {showDone && byCategory(done).map(([category, list]) => <TargetGroup key={category} category={category} targets={list} />)}
+          {showDone && byCategory(done).map(([category, list]) => <TargetGroup key={category} category={category} targets={list} hasTrust={hasTrust} />)}
         </>
       )}
     </Card>
   );
 }
 
-function TargetGroup({ category, targets }: { category: EstateCategory; targets: EstateTarget[] }) {
+function TargetGroup({ category, targets, hasTrust }: { category: EstateCategory; targets: EstateTarget[]; hasTrust: boolean }) {
+  const hasAnyTip = targets.some((t) => estateTodoTip(t, hasTrust) !== null);
   return (
     <View style={styles.group}>
       <ThemedText type="small" themeColor="textSecondary">
         {ESTATE_CATEGORY_LABELS[category]}
       </ThemedText>
       {targets.map((t) => (
-        <TargetRow key={t.id} target={t} />
+        <TargetRow key={t.id} target={t} hasTrust={hasTrust} reserveTipSlot={hasAnyTip} />
       ))}
     </View>
   );
 }
 
-function TargetRow({ target: t }: { target: EstateTarget }) {
+function TargetRow({ target: t, hasTrust, reserveTipSlot }: { target: EstateTarget; hasTrust: boolean; reserveTipSlot: boolean }) {
+  const theme = useTheme();
   const needsWork = t.status === 'missing' || t.status === 'review';
+  const tip = estateTodoTip(t, hasTrust);
   return (
-    <Pressable onPress={() => router.push(t.href as Href)} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
-      <Mark done={!needsWork} />
-      <View style={styles.shrink}>
-        <ThemedText numberOfLines={1}>{t.name}</ThemedText>
-        <ThemedText type="small" themeColor="textSecondary" numberOfLines={2}>
-          {describe(t)}
-        </ThemedText>
-        {t.todo && (
-          <ThemedText type="small" themeColor={t.status === 'missing' ? 'negative' : needsWork ? 'warning' : 'textSecondary'}>
-            {t.todo}
+    <View style={styles.rowWrap}>
+      <Pressable
+        onPress={() => router.push(t.href as Href)}
+        style={({ hovered, pressed }) => [
+          styles.row,
+          hovered && { backgroundColor: theme.backgroundSelected },
+          pressed && styles.pressed,
+        ]}>
+        <Mark done={!needsWork} />
+        <View style={styles.shrink}>
+          <ThemedText numberOfLines={1}>{t.name}</ThemedText>
+          <ThemedText type="small" themeColor="textSecondary" numberOfLines={2}>
+            {describe(t)}
           </ThemedText>
-        )}
-      </View>
-      {t.value !== null && <ThemedText type="small">{formatWholeCurrency(t.value)}</ThemedText>}
-    </Pressable>
+          {t.todo && (
+            <ThemedText type="small" themeColor={t.status === 'missing' ? 'negative' : needsWork ? 'warning' : 'textSecondary'}>
+              {t.todo}
+            </ThemedText>
+          )}
+        </View>
+        {t.value !== null && <ThemedText type="small">{formatWholeCurrency(t.value)}</ThemedText>}
+      </Pressable>
+      {reserveTipSlot && (
+        <View style={styles.tipSlot}>
+          {tip && <InfoTip title={tip.title}>{tip.body}</InfoTip>}
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -369,8 +391,19 @@ const styles = StyleSheet.create({
   packetRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
   password: { flexGrow: 1, minWidth: 200 },
   group: { gap: Spacing.two },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.three },
-  shrink: { flexShrink: 1, flexGrow: 1 },
+  rowWrap: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
+  row: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.three,
+    paddingVertical: Spacing.one,
+    paddingHorizontal: Spacing.one,
+    borderRadius: Spacing.two,
+  },
+  tipSlot: { width: 24, alignItems: 'center', justifyContent: 'center' },
+  shrink: { flexShrink: 1, flexGrow: 1, minWidth: 0 },
   amounts: { alignItems: 'flex-end' },
   pressed: { opacity: 0.6 },
 });

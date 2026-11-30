@@ -227,8 +227,8 @@ export function buildTasks(s: TaskSources): Task[] {
           area: 'estate',
           kind: 'move',
           urgency: 'later',
-          title: `Name beneficiaries on ${missing.length} accounts and policies`,
-          detail: 'Without one they pass through your estate and probate. Name them with each institution, then record them in Meld.',
+          title: `Confirm beneficiaries on ${missing.length} accounts and policies`,
+          detail: 'Meld can’t detect beneficiaries from your accounts, so you may already have them set up. Confirm with each institution and record them here—without one they pass through probate.',
           href: '/plan?tab=estate',
         }),
       );

@@ -15,6 +15,7 @@ import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Chip } from '@/components/chip';
 import { Field, formStyles, Input, parseDate } from '@/components/form-fields';
+import { ESTATE_TIPS } from '@/components/plan/estate-tips';
 import { PlaidLinkButton } from '@/components/plaid-link-button';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
@@ -40,22 +41,65 @@ const METHODS: Record<EstateCategory, EstateMethod[]> = {
 
 const HINTS: Partial<Record<EstateCategory, string>> = {
   retirement:
-    'The beneficiary form on file with the plan or custodian decides who inherits, whatever your will says. Check it on their website, then record it here.',
-  hsa: 'A spouse named as beneficiary keeps it as their own HSA; anyone else receives it as taxable income.',
-  education: 'Name a successor owner with the plan so the account doesn’t go through probate. The student beneficiary stays the same.',
-  bank: 'Most banks let you add a payable-on-death (POD) beneficiary online or with a short form.',
-  taxable: 'Most brokerages let you add a transfer-on-death (TOD) beneficiary online.',
-  property: 'Real estate usually passes by your trust, joint title with survivorship, or a transfer-on-death deed where your state allows one.',
+    'The beneficiary form on file with the plan or custodian decides who inherits, whatever your will says. Meld can’t detect this automatically—check your plan’s website and record what’s on file here.',
+  hsa: 'A spouse named as beneficiary keeps the HSA as their own, tax-free. A non-spouse avoids probate, but owes income tax on the balance that year. With no beneficiary, it goes through probate and is taxed on your final return. Meld can’t detect this—check with your HSA provider.',
+  education: 'Confirm or name a successor owner with the plan so the account doesn’t go through probate. The student beneficiary stays the same.',
+  bank: 'Meld can’t detect beneficiaries or joint ownership from your bank. Check whether this account is joint with survivorship, in a trust, or has a payable-on-death (POD) beneficiary (usually a free online form).',
+  taxable:
+    'Meld can’t detect beneficiaries or joint ownership from your brokerage. Check whether this account is joint with survivorship, in a trust, or has a transfer-on-death (TOD) beneficiary (usually a free online form).',
+  property:
+    'Real estate passes by its recorded deed, not a bank beneficiary form. Check whether your deed uses joint title with survivorship, a trust, or a transfer-on-death (TOD) deed (where your state allows one).',
+  other: 'Meld can’t detect ownership or title details automatically. Record how this asset passes on death.',
   custodial: 'A custodial account already belongs to the child. Name a successor custodian with the institution.',
   debt: 'Debts are paid from your estate before anything is distributed. Nothing to set up; it’s listed in the packet.',
 };
 
-const methodLabel = (m: EstateMethod, category: EstateCategory) =>
-  m === 'beneficiary' && category === 'education'
-    ? 'Successor owner'
-    : m === 'tod_pod' && category === 'property'
-      ? 'Transfer-on-death deed'
-      : ESTATE_METHOD_LABELS[m];
+const methodLabel = (m: EstateMethod, category: EstateCategory) => {
+  if (m === 'beneficiary' && category === 'education') return 'Successor owner';
+  if (m === 'tod_pod') {
+    if (category === 'bank') return 'Payable on death (POD)';
+    if (category === 'taxable') return 'Transfer on death (TOD)';
+    if (category === 'property') return 'Transfer-on-death deed';
+  }
+  return ESTATE_METHOD_LABELS[m];
+};
+
+function methodHelp(m: EstateMethod, category: EstateCategory): string {
+  switch (m) {
+    case 'beneficiary':
+      if (category === 'education') {
+        return 'The successor owner takes over managing the 529 without probate; the student beneficiary stays the same.';
+      }
+      if (category === 'hsa') {
+        return 'Passes directly outside probate. A spouse keeps it as their own tax-free HSA; anyone else receives the balance as taxable income that year.';
+      }
+      return 'Passes directly to the people you name with the institution, outside probate, regardless of what your will says.';
+    case 'tod_pod':
+      if (category === 'property') {
+        return 'A recorded transfer-on-death (TOD) deed (available in most US states) transfers the property on death without probate while leaving full ownership with you now.';
+      }
+      if (category === 'bank') {
+        return 'A payable-on-death (POD) designation is a free bank form. Beneficiaries have no access while you’re alive and receive funds directly outside probate.';
+      }
+      if (category === 'taxable') {
+        return 'A transfer-on-death (TOD) designation is a free brokerage form. Investments transfer directly outside probate (typically with a step-up in cost basis).';
+      }
+      return 'A transfer- or payable-on-death designation lets named beneficiaries claim the asset outside probate without giving them access now.';
+    case 'joint_survivorship':
+      return 'It passes automatically to the surviving co-owner without probate. Once they inherit it, their own estate plan decides what happens next.';
+    case 'trust':
+      if (category === 'property') {
+        return 'Held by your trust via a recorded deed, so it skips probate and follows your trust’s rules. Ask an attorney before changing title if you have a mortgage.';
+      }
+      return 'Titled to your trust (or names your trust as beneficiary), so it skips probate and follows your trust’s instructions. Most useful if you already have a trust for real estate, minor children, or staged inheritances; otherwise POD/TOD or joint ownership is often simpler.';
+    case 'will':
+      return 'It goes through probate—a public court process that can take months and add fees—and passes as your will says.';
+    case 'none':
+      return category === 'property'
+        ? 'Nothing recorded yet. Check what your recorded deed shows, or choose another option above if you’re planning to set one up.'
+        : 'Nothing recorded yet. Check what the institution has on file, or choose another option above if you’re planning to set one up.';
+  }
+}
 
 /** Records how an account or manual asset passes on death. */
 export function DesignationScreen({ id }: { id: string }) {
@@ -145,7 +189,7 @@ function DesignationForm({ target: t, trusts }: { target: EstateTarget; trusts: 
       </Card>
 
       {methods.length > 1 && (
-        <Card title="How it passes">
+        <Card title="How it passes" tip={ESTATE_TIPS.probateAndOptions}>
           <View style={formStyles.chips}>
             {methods.map((m) => (
               <Chip key={m} label={methodLabel(m, t.category)} selected={method === m} onPress={() => setMethod(m)} />
@@ -163,16 +207,9 @@ function DesignationForm({ target: t, trusts }: { target: EstateTarget; trusts: 
                 Add your trust under Plan → Estate → Documents first.
               </ThemedText>
             ))}
-          {method === 'joint_survivorship' && (
-            <ThemedText type="small" themeColor="textSecondary">
-              It passes to the surviving owner. Once they inherit it, their own beneficiaries decide what happens next.
-            </ThemedText>
-          )}
-          {method === 'will' && (
-            <ThemedText type="small" themeColor="textSecondary">
-              It goes through probate, which is public and can take months.
-            </ThemedText>
-          )}
+          <ThemedText type="small" themeColor="textSecondary">
+            {methodHelp(method, t.category)}
+          </ThemedText>
         </Card>
       )}
 
@@ -181,7 +218,11 @@ function DesignationForm({ target: t, trusts }: { target: EstateTarget; trusts: 
           value={beneficiaries}
           onChange={setBeneficiaries}
           title={t.category === 'education' ? 'Successor owner' : 'Beneficiaries'}
-          subtitle="As the institution has them on file. Contingent beneficiaries inherit if no primary beneficiary survives you."
+          subtitle={
+            t.category === 'property'
+              ? 'As named on the recorded transfer-on-death deed. Contingent beneficiaries inherit if no primary beneficiary survives you.'
+              : 'As the institution has them on file. Contingent beneficiaries inherit if no primary beneficiary survives you.'
+          }
         />
       )}
 
@@ -234,7 +275,7 @@ function DesignationForm({ target: t, trusts }: { target: EstateTarget; trusts: 
 
       <Card title="Notes">
         <Input value={notes} onChangeText={setNotes} placeholder="Estate services phone number, where the form is, anything your executor should know…" multiline />
-        <Field label="Last checked with the institution" invalid={reviewed === undefined}>
+        <Field label={t.category === 'property' ? 'Last checked against the deed' : 'Last checked with the institution'} invalid={reviewed === undefined}>
           <View style={formStyles.buttons}>
             <Input value={reviewedAt} onChangeText={setReviewedAt} placeholder="YYYY-MM-DD" style={{ width: 140 }} />
             <Button label="Today" variant="secondary" size="small" onPress={() => setReviewedAt(today())} />
