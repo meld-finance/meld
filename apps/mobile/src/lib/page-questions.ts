@@ -56,6 +56,16 @@ const BY_PAGE: Record<string, PageQuestions> = {
     ],
     helpQuestion: 'How does Meld calculate returns and look-through exposure?',
   },
+  '/accounts?investments&view=activity': {
+    page: 'your investment activity',
+    questions: [
+      'Summarize my stock buys and sells this year.',
+      'What realized capital gains or losses do I have from recent trades?',
+      'Do any of my recent trades create a wash-sale window for tax-loss harvesting?',
+      'How much have I paid in investment fees or reinvested in dividends?',
+    ],
+    helpQuestion: 'How far back does synced investment trade history go?',
+  },
   '/accounts?investments&view=equity': {
     page: 'your equity & RSUs',
     questions: [

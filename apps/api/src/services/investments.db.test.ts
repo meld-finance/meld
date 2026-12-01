@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { SecurityProfile } from '@meld/shared';
+import { InvestmentTransactionQuery, type SecurityProfile } from '@meld/shared';
 import type { AIProvider } from '../ai/provider';
 import { accounts, balanceSnapshots, holdings, investmentTransactions, securities } from '../db/schema';
 import { setupTestDb, testDatabaseUrl } from '../test/db';
-import { getInvestmentIncome, getInvestmentsSummary, profileSecurities } from './investments';
+import { getInvestmentIncome, getInvestmentsSummary, profileSecurities, queryInvestmentTransactions } from './investments';
 
 const TODAY = '2026-10-27';
 const FUND: SecurityProfile = { category: 'US total market', assetClasses: { us_stocks: 1 }, sectors: { technology: 1 }, regions: {}, bondTypes: {} };
@@ -161,5 +161,82 @@ describe.skipIf(!testDatabaseUrl)('investments (Postgres)', () => {
       ]),
     );
     expect(income.byHolding).toHaveLength(2);
+  });
+
+  it('drops zero-quantity ghost holdings from summary', async () => {
+    const [ghost] = await ctx.db
+      .insert(securities)
+      .values({ tickerSymbol: 'BABA', name: 'Alibaba', type: 'equity' })
+      .returning({ id: securities.id });
+    await ctx.db.insert(holdings).values({
+      accountId: ids.brokerage,
+      securityId: ghost!.id,
+      quantity: 0,
+      institutionValue: 0,
+      costBasis: 2_949,
+    });
+    const summary = await getInvestmentsSummary(ctx.db, null, TODAY);
+    expect(summary.holdings.some((h) => h.ticker === 'BABA')).toBe(false);
+    expect(summary.totalValue).toBe(14000);
+  });
+
+  it('queries investment transactions by kind (defaulting to trades), account, search, date range, and pagination', async () => {
+    const db = ctx.db;
+    const [k401] = await db
+      .insert(accounts)
+      .values([{ source: 'manual', name: '401(k)', type: 'investment', subtype: '401k', currentBalance: 25_000 }])
+      .returning({ id: accounts.id });
+    const [spaxx, pool] = await db
+      .insert(securities)
+      .values([
+        { tickerSymbol: 'SPAXX', name: 'Fidelity Government Money Market', type: 'cash' },
+        // Plaid sometimes types 401(k) stock funds as cash without a cash-sounding name or 5-letter-X MMF ticker.
+        { tickerSymbol: 'SP500', name: '401k S&P 500 Equity Index', type: 'cash' },
+      ])
+      .returning({ id: securities.id });
+
+    await db.insert(investmentTransactions).values([
+      { accountId: ids.brokerage, securityId: ids.fund, date: '2026-06-01', name: 'BUY VTI', type: 'buy', subtype: 'buy', quantity: 10, price: 250, amount: 2500 },
+      { accountId: ids.brokerage, securityId: ids.fund, date: '2026-08-15', name: 'SELL VTI', type: 'sell', subtype: 'sell', quantity: -5, price: 260, amount: -1300 },
+      { accountId: ids.brokerage, securityId: ids.fund, date: '2026-06-15', name: 'REINVEST VTI', type: 'buy', subtype: 'dividend reinvestment', quantity: 0.5, price: 250, amount: 125 },
+      { accountId: ids.brokerage, securityId: spaxx!.id, date: '2026-06-16', name: 'BUY SPAXX', type: 'buy', subtype: 'buy', quantity: 100, price: 1, amount: 100 },
+      { accountId: ids.brokerage, securityId: ids.cash, date: '2026-06-17', name: 'SWEEP USD', type: 'buy', subtype: 'buy', quantity: 50, price: 1, amount: 50 },
+      { accountId: k401!.id, securityId: pool!.id, date: '2026-07-01', name: 'BUY SP500', type: 'buy', subtype: 'buy', quantity: 20, price: 50, amount: 1000 },
+      { accountId: ids.brokerage, securityId: ids.fund, date: '2026-06-18', name: 'DIVIDEND VTI', type: 'cash', subtype: 'qualified dividend', amount: -125 },
+      { accountId: ids.brokerage, securityId: null, date: '2026-05-01', name: 'Deposit', type: 'cash', subtype: 'deposit', amount: -2500 },
+      { accountId: ids.joint, securityId: ids.fund, date: '2026-04-01', name: 'TRANSFER IN', type: 'transfer', subtype: 'transfer', quantity: 10, amount: 2400 },
+      { accountId: ids.hidden, securityId: ids.fund, date: '2026-09-01', name: 'BUY HIDDEN', type: 'buy', subtype: 'buy', quantity: 1, price: 250, amount: 250 },
+    ]);
+
+    const trades = await queryInvestmentTransactions(db, InvestmentTransactionQuery.parse({}));
+    expect(trades.total).toBe(3);
+    expect(trades.transactions.map((t) => [t.date, t.type, t.ticker])).toEqual([
+      ['2026-08-15', 'sell', 'VTI'],
+      ['2026-07-01', 'buy', 'SP500'],
+      ['2026-06-01', 'buy', 'VTI'],
+    ]);
+
+    const buys = await queryInvestmentTransactions(db, InvestmentTransactionQuery.parse({ kind: 'buys' }));
+    expect(buys.transactions.map((t) => t.ticker)).toEqual(['SP500', 'VTI']);
+
+    const sells = await queryInvestmentTransactions(db, InvestmentTransactionQuery.parse({ kind: 'sells' }));
+    expect(sells.transactions.map((t) => t.ticker)).toEqual(['VTI']);
+
+    const income = await queryInvestmentTransactions(db, InvestmentTransactionQuery.parse({ kind: 'income' }));
+    expect(income.transactions.map((t) => t.subtype)).toEqual(['qualified dividend', 'dividend reinvestment']);
+
+    const transfers = await queryInvestmentTransactions(db, InvestmentTransactionQuery.parse({ kind: 'transfers' }));
+    expect(transfers.transactions.map((t) => t.name)).toEqual(['Deposit', 'TRANSFER IN']);
+
+    const all = await queryInvestmentTransactions(db, InvestmentTransactionQuery.parse({ kind: 'all', limit: 3, offset: 3 }));
+    expect(all.total).toBe(9);
+    expect(all.transactions).toHaveLength(3);
+
+    const searched = await queryInvestmentTransactions(
+      db,
+      InvestmentTransactionQuery.parse({ kind: 'trades', search: 'SP500', accountId: k401!.id, from: '2026-07-01', to: '2026-07-31' }),
+    );
+    expect(searched.total).toBe(1);
+    expect(searched.transactions[0]?.ticker).toBe('SP500');
   });
 });

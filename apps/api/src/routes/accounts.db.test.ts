@@ -1,4 +1,4 @@
-import type { Account, AccountDetail, EstateSummary, RetirementSummary, TaxPlan } from '@meld/shared';
+import type { Account, AccountDetail, EstateSummary, InvestmentTransactionPage, RetirementSummary, TaxPlan } from '@meld/shared';
 import { eq } from 'drizzle-orm';
 import type { PlaidApi } from 'plaid';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -227,5 +227,52 @@ describe.skipIf(!testDatabaseUrl)('account subtype overrides (Postgres)', () => 
   it('rejects non-investment account overrides and invalid subtype values', async () => {
     expect((await patch(bankId, { subtypeOverride: '401k' })).statusCode).toBe(400);
     expect((await patch(invId, { subtypeOverride: 'not_a_real_subtype' })).statusCode).toBe(400);
+  });
+
+  it('serves paginated, filtered investment transactions and excludes zero-quantity ghost holdings', async () => {
+    const year = new Date().getFullYear();
+    const [hidden] = await ctx.db
+      .insert(accounts)
+      .values({ source: 'manual', name: 'Hidden', type: 'investment', subtype: 'brokerage', hidden: true })
+      .returning({ id: accounts.id });
+    const [aapl, ghost] = await ctx.db
+      .insert(securities)
+      .values([
+        { tickerSymbol: 'AAPL', name: 'Apple Inc.', type: 'equity' },
+        { tickerSymbol: 'CEG', name: 'Constellation Energy', type: 'equity' },
+      ])
+      .returning({ id: securities.id });
+    await ctx.db.insert(holdings).values({
+      accountId: invId,
+      securityId: ghost!.id,
+      quantity: 0,
+      institutionValue: 0,
+      costBasis: 1_500,
+    });
+    await ctx.db.insert(investmentTransactions).values([
+      { accountId: invId, securityId: aapl!.id, date: `${year}-04-01`, name: 'BUY AAPL', type: 'buy', subtype: 'buy', quantity: 5, price: 200, amount: 1_000 },
+      { accountId: invId, securityId: aapl!.id, date: `${year}-05-01`, name: 'SELL AAPL', type: 'sell', subtype: 'sell', quantity: -2, price: 210, amount: -420 },
+      { accountId: invId, securityId: aapl!.id, date: `${year}-05-15`, name: 'REINVEST AAPL', type: 'buy', subtype: 'dividend reinvestment', quantity: 0.1, price: 210, amount: 21 },
+      { accountId: hidden!.id, securityId: aapl!.id, date: `${year}-06-01`, name: 'BUY HIDDEN', type: 'buy', subtype: 'buy', quantity: 1, price: 200, amount: 200 },
+    ]);
+
+    const detail = (await app.inject({ method: 'GET', url: `/accounts/${invId}`, headers })).json<AccountDetail>();
+    expect(detail.holdings.some((h) => h.ticker === 'CEG')).toBe(false);
+
+    const tradesRes = await app.inject({ method: 'GET', url: '/investments/transactions', headers });
+    expect(tradesRes.statusCode).toBe(200);
+    const trades = tradesRes.json<InvestmentTransactionPage>();
+    expect(trades.total).toBe(2);
+    expect(trades.transactions.map((t) => t.name)).toEqual(['SELL AAPL', 'BUY AAPL']);
+
+    const allRes = await app.inject({ method: 'GET', url: '/investments/transactions?kind=all&limit=2&offset=0', headers });
+    const all = allRes.json<InvestmentTransactionPage>();
+    expect(all.total).toBe(5);
+    expect(all.transactions).toHaveLength(2);
+
+    const incomeRes = await app.inject({ method: 'GET', url: '/investments/transactions?kind=income', headers });
+    const income = incomeRes.json<InvestmentTransactionPage>();
+    expect(income.total).toBe(2);
+    expect(income.transactions.map((t) => t.subtype)).toEqual(['dividend reinvestment', 'dividend']);
   });
 });

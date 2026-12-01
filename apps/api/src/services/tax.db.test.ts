@@ -219,4 +219,126 @@ describe.skipIf(!testDatabaseUrl)('tax plan (Postgres)', () => {
     });
     expect(plan.notes.some((n) => n.includes('carries forward to 2027'))).toBe(true);
   });
+
+  it('excludes closed or $0-value ghost holdings from harvest candidates and suggestions', async () => {
+    const [brokerage] = await ctx.db.select({ id: accounts.id }).from(accounts).where(eq(accounts.name, 'Joint brokerage'));
+    const [baba, ceg] = await ctx.db
+      .insert(securities)
+      .values([
+        { tickerSymbol: 'BABA', name: 'Alibaba', type: 'equity' },
+        { tickerSymbol: 'CEG', name: 'Constellation Energy', type: 'equity' },
+      ])
+      .returning({ id: securities.id });
+    await ctx.db.insert(holdings).values([
+      { accountId: brokerage!.id, securityId: baba!.id, quantity: 0, institutionValue: 0, costBasis: 2_949 },
+      { accountId: brokerage!.id, securityId: ceg!.id, quantity: 10, institutionValue: 0, costBasis: 1_622 },
+    ]);
+
+    const withOpen = await getTaxPlan(ctx.db, 2026, TODAY);
+    expect(withOpen.harvest.map((h) => h.ticker)).toEqual(['VTI']);
+
+    await ctx.db.delete(holdings).where(eq(holdings.institutionValue, 1_500));
+    const ghostsOnly = await getTaxPlan(ctx.db, 2026, TODAY);
+    expect(ghostsOnly.harvest).toEqual([]);
+    expect(ghostsOnly.suggestions.map((s) => s.id)).not.toContain('harvest-losses');
+  });
+
+  it('records harvested loss sales with aggregation, scaling, 30-day rebuy lockout, and harvestSummary math', async () => {
+    const [brokerage] = await ctx.db.select({ id: accounts.id }).from(accounts).where(eq(accounts.name, 'Joint brokerage'));
+    const [baba] = await ctx.db
+      .insert(securities)
+      .values({ tickerSymbol: 'BABA', name: 'Alibaba', type: 'equity' })
+      .returning({ id: securities.id });
+
+    // Sold within 30 days of TODAY (2026-06-30) in two partial fills on the same day.
+    await ctx.db.insert(investmentTransactions).values([
+      { accountId: brokerage!.id, securityId: baba!.id, date: '2026-01-10', name: 'Buy BABA', type: 'buy', subtype: 'buy', quantity: 100, price: 50, amount: 5_000 },
+      { accountId: brokerage!.id, securityId: baba!.id, date: '2026-06-15', name: 'Sell BABA', type: 'sell', subtype: 'sell', quantity: -60, price: 40, amount: -2_400 },
+      { accountId: brokerage!.id, securityId: baba!.id, date: '2026-06-15', name: 'Sell BABA', type: 'sell', subtype: 'sell', quantity: -40, price: 40, amount: -1_600 },
+    ]);
+
+    const plan = await getTaxPlan(ctx.db, 2026, TODAY);
+    expect(plan.harvestedSales).toHaveLength(2);
+    expect(plan.harvestedSales[0]).toMatchObject({
+      ticker: 'BABA',
+      date: '2026-06-15',
+      proceeds: 2_000,
+      costBasis: 2_500,
+      gain: -500,
+      shortTermShare: 1,
+      rebuyClearDate: '2026-07-16',
+    });
+    // Existing BND loss sale on 2026-05-01 is > 30 days before 2026-06-30.
+    expect(plan.harvestedSales[1]).toMatchObject({
+      ticker: 'BND',
+      date: '2026-05-01',
+      gain: -500,
+      rebuyClearDate: null,
+    });
+    expect(plan.harvestSummary).toEqual({
+      annualDeductionLimit: 3_000,
+      harvestedLossesYtd: 1_000,
+      netRealizedGainsYtd: -1_000,
+      priorCarryforward: 0,
+      netCapitalPosition: -1_000,
+      remainingForThisYear: 2_000,
+      ordinaryDeductionUsed: 1_000,
+      carryforwardToNextYear: 0,
+      usingBrokerOverride: false,
+    });
+
+    // Realized gain offsets harvested losses and raises remaining room for the year.
+    const [nvda] = await ctx.db
+      .insert(securities)
+      .values({ tickerSymbol: 'NVDA', name: 'NVIDIA', type: 'equity' })
+      .returning({ id: securities.id });
+    await ctx.db.insert(investmentTransactions).values([
+      { accountId: brokerage!.id, securityId: nvda!.id, date: '2026-02-01', name: 'Buy NVDA', type: 'buy', subtype: 'buy', quantity: 100, price: 100, amount: 10_000 },
+      { accountId: brokerage!.id, securityId: nvda!.id, date: '2026-06-20', name: 'Sell NVDA', type: 'sell', subtype: 'sell', quantity: -100, price: 160, amount: -16_000 },
+    ]);
+    const withGains = await getTaxPlan(ctx.db, 2026, TODAY);
+    // +$3,000 owned gain - $1,000 owned loss = +$2,000 net realized YTD.
+    expect(withGains.harvestSummary).toMatchObject({
+      harvestedLossesYtd: 1_000,
+      netRealizedGainsYtd: 2_000,
+      netCapitalPosition: 2_000,
+      remainingForThisYear: 5_000,
+      ordinaryDeductionUsed: 0,
+      carryforwardToNextYear: 0,
+    });
+
+    // Prior-year carryforward pushes past the annual cap and triggers next-year carryforward.
+    await saveTaxSettings(ctx.db, 2026, { ...EMPTY_TAX_SETTINGS, capitalLossCarryforward: { shortTerm: 6_000, longTerm: 0 } });
+    const overCap = await getTaxPlan(ctx.db, 2026, TODAY);
+    expect(overCap.harvestSummary).toMatchObject({
+      netRealizedGainsYtd: 2_000,
+      priorCarryforward: 6_000,
+      netCapitalPosition: -4_000,
+      remainingForThisYear: 0,
+      ordinaryDeductionUsed: 3_000,
+      carryforwardToNextYear: 1_000,
+    });
+
+    // Married filing separately uses the $1,500 deduction limit.
+    await ctx.db.update(userProfile).set({ filingStatus: 'married_separate' });
+    const mfs = await getTaxPlan(ctx.db, 2026, TODAY);
+    expect(mfs.harvestSummary).toMatchObject({
+      annualDeductionLimit: 1_500,
+      remainingForThisYear: 0,
+      ordinaryDeductionUsed: 1_500,
+      carryforwardToNextYear: 2_500,
+    });
+
+    // Broker override flips usingBrokerOverride and replaces detected realized gains.
+    await saveTaxSettings(ctx.db, 2026, {
+      ...EMPTY_TAX_SETTINGS,
+      realizedGainsOverride: { shortTerm: 1_000, longTerm: 500 },
+    });
+    const override = await getTaxPlan(ctx.db, 2026, TODAY);
+    expect(override.harvestSummary).toMatchObject({
+      usingBrokerOverride: true,
+      netRealizedGainsYtd: 1_500,
+      remainingForThisYear: 3_000,
+    });
+  });
 });

@@ -135,8 +135,8 @@
 <h2 id="where-to-find-it">Where to find it<a class="heading-anchor" href="#where-to-find-it" aria-label="Link to Where to find it">#</a></h2>
 
 <ul>
-<li><strong>Accounts → Investments</strong> — Overview, Performance, Exposure, Income, Holdings</li>
-<li>Tap any account for details; loans and cards show payoff estimates</li>
+<li><strong>Accounts → Investments</strong> — Overview, Performance, Exposure, Income, Holdings, Activity, Equity</li>
+<li>Tap any account for details; loans and cards show payoff estimates, and investment accounts link directly to filtered trades &amp; activity</li>
 <li><strong>Hide from totals</strong> on an account's page</li>
 </ul>
 
@@ -146,14 +146,15 @@
 
 <h2 id="investment-views">Investment views<a class="heading-anchor" href="#investment-views" aria-label="Link to Investment views">#</a></h2>
 
-<p><strong>Accounts → Investments</strong> has six views:</p>
+<p><strong>Accounts → Investments</strong> has seven views:</p>
 
 <ul>
 <li><strong>Overview</strong>: totals, asset allocation and accounts.</li>
 <li><strong>Performance</strong>: gains over 1M/3M/YTD/1Y/all and each calendar year, kept separate from deposits and withdrawals, with time-weighted growth rates (annualized past a year), in total and by account. History before Meld's first daily snapshot is estimated by replaying investment transactions backward from today's holdings against daily closes from Yahoo Finance (only tickers are sent; cached in <code>price_history</code>). Holdings without a public ticker (e.g. 401(k) pooled funds) are priced from their own transactions instead, and accounts with little transaction history are flagged.</li>
 <li><strong>Exposure</strong>: sector, region and bond-type breakdowns plus your largest positions, with an <strong>Include unvested RSUs</strong> toggle on Concentration to see combined single-stock risk.</li>
 <li><strong>Income</strong>: dividends, brokerage/bond interest, and reinvestment from investment transactions across investment accounts only, grouped by <strong>Taxable</strong> vs. <strong>Retirement &amp; tax-advantaged</strong> with portfolio yield and yield on cost. Money-market and settlement fund payouts (such as <code>SPAXX</code> or <code>VMFXX</code>) report as dividends, while bank checking/savings interest lives under <strong>Cash Flow → Income</strong>. (By contrast, <strong>Plan → Tax</strong> counts taxable-account dividends and interest only.)</li>
-<li><strong>Holdings</strong>: every position, filterable by account or search.</li>
+<li><strong>Holdings</strong>: every open position, filterable by account or search.</li>
+<li><strong>Activity</strong>: stock, ETF, and fund trades (defaulting to <strong>Trades</strong> — buys and sells, excluding cash/money-market sweeps and dividend reinvestments) plus filterable <strong>Buys</strong>, <strong>Sells</strong>, <strong>Dividends &amp; interest</strong>, <strong>Transfers</strong>, and <strong>All</strong> views across up to 2 years of synced investment transactions, filterable by account, year, and ticker or description.</li>
 <li><strong>Equity</strong>: track RSU grants and vesting schedules (with standard schedule presets, AI PDF/table extraction, and historical vest-date pricing from Yahoo Finance or manual prices for private companies). Unvested RSUs are excluded from net worth and portfolio totals until vested (including Plaid stock-plan holdings reporting unvested shares).</li>
 </ul>
 

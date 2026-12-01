@@ -1,10 +1,12 @@
 import type { InvestmentsSummary } from '@meld/shared';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { Card } from '@/components/card';
 import { Segmented } from '@/components/cashflow/segmented';
 import { Icon } from '@/components/icon';
+import { ActivityTab } from '@/components/investments/activity-tab';
 import { EquityTab } from '@/components/investments/equity-tab';
 import { ExposureTab } from '@/components/investments/exposure-tab';
 import { HoldingsTab } from '@/components/investments/holdings-tab';
@@ -25,23 +27,33 @@ const VIEWS = [
   { value: 'exposure', label: 'Exposure' },
   { value: 'income', label: 'Income' },
   { value: 'holdings', label: 'Holdings' },
+  { value: 'activity', label: 'Activity' },
   { value: 'equity', label: 'Equity' },
 ] as const;
 
-/** The portfolio across investment accounts, in six views. */
+/** The portfolio across investment accounts, in seven views. */
 export function InvestmentsTab({ header }: { header: ReactNode }) {
   const [view, setView] = useTabParam(VIEWS, 'view');
+  const queryClient = useQueryClient();
 
   const investments = useInvestments();
   const income = useInvestmentIncome();
   const performance = useInvestmentPerformance(view === 'performance');
   const data = investments.data;
   const refreshing = investments.isRefetching || income.isRefetching || performance.isRefetching;
-  const onRefresh = () => void Promise.all([investments.refetch(), income.refetch(), ...(view === 'performance' ? [performance.refetch()] : [])]);
+  const onRefresh = () =>
+    void Promise.all([
+      investments.refetch(),
+      income.refetch(),
+      ...(view === 'performance' ? [performance.refetch()] : []),
+      ...(view === 'activity' ? [queryClient.invalidateQueries({ queryKey: ['investments', 'transactions'] })] : []),
+    ]);
 
   const content =
     view === 'equity' ? (
       <EquityTab />
+    ) : view === 'activity' ? (
+      <ActivityTab summary={data} />
     ) : investments.isPending ? (
     <ThemedText themeColor="textSecondary">Loading…</ThemedText>
   ) : investments.isError ? (

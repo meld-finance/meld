@@ -7,15 +7,17 @@ import type {
   InvestmentIncome,
   InvestmentPerformance,
   InvestmentsSummary,
+  InvestmentTransactionPage,
+  InvestmentTransactionQuery,
   LiabilitySummary,
   PlaidItemSummary,
   ProfileResult,
   SyncResult,
 } from '@meld/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '../api';
-import { keys, useInvalidateFinancialData } from './keys';
+import { keys, PAGE_SIZE, useInvalidateFinancialData } from './keys';
 
 export function useAccounts({ includeHidden = false } = {}) {
   return useQuery({
@@ -42,6 +44,26 @@ export function useInvestmentPerformance(enabled = true) {
     enabled,
     queryKey: ['investments', 'performance'],
     queryFn: () => api<InvestmentPerformance>('/investments/performance'),
+  });
+}
+
+export function useInvestmentTransactions(
+  filters: Omit<InvestmentTransactionQuery, 'limit' | 'offset'>,
+  enabled = true,
+) {
+  return useInfiniteQuery({
+    enabled,
+    queryKey: keys.investmentTransactions(filters),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(pageParam) });
+      for (const [k, v] of Object.entries(filters)) if (v) params.set(k, String(v));
+      return api<InvestmentTransactionPage>(`/investments/transactions?${params}`);
+    },
+    getNextPageParam: (last, pages) => {
+      const loaded = pages.reduce((n, p) => n + p.transactions.length, 0);
+      return loaded < last.total ? loaded : undefined;
+    },
   });
 }
 

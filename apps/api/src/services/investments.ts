@@ -3,6 +3,7 @@ import {
   addMonths,
   BOND_FUND_SHARE,
   daysBetween,
+  InvestmentTransactionQuery,
   isCashSecurity,
   ownedBalance,
   passiveTaxBucket,
@@ -13,11 +14,13 @@ import {
   type InvestmentAccount,
   type InvestmentIncome,
   type InvestmentsSummary,
+  type InvestmentTransactionPage,
   type NetWorthSummary,
   type ProfileResult,
   type TaxTreatment,
 } from '@meld/shared';
-import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, lt, lte, ne, or, sql, type SQL } from 'drizzle-orm';
+import type { z } from 'zod';
 import type { AIProvider } from '../ai/provider';
 import type { Db } from '../db/client';
 import { accounts, balanceSnapshots, holdings, institutions, investmentTransactions, securities } from '../db/schema';
@@ -25,6 +28,7 @@ import { round2 } from '../lib/format';
 import { localDate } from '../lib/networth';
 import { effectiveAccountSubtype, listAccounts, listHoldings, unvestedAmountsByAccount, unvestedHoldingAmount } from './accounts';
 import { recentMonths } from './overview';
+import { escapeLike } from './transactions';
 
 /** Fund make-up drifts slowly; look again after this long. */
 const PROFILE_MAX_AGE_DAYS = 90;
@@ -381,4 +385,110 @@ export async function getInvestmentIncome(db: Db, today = localDate()): Promise<
       .sort((a, b) => b.dividends + b.interest - (a.dividends + a.interest)),
     byHolding: annualized,
   };
+}
+
+// --- Activity ---------------------------------------------------------------------
+
+const isReinvestment = sql`coalesce(${investmentTransactions.subtype} in (${sql.join(
+  REINVEST_SUBTYPES.map((s) => sql`${s}`),
+  sql`, `,
+)}), false)`;
+
+const isIncomeSubtype = sql`coalesce(${investmentTransactions.subtype} in (${sql.join(
+  [...DIVIDEND_SUBTYPES, ...INTEREST_SUBTYPES].map((s) => sql`${s}`),
+  sql`, `,
+)}), false)`;
+
+// Exclude settlement sweeps and money-market funds from trades without hiding 401(k) stock funds Plaid types as 'cash'.
+const isCashOrSweep = sql`coalesce(
+  ${investmentTransactions.name} ilike '%sweep%'
+  or ${securities.tickerSymbol} ilike 'CUR:%'
+  or ${securities.tickerSymbol} = 'FCASH'
+  or (${securities.tickerSymbol} is null and ${securities.type} = 'cash')
+  or (${securities.tickerSymbol} ~* '^[A-Z]{4}X$' and (${securities.type} = 'cash' or ${securities.name} ilike '%money market%'))
+  or (${securities.type} = 'cash' and ${securities.name} ~* 'money market|\\mcash\\M|sweep|treasury|government|liquidity|deposit|reserves?\\M'),
+  false
+)`;
+
+function activityKindFilter(kind: z.output<typeof InvestmentTransactionQuery>['kind']): SQL | undefined {
+  switch (kind) {
+    case 'trades':
+      return and(inArray(investmentTransactions.type, ['buy', 'sell']), sql`not (${isReinvestment})`, sql`not (${isCashOrSweep})`);
+    case 'buys':
+      return and(eq(investmentTransactions.type, 'buy'), sql`not (${isReinvestment})`, sql`not (${isCashOrSweep})`);
+    case 'sells':
+      return and(eq(investmentTransactions.type, 'sell'), sql`not (${isCashOrSweep})`);
+    case 'income':
+      return inArray(investmentTransactions.subtype, [...DIVIDEND_SUBTYPES, ...INTEREST_SUBTYPES, ...REINVEST_SUBTYPES]);
+    case 'transfers':
+      return and(inArray(investmentTransactions.type, ['transfer', 'cash', 'fee']), sql`not (${isIncomeSubtype})`);
+    case 'all':
+      return undefined;
+  }
+}
+
+/** Paginated, filterable investment transactions across visible accounts. */
+export async function queryInvestmentTransactions(
+  db: Db,
+  q: z.output<typeof InvestmentTransactionQuery>,
+): Promise<InvestmentTransactionPage> {
+  const needle = q.search ? `%${escapeLike(q.search)}%` : null;
+  const where = and(
+    eq(accounts.hidden, false),
+    q.accountId ? eq(investmentTransactions.accountId, q.accountId) : undefined,
+    activityKindFilter(q.kind),
+    q.from ? gte(investmentTransactions.date, q.from) : undefined,
+    q.to ? lte(investmentTransactions.date, q.to) : undefined,
+    needle
+      ? or(
+          ilike(securities.tickerSymbol, needle),
+          ilike(securities.name, needle),
+          ilike(investmentTransactions.name, needle),
+          ilike(accounts.name, needle),
+          ilike(institutions.name, needle),
+        )
+      : undefined,
+  );
+
+  const [rows, [totalRow]] = await Promise.all([
+    db
+      .select({
+        id: investmentTransactions.id,
+        accountId: investmentTransactions.accountId,
+        accountName: accounts.name,
+        accountOfficialName: accounts.officialName,
+        institutionName: institutions.name,
+        accountMask: accounts.mask,
+        accountSubtype: effectiveAccountSubtype,
+        securityId: investmentTransactions.securityId,
+        ticker: securities.tickerSymbol,
+        securityName: securities.name,
+        securityType: securities.type,
+        date: investmentTransactions.date,
+        name: investmentTransactions.name,
+        type: investmentTransactions.type,
+        subtype: investmentTransactions.subtype,
+        quantity: investmentTransactions.quantity,
+        price: investmentTransactions.price,
+        amount: investmentTransactions.amount,
+        fees: investmentTransactions.fees,
+      })
+      .from(investmentTransactions)
+      .innerJoin(accounts, eq(accounts.id, investmentTransactions.accountId))
+      .leftJoin(institutions, eq(institutions.id, accounts.institutionId))
+      .leftJoin(securities, eq(securities.id, investmentTransactions.securityId))
+      .where(where)
+      .orderBy(desc(investmentTransactions.date), desc(investmentTransactions.createdAt), desc(investmentTransactions.id))
+      .limit(q.limit)
+      .offset(q.offset),
+    db
+      .select({ total: count() })
+      .from(investmentTransactions)
+      .innerJoin(accounts, eq(accounts.id, investmentTransactions.accountId))
+      .leftJoin(institutions, eq(institutions.id, accounts.institutionId))
+      .leftJoin(securities, eq(securities.id, investmentTransactions.securityId))
+      .where(where),
+  ]);
+
+  return { transactions: rows, total: totalRow?.total ?? 0 };
 }

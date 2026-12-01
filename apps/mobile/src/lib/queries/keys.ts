@@ -1,4 +1,4 @@
-import type { TransactionQuery } from '@meld/shared';
+import type { InvestmentTransactionQuery, TransactionQuery } from '@meld/shared';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 
 export const PAGE_SIZE = 100;
@@ -9,6 +9,8 @@ export const keys = {
   updates: ['updates'] as const,
   accounts: ['accounts'] as const,
   items: ['items'] as const,
+  investmentTransactions: (q: Omit<InvestmentTransactionQuery, 'limit' | 'offset'>) =>
+    ['investments', 'transactions', q] as const,
   transactions: (q: Omit<TransactionQuery, 'limit' | 'offset'>) => ['transactions', q] as const,
   categories: ['transactions', 'categories'] as const,
   subcategories: (category: string) => ['transactions', 'subcategories', category] as const,

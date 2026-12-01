@@ -1,4 +1,5 @@
 import {
+  addDays,
   daysBetween,
   EMPTY_TAX_SETTINGS,
   federalTables,
@@ -17,6 +18,8 @@ import {
   taxTreatment,
   TaxSettings,
   type HarvestCandidate,
+  type HarvestedSale,
+  type HarvestSummary,
   type SelfEmploymentSource,
   type TaxPlan,
   type WagesSource,
@@ -249,6 +252,19 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
   let realizedLong = 0;
   let sales = 0;
   let realizedRough = false;
+  const harvestedByBucket = new Map<
+    string,
+    {
+      accountId: string;
+      securityId: string;
+      date: string;
+      proceeds: number;
+      cost: number;
+      shortTerm: number;
+      longTerm: number;
+      rough: boolean;
+    }
+  >();
   for (const r of replays) {
     const yearSales = r.sales.filter((s) => inYear(s.date));
     if (!yearSales.length) continue;
@@ -259,8 +275,52 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
     for (const s of yearSales) {
       realizedShort += s.shortTerm * share(r.accountId);
       realizedLong += s.longTerm * share(r.accountId);
+      if (s.shortTerm + s.longTerm < -0.01) {
+        const key = `${r.accountId}|${r.securityId}|${s.date}`;
+        const bucket = harvestedByBucket.get(key) ?? {
+          accountId: r.accountId,
+          securityId: r.securityId,
+          date: s.date,
+          proceeds: 0,
+          cost: 0,
+          shortTerm: 0,
+          longTerm: 0,
+          rough: false,
+        };
+        bucket.proceeds += s.proceeds;
+        bucket.cost += s.cost;
+        bucket.shortTerm += s.shortTerm;
+        bucket.longTerm += s.longTerm;
+        bucket.rough ||= r.rough;
+        harvestedByBucket.set(key, bucket);
+      }
     }
   }
+  const harvestedSales: HarvestedSale[] = [...harvestedByBucket.values()]
+    .map((entry) => {
+      const k = share(entry.accountId);
+      const acct = accountById.get(entry.accountId);
+      const s = securityById.get(entry.securityId);
+      const totalGain = entry.shortTerm + entry.longTerm;
+      const daysSinceSale = daysBetween(entry.date, today);
+      return {
+        accountName: acct?.name ?? 'Account',
+        accountOfficialName: acct?.officialName ?? null,
+        institutionName: acct?.institutionName ?? null,
+        accountMask: acct?.mask ?? null,
+        ticker: s?.ticker ?? null,
+        name: s?.name ?? null,
+        date: entry.date,
+        proceeds: round2(entry.proceeds * k),
+        costBasis: round2(entry.cost * k),
+        gain: round2(totalGain * k),
+        shortTermShare: Math.abs(totalGain) > EPS ? round2(Math.abs(entry.shortTerm) / Math.abs(totalGain)) : 0,
+        rough: entry.rough,
+        rebuyClearDate: daysSinceSale >= 0 && daysSinceSale <= 30 ? addDays(entry.date, 31) : null,
+      };
+    })
+    .filter((s) => s.gain < 0)
+    .sort((a, b) => b.date.localeCompare(a.date) || a.gain - b.gain);
 
   // Contributions so far this year, by kind of account.
   let k401Contributions = 0;
@@ -325,7 +385,11 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
   const lotsByKey = new Map(replays.map((r) => [`${r.accountId}|${r.securityId}`, r.lots]));
   const yearAgo = shiftYears(today, -1);
   const harvest: HarvestCandidate[] = taxableHoldings
-    .filter((h) => h.value !== null && h.costBasis !== null && h.costBasis > 0)
+    .filter((h) => {
+      if (h.quantity <= EPS || h.value === null || h.value <= 0 || h.costBasis === null || h.costBasis <= 0) return false;
+      const acctSubtype = accountById.get(h.accountId)?.subtype?.toLowerCase();
+      return !(h.vestedValue === 0 && acctSubtype === 'stock plan');
+    })
     .map((h) => {
       const s = securityById.get(h.securityId);
       const tickerUpper = s?.ticker?.trim().toUpperCase() ?? null;
@@ -468,6 +532,27 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
     profileSelfEmployment,
   };
 
+  const annualDeductionLimit = profile.filingStatus && tableStatus(profile.filingStatus) === 'married_separate' ? 1_500 : 3_000;
+  const harvestedLossesYtd = round2(harvestedSales.reduce((sum, s) => sum + Math.max(0, -s.gain), 0));
+  const effectiveShortTerm = settings.realizedGainsOverride?.shortTerm ?? realizedShort;
+  const effectiveLongTerm = (settings.realizedGainsOverride?.longTerm ?? realizedLong) + project(buckets.longTerm);
+  const netRealizedGainsYtd = round2(effectiveShortTerm + effectiveLongTerm);
+  const priorCarryforward = round2(
+    (settings.capitalLossCarryforward?.shortTerm ?? 0) + (settings.capitalLossCarryforward?.longTerm ?? 0),
+  );
+  const netCapitalPosition = round2(netRealizedGainsYtd - priorCarryforward);
+  const harvestSummary: HarvestSummary = {
+    annualDeductionLimit,
+    harvestedLossesYtd,
+    netRealizedGainsYtd,
+    priorCarryforward,
+    netCapitalPosition,
+    remainingForThisYear: Math.max(0, round2(netCapitalPosition + annualDeductionLimit)),
+    ordinaryDeductionUsed: round2(Math.min(annualDeductionLimit, Math.max(0, -netCapitalPosition))),
+    carryforwardToNextYear: Math.max(0, round2(-netCapitalPosition - annualDeductionLimit)),
+    usingBrokerOverride: settings.realizedGainsOverride !== null,
+  };
+
   const plan: TaxPlan = {
     year,
     asOf: today,
@@ -487,6 +572,8 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
     marginalRate: null,
     balanceDue: null,
     harvest: harvest.filter((h) => h.gain < 0),
+    harvestedSales,
+    harvestSummary,
     suggestions: [],
     checklist: [],
     notes: [],

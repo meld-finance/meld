@@ -64,7 +64,7 @@ export async function listHoldings(db: Db, where: SQL): Promise<Holding[]> {
     .innerJoin(accounts, eq(accounts.id, holdings.accountId))
     .leftJoin(institutions, eq(institutions.id, accounts.institutionId))
     .innerJoin(securities, eq(securities.id, holdings.securityId))
-    .where(where)
+    .where(and(where, sql`abs(${holdings.quantity}) > 1e-6`))
     .orderBy(desc(holdings.institutionValue));
   return rows.map((r) => ({
     ...r,

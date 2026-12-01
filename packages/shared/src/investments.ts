@@ -359,3 +359,48 @@ export const InvestmentPerformance = z.object({
   ),
 });
 export type InvestmentPerformance = z.infer<typeof InvestmentPerformance>;
+
+// --- Activity / investment transactions -----------------------------------------
+
+export const InvestmentActivityKind = z.enum(['trades', 'buys', 'sells', 'income', 'transfers', 'all']);
+export type InvestmentActivityKind = z.infer<typeof InvestmentActivityKind>;
+
+export const InvestmentTransaction = z.object({
+  id: z.string().uuid(),
+  accountId: z.string().uuid(),
+  accountName: z.string(),
+  accountOfficialName: z.string().nullable().default(null),
+  institutionName: z.string().nullable().default(null),
+  accountMask: z.string().nullable().default(null),
+  accountSubtype: z.string().nullable().default(null),
+  securityId: z.string().uuid().nullable(),
+  ticker: z.string().nullable(),
+  securityName: z.string().nullable(),
+  securityType: z.string().nullable(),
+  date: z.string(),
+  name: z.string(),
+  type: z.string(),
+  subtype: z.string().nullable(),
+  quantity: z.number().nullable(),
+  price: z.number().nullable(),
+  amount: z.number().nullable(),
+  fees: z.number().nullable(),
+});
+export type InvestmentTransaction = z.infer<typeof InvestmentTransaction>;
+
+export const InvestmentTransactionQuery = z.object({
+  accountId: z.string().uuid().optional(),
+  kind: InvestmentActivityKind.default('trades'),
+  search: z.string().trim().min(1).optional(),
+  from: z.iso.date().optional(),
+  to: z.iso.date().optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+export type InvestmentTransactionQuery = z.input<typeof InvestmentTransactionQuery>;
+
+export const InvestmentTransactionPage = z.object({
+  transactions: z.array(InvestmentTransaction),
+  total: z.number().int(),
+});
+export type InvestmentTransactionPage = z.infer<typeof InvestmentTransactionPage>;
