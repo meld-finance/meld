@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SensitiveAccountNumber } from './accounts';
 
 export const InsurancePolicyType = z.enum([
   'life_term',
@@ -43,12 +44,7 @@ export const InsurancePolicyInput = z.object({
    * The full policy number, printed in the family packet and otherwise never sent back.
    * Omit to keep the saved one; null removes it.
    */
-  policyNumber: z
-    .string()
-    .trim()
-    .regex(/^[A-Za-z0-9][A-Za-z0-9 -]{2,38}[A-Za-z0-9]$/, 'Use 4 to 40 letters, digits, spaces or dashes')
-    .nullable()
-    .optional(),
+  policyNumber: SensitiveAccountNumber,
   insuredName: z.string().nullable(),
   /** Death benefit for life; monthly benefit for disability. */
   coverageAmount: z.number().nonnegative().nullable(),

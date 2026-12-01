@@ -1,9 +1,10 @@
 import { z } from 'zod';
-import { is457bSubtype, TaxTreatment } from './account-subtypes';
+import { TaxTreatment } from './account-subtypes';
 import { remainingLoanBalance } from './liabilities';
 import { Child, FilingStatus, partnerName } from './profile';
 import {
   applyBucketLump,
+  buildRetirementNudges,
   buildRetirementTaxContext,
   ContributionSplit,
   initBucketState,
@@ -12,14 +13,16 @@ import {
   RothConversionBracket,
   scaleBucketState,
   stepBucketYear,
+  summarizeBuckets,
   totalBuckets,
   WithdrawalOrder,
   type BucketBalances,
   type BucketWithdrawals,
   type DetailedRetirementConfig,
+  type RetirementNudge,
   type RetirementTaxContext,
 } from './retirement-tax';
-import { claimingFactor, estimateSocialSecurityMonthly, resolveCoupleSocialSecurity } from './social-security';
+import { claimingFactor, estimateSocialSecurityMonthly, formatFullRetirementAge, resolveCoupleSocialSecurity } from './social-security';
 import { estimateAfterTaxIncome } from './tax-tables';
 
 /** Special `childId` value indicating a life event is timed to your partner's age. */
@@ -461,6 +464,95 @@ export function saleProceeds(
   return saleBreakdown(property, mortgage, years, appreciationPct, sellingCostPct).proceeds;
 }
 
+/** Resolves solo or couple Social Security figures given plan overrides, profile defaults, and retirement/claim ages. */
+export function resolvePlanSocialSecurity(
+  plan: Pick<RetirementPlan, 'socialSecurityAnnual'> &
+    Partial<Pick<RetirementPlan, 'partnerSocialSecurityAnnual' | 'partnerRetirementAge' | 'partnerSocialSecurityAge'>>,
+  defaults: Pick<RetirementSummary['defaults'], 'annualIncome' | 'married'> & { birthYear: number } & Partial<
+      Pick<RetirementSummary['defaults'], 'yourIncome' | 'partner'>
+    >,
+  yourRetireAge: number,
+  yourClaimAge: number,
+) {
+  const partner = defaults.partner ?? null;
+  const yourFullRetirementAge = formatFullRetirementAge(defaults.birthYear);
+  if (partner && partner.birthYear !== null && partner.currentAge !== null) {
+    const partnerRetireAge = plan.partnerRetirementAge ?? Math.max(RETIREMENT_DEFAULTS.retirementAge, partner.currentAge);
+    const partnerClaimAge = plan.partnerSocialSecurityAge ?? RETIREMENT_DEFAULTS.socialSecurityAge;
+    const couple = resolveCoupleSocialSecurity({
+      married: defaults.married,
+      yourBirthYear: defaults.birthYear,
+      yourIncome: 'yourIncome' in defaults ? (defaults.yourIncome ?? null) : defaults.annualIncome,
+      yourRetireAge,
+      yourOverrideAnnual: plan.socialSecurityAnnual,
+      yourClaimAge,
+      partnerBirthYear: partner.birthYear,
+      partnerIncome: partner.annualIncome,
+      partnerRetireAge,
+      partnerOverrideAnnual: plan.partnerSocialSecurityAnnual ?? null,
+      partnerClaimAge,
+    });
+    return {
+      couple,
+      partnerRetireAge,
+      partnerClaimAge,
+      yourAnnual: couple.yours.claimedAnnual,
+      partnerAnnual: couple.partner.claimedAnnual,
+      yourFullRetirementAge,
+      partnerFullRetirementAge: formatFullRetirementAge(partner.birthYear),
+      full: null,
+    };
+  }
+  const full = socialSecurityAtFullAge(plan, defaults, yourRetireAge);
+  return {
+    couple: null,
+    partnerRetireAge: null,
+    partnerClaimAge: null,
+    yourAnnual: Math.round(full.annual * claimingFactor(defaults.birthYear, yourClaimAge)),
+    partnerAnnual: 0,
+    yourFullRetirementAge,
+    partnerFullRetirementAge: null,
+    full,
+  };
+}
+
+/** Convenience wrapper around `buildRetirementNudges` for plan + summary inputs. */
+export function buildPlanNudges(
+  plan: Pick<
+    RetirementPlan,
+    | 'planningMode'
+    | 'retirementState'
+    | 'otherSavings'
+    | 'withdrawalOrder'
+    | 'rothConversionBracket'
+    | 'penaltyFreeEarlyAccess'
+    | 'rothContributionBasis'
+  >,
+  defaults: Pick<RetirementSummary['defaults'], 'birthYear' | 'filingStatus' | 'state'>,
+  accounts: RetirementSummary['accounts'],
+  inputs: RetirementInputs,
+  projectedAtRetirement: number,
+): RetirementNudge[] {
+  if (defaults.birthYear === null) return [];
+  return buildRetirementNudges({
+    planningMode: plan.planningMode,
+    currentAge: inputs.currentAge,
+    birthYear: defaults.birthYear,
+    retirementAge: inputs.retirementAge,
+    firstRetireAge: firstRetireAge(inputs),
+    filingStatus: defaults.filingStatus,
+    state: defaults.state,
+    retirementState: plan.retirementState,
+    accounts,
+    otherSavings: plan.otherSavings ?? 0,
+    projectedAtRetirement,
+    withdrawalOrder: plan.withdrawalOrder,
+    rothConversionBracket: plan.rothConversionBracket,
+    penaltyFreeEarlyAccess: plan.penaltyFreeEarlyAccess,
+    rothContributionBasis: plan.rothContributionBasis,
+  });
+}
+
 /** Fills empty fields from defaults; null inputs when age or spending can't be known. */
 export function resolvePlan(plan: RetirementPlan, summary: SummaryParts): ResolvedPlan {
   const d = summary.defaults;
@@ -497,15 +589,15 @@ export function resolvePlan(plan: RetirementPlan, summary: SummaryParts): Resolv
     ];
   });
 
+  const ssResolved = resolvePlanSocialSecurity(plan, { ...d, birthYear }, retirementAge, socialSecurityAge);
+  const socialSecurityAnnual = ssResolved.yourAnnual;
   const hasPartner = !!(partnerInput && partnerInput.birthYear !== null && partnerInput.currentAge !== null);
   let resolvedPartner: ResolvedPartner | null = null;
   let lifeExpectancy = yourEnd;
-  let socialSecurityAnnual: number;
 
   if (hasPartner && partnerInput && partnerInput.birthYear !== null && partnerInput.currentAge !== null) {
     const ageShift = partnerInput.birthYear - birthYear;
-    const partnerRetirementAge =
-      plan.partnerRetirementAge ?? Math.max(RETIREMENT_DEFAULTS.retirementAge, partnerInput.currentAge);
+    const partnerRetirementAge = ssResolved.partnerRetireAge!;
     const partnerRetirementAgeInYours = partnerRetirementAge + ageShift;
     const partnerEndOwn = Math.max(
       plan.partnerLifeExpectancy ?? RETIREMENT_DEFAULTS.lifeExpectancy,
@@ -513,21 +605,6 @@ export function resolvePlan(plan: RetirementPlan, summary: SummaryParts): Resolv
       partnerInput.currentAge + 1,
     );
     lifeExpectancy = Math.max(yourEnd, partnerEndOwn + ageShift);
-    const partnerSocialSecurityAge = plan.partnerSocialSecurityAge ?? RETIREMENT_DEFAULTS.socialSecurityAge;
-    const coupleSS = resolveCoupleSocialSecurity({
-      married: d.married,
-      yourBirthYear: birthYear,
-      yourIncome,
-      yourRetireAge: retirementAge,
-      yourOverrideAnnual: plan.socialSecurityAnnual,
-      yourClaimAge: socialSecurityAge,
-      partnerBirthYear: partnerInput.birthYear,
-      partnerIncome: partnerInput.annualIncome,
-      partnerRetireAge: partnerRetirementAge,
-      partnerOverrideAnnual: plan.partnerSocialSecurityAnnual,
-      partnerClaimAge: partnerSocialSecurityAge,
-    });
-    socialSecurityAnnual = coupleSS.yours.claimedAnnual;
     resolvedPartner = {
       name: partnerName(partnerInput),
       currentAge: partnerInput.currentAge,
@@ -537,29 +614,19 @@ export function resolvePlan(plan: RetirementPlan, summary: SummaryParts): Resolv
       lifeExpectancy: partnerEndOwn,
       annualContribution: plan.partnerAnnualContribution ?? 0,
       bridgeIncomeAnnual: partnerInput.annualIncome ? estimateAfterTaxIncome(partnerInput.annualIncome, filingStatus, state) : 0,
-      socialSecurityAnnual: coupleSS.partner.claimedAnnual,
-      socialSecurityAge: partnerSocialSecurityAge,
-      socialSecurityAgeInYours: partnerSocialSecurityAge + ageShift,
+      socialSecurityAnnual: ssResolved.partnerAnnual,
+      socialSecurityAge: ssResolved.partnerClaimAge!,
+      socialSecurityAgeInYours: ssResolved.partnerClaimAge! + ageShift,
       pensionAnnual: plan.partnerPensionAnnual ?? 0,
     };
-  } else {
-    const fullSocialSecurity = socialSecurityAtFullAge(plan, d, retirementAge).annual;
-    socialSecurityAnnual = Math.round(fullSocialSecurity * claimingFactor(birthYear, socialSecurityAge));
   }
 
   let detailed: DetailedRetirementConfig | null = null;
   if (plan.planningMode === 'detailed') {
-    const included = summary.accounts.filter((a) => a.included);
-    const pretax = included.filter((a) => a.taxTreatment === 'tax_deferred').reduce((s, a) => s + a.value, 0);
-    const roth = included.filter((a) => a.taxTreatment === 'tax_free').reduce((s, a) => s + a.value, 0);
-    const taxableAccounts = included
-      .filter((a) => a.taxTreatment === 'taxable' || a.taxTreatment === 'unknown')
-      .reduce((s, a) => s + a.value, 0);
-    const otherCash = Math.max(0, plan.otherSavings ?? 0);
-    const taxable = taxableAccounts + otherCash;
-    const pretax457bBalance = included
-      .filter((a) => a.taxTreatment === 'tax_deferred' && is457bSubtype(a.subtype))
-      .reduce((s, a) => s + a.value, 0);
+    const { pretax, roth, taxableAccounts, taxable, otherCash, pretax457bBalance } = summarizeBuckets(
+      summary.accounts,
+      plan.otherSavings ?? 0,
+    );
     const basisPct = plan.taxableBasisPercent ?? d.taxableBasisPercent ?? 50;
     // Other savings (cash) has 100% cost basis; investment taxable accounts use inferred or overridden basis %.
     const taxableBasis = taxableAccounts * (basisPct / 100) + otherCash;
@@ -882,21 +949,56 @@ function runDetailedForwardPass(i: RetirementInputs, cfg: DetailedRetirementConf
   };
 }
 
+function findMinInt(lo: number, hi: number, pred: (n: number) => boolean): number {
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (pred(mid)) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+}
+
+function findMaxInt(lo: number, hi: number, pred: (n: number) => boolean): number {
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (pred(mid)) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+function minMonthlyLever(initHi: number, pred: (m: number) => boolean): number | null {
+  let hi = initHi;
+  while (hi < MAX_LEVER_MONTHLY && !pred(hi)) hi = Math.min(MAX_LEVER_MONTHLY, hi * 2);
+  return pred(hi) ? findMinInt(1, hi, pred) : null;
+}
+
+function projectedSales(i: RetirementInputs) {
+  return i.sales
+    .filter((s) => s.age < i.lifeExpectancy)
+    .map(({ name, age, proceeds }) => ({ name, age, proceeds }))
+    .sort((a, b) => a.age - b.age);
+}
+
+function summarizeTaxPass(pass: {
+  lifetimeTax: number;
+  lifetimeEarlyPenalty: number;
+  lifetimeRmd: number;
+  lifetimeRothConversions: number;
+  lifetimeOutflow: number;
+}) {
+  return {
+    lifetimeTax: Math.round(pass.lifetimeTax),
+    lifetimeEarlyPenalty: Math.round(pass.lifetimeEarlyPenalty),
+    lifetimeRmd: Math.round(pass.lifetimeRmd),
+    lifetimeRothConversions: Math.round(pass.lifetimeRothConversions),
+    effectiveTaxRate: pass.lifetimeOutflow > 0 ? Math.round((pass.lifetimeTax / pass.lifetimeOutflow) * 1000) / 1000 : 0,
+  };
+}
+
 function projectRetirementDetailed(i: RetirementInputs, cfg: DetailedRetirementConfig): RetirementProjection {
-  const {
-    r,
-    start,
-    taxCtx,
-    points,
-    atRetirement,
-    atStartSnapshot,
-    depletionAge,
-    lifetimeTax,
-    lifetimeEarlyPenalty,
-    lifetimeRmd,
-    lifetimeRothConversions,
-    lifetimeOutflow,
-  } = runDetailedForwardPass(i, cfg);
+  const pass = runDetailedForwardPass(i, cfg);
+  const { r, start, taxCtx, points, atRetirement, atStartSnapshot, depletionAge } = pass;
   const firstRetire = firstRetireAge(i);
 
   // Solve minimum balance needed at `start` preserving the bucket composition at `start`.
@@ -954,38 +1056,19 @@ function projectRetirementDetailed(i: RetirementInputs, cfg: DetailedRetirementC
       }
       return true;
     };
-    let hi = Math.max(100, Math.ceil(gap / Math.max(1, years) / 12));
-    while (hi < MAX_LEVER_MONTHLY && !survivesWithExtra(hi)) hi = Math.min(MAX_LEVER_MONTHLY, hi * 2);
-    if (survivesWithExtra(hi)) {
-      let lo = 1;
-      while (lo < hi) {
-        const mid = Math.floor((lo + hi) / 2);
-        if (survivesWithExtra(mid)) hi = mid;
-        else lo = mid + 1;
-      }
-      extraMonthly = lo;
-    }
+    extraMonthly = minMonthlyLever(Math.max(100, Math.ceil(gap / Math.max(1, years) / 12)), survivesWithExtra);
   }
 
   return {
     points,
-    sales: i.sales
-      .filter((s) => s.age < i.lifeExpectancy)
-      .map(({ name, age, proceeds }) => ({ name, age, proceeds }))
-      .sort((a, b) => a.age - b.age),
+    sales: projectedSales(i),
     spendingAtRetirement: Math.round(spendingAt(i, start)),
     atRetirement: atRetirementDollars,
     needed: neededDollars,
     gap,
     extraMonthly,
     depletionAge,
-    taxSummary: {
-      lifetimeTax: Math.round(lifetimeTax),
-      lifetimeEarlyPenalty: Math.round(lifetimeEarlyPenalty),
-      lifetimeRmd: Math.round(lifetimeRmd),
-      lifetimeRothConversions: Math.round(lifetimeRothConversions),
-      effectiveTaxRate: lifetimeOutflow > 0 ? Math.round((lifetimeTax / lifetimeOutflow) * 1000) / 1000 : 0,
-    },
+    taxSummary: summarizeTaxPass(pass),
   };
 }
 
@@ -1038,12 +1121,8 @@ function evaluateDetailedOutcome(
     withdrawalOrder,
     rothConversionBracket,
     depletionAge: pass.depletionAge,
-    lifetimeTax: Math.round(pass.lifetimeTax),
-    lifetimeEarlyPenalty: Math.round(pass.lifetimeEarlyPenalty),
-    lifetimeRmd: Math.round(pass.lifetimeRmd),
-    lifetimeRothConversions: Math.round(pass.lifetimeRothConversions),
     endingBalance: pass.endingBalance,
-    effectiveTaxRate: pass.lifetimeOutflow > 0 ? Math.round((pass.lifetimeTax / pass.lifetimeOutflow) * 1000) / 1000 : 0,
+    ...summarizeTaxPass(pass),
   };
 }
 
@@ -1194,10 +1273,7 @@ export function projectRetirement(i: RetirementInputs): RetirementProjection {
 
   return {
     points,
-    sales: i.sales
-      .filter((s) => s.age < i.lifeExpectancy)
-      .map(({ name, age, proceeds }) => ({ name, age, proceeds }))
-      .sort((a, b) => a.age - b.age),
+    sales: projectedSales(i),
     spendingAtRetirement: Math.round(spendingAt(i, start)),
     atRetirement: atRetirementDollars,
     needed: neededDollars,
@@ -1237,45 +1313,44 @@ export type RetirementCashFlowYear = {
 
 /** Year-by-year cash flow breakdown across working, bridge (staggered), and fully retired phases. */
 export function retirementCashFlow(i: RetirementInputs): RetirementCashFlowYear[] {
-  if (i.detailed) {
-    const cfg = i.detailed;
-    const r = i.expectedReturn / 100;
-    const taxCtx = buildRetirementTaxContext(cfg.filingStatus, cfg.state, cfg.rothConversionBracket);
-    const state = initialDetailedState(i, cfg);
-    const out: RetirementCashFlowYear[] = [];
-    for (let age = i.currentAge; age <= i.lifeExpectancy; age++) {
-      const lump = Math.round(salesAt(i, age) + onceAt(i, age));
+  const cfg = i.detailed ?? null;
+  const r = i.expectedReturn / 100;
+  const taxCtx = cfg ? buildRetirementTaxContext(cfg.filingStatus, cfg.state, cfg.rothConversionBracket) : null;
+  const state = cfg ? initialDetailedState(i, cfg) : null;
+  const out: RetirementCashFlowYear[] = [];
+  for (let age = i.currentAge; age <= i.lifeExpectancy; age++) {
+    const lump = Math.round(salesAt(i, age) + onceAt(i, age));
+    const phase = yearPhase(i, age);
+    const retired = phase !== 'working';
+    const base = {
+      age,
+      phase,
+      partnerAge: i.partner ? i.partner.currentAge + (age - i.currentAge) : null,
+      retired,
+      spending: retired ? Math.round(spendingAt(i, age)) : 0,
+      socialSecurity: socialSecurityAt(i, age),
+      pension: retired ? pensionAt(i, age) : 0,
+      rent: Math.round(rentAt(i, age)),
+      eventIncome: Math.round(eventsAt(i, 'income', age)),
+      lump,
+    };
+    if (cfg && taxCtx && state) {
       applyBucketLump(state, lump);
       const buckets: BucketBalances = {
         pretax: Math.round(state.pretax),
         roth: Math.round(state.roth),
         taxable: Math.round(state.taxable),
       };
-      const phase = yearPhase(i, age);
-      const retired = phase !== 'working';
-      const partnerAge = i.partner ? i.partner.currentAge + (age - i.currentAge) : null;
-      const ss = socialSecurityAt(i, age);
-      const pension = pensionAt(i, age);
-      const rent = Math.round(rentAt(i, age));
-      const eventIncome = Math.round(eventsAt(i, 'income', age));
-      const youWorking = age < i.retirementAge;
-      const workingIncome =
-        phase === 'bridge' ? Math.round(youWorking ? (i.bridgeIncomeAnnual ?? 0) : (i.partner?.bridgeIncomeAnnual ?? 0)) : 0;
       const step = stepDetailedYear(i, age, state, cfg, taxCtx, r);
+      const workingIncome =
+        phase === 'bridge'
+          ? Math.round(age < i.retirementAge ? (i.bridgeIncomeAnnual ?? 0) : (i.partner?.bridgeIncomeAnnual ?? 0))
+          : 0;
       out.push({
-        age,
-        phase,
-        partnerAge,
-        retired,
-        spending: retired ? Math.round(spendingAt(i, age)) : 0,
+        ...base,
         workingIncome,
-        socialSecurity: ss,
-        pension: retired ? pension : 0,
-        rent,
-        eventIncome,
         saving: Math.round(step.saving),
         withdrawal: Math.round(step.withdrawal),
-        lump,
         estimatedTax: Math.round(step.estimatedTax),
         earlyPenalty: Math.round(step.earlyPenalty),
         rmd: Math.round(step.rmd),
@@ -1287,68 +1362,18 @@ export function retirementCashFlow(i: RetirementInputs): RetirementCashFlowYear[
         },
         buckets,
       });
-    }
-    return out;
-  }
-  const out: RetirementCashFlowYear[] = [];
-  for (let age = i.currentAge; age <= i.lifeExpectancy; age++) {
-    const phase = yearPhase(i, age);
-    const retired = phase !== 'working';
-    const partnerAge = i.partner ? i.partner.currentAge + (age - i.currentAge) : null;
-    const ss = socialSecurityAt(i, age);
-    const pension = pensionAt(i, age);
-    const rent = Math.round(rentAt(i, age));
-    const eventIncome = Math.round(eventsAt(i, 'income', age));
-    const lump = Math.round(salesAt(i, age) + onceAt(i, age));
-    if (phase === 'working') {
-      out.push({
-        age,
-        phase,
-        partnerAge,
-        retired: false,
-        spending: 0,
-        workingIncome: 0,
-        socialSecurity: ss,
-        pension: 0,
-        rent,
-        eventIncome,
-        saving: Math.round(savedAt(i, age)),
-        withdrawal: 0,
-        lump,
-      });
+    } else if (phase === 'working') {
+      out.push({ ...base, workingIncome: 0, saving: Math.round(savedAt(i, age)), withdrawal: 0 });
     } else if (phase === 'bridge') {
       const b = bridgeFlowAt(i, age);
       out.push({
-        age,
-        phase,
-        partnerAge,
-        retired: true,
-        spending: Math.round(spendingAt(i, age)),
+        ...base,
         workingIncome: Math.round(b.workNet),
-        socialSecurity: ss,
-        pension,
-        rent,
-        eventIncome,
         saving: Math.round(b.saving),
         withdrawal: Math.round(b.withdrawal),
-        lump,
       });
     } else {
-      out.push({
-        age,
-        phase,
-        partnerAge,
-        retired: true,
-        spending: Math.round(spendingAt(i, age)),
-        workingIncome: 0,
-        socialSecurity: ss,
-        pension,
-        rent,
-        eventIncome,
-        saving: 0,
-        withdrawal: Math.round(withdrawalAt(i, age)),
-        lump,
-      });
+      out.push({ ...base, workingIncome: 0, saving: 0, withdrawal: Math.round(withdrawalAt(i, age)) });
     }
   }
   return out;
@@ -1404,6 +1429,59 @@ export type SavedSimulation = {
   result: SimulationResult;
   createdAt: string;
 };
+
+type TrialFailure = { age: number; during: 'lump' | 'step' };
+
+function runMonteCarloTrial(
+  i: RetirementInputs,
+  endAge: number,
+  cfg: DetailedRetirementConfig | null,
+  taxCtx: RetirementTaxContext | null,
+  returnForYear: (yearIdx: number) => number,
+  opts: {
+    failureMode: 'break' | 'skipStep' | 'continue';
+    onBalance?: (yearIdx: number, balance: number) => void;
+  },
+): TrialFailure | null {
+  let firstFail: TrialFailure | null = null;
+  if (cfg && taxCtx) {
+    const state = initialDetailedState(i, cfg);
+    for (let age = i.currentAge; age <= endAge; age++) {
+      const lumpShort = applyBucketLump(state, salesAt(i, age) + onceAt(i, age));
+      if (lumpShort && firstFail === null) firstFail = { age, during: 'lump' };
+      opts.onBalance?.(age - i.currentAge, totalBuckets(state));
+      if (lumpShort && opts.failureMode === 'break') break;
+      if (age === endAge) break;
+      const r = returnForYear(age - i.currentAge);
+      if (!(firstFail !== null && opts.failureMode === 'skipStep')) {
+        if (stepDetailedYear(i, age, state, cfg, taxCtx, r).short && firstFail === null) {
+          firstFail = { age, during: 'step' };
+          if (opts.failureMode === 'break') break;
+        }
+      }
+    }
+  } else {
+    let balance = i.startingBalance;
+    for (let age = i.currentAge; age <= endAge; age++) {
+      const lump = lumpsAt(i, age, balance);
+      if (lump.short && firstFail === null) firstFail = { age, during: 'lump' };
+      balance = lump.balance;
+      opts.onBalance?.(age - i.currentAge, balance);
+      if (lump.short && opts.failureMode === 'break') break;
+      if (age === endAge) break;
+      const r = returnForYear(age - i.currentAge);
+      if (!(firstFail !== null && opts.failureMode === 'skipStep')) {
+        const step = stepYear(i, age, balance, r);
+        if (step.short && firstFail === null) {
+          firstFail = { age, during: 'step' };
+          if (opts.failureMode === 'break') break;
+        }
+        balance = step.balance;
+      }
+    }
+  }
+  return firstFail;
+}
 
 /** Seeded uniform numbers in [0, 1) (mulberry32). */
 function random(seed: number) {
@@ -1464,29 +1542,13 @@ export function simulateRetirement(i: RetirementInputs, settings: SimulationSett
   const taxCtx = cfg ? buildRetirementTaxContext(cfg.filingStatus, cfg.state, cfg.rothConversionBracket) : null;
 
   for (let t = 0; t < settings.trials; t++) {
-    let depleted: number | null = null;
-    if (cfg && taxCtx) {
-      const state = initialDetailedState(i, cfg);
-      for (let age = i.currentAge; age <= i.lifeExpectancy; age++) {
-        if (applyBucketLump(state, salesAt(i, age) + onceAt(i, age)) && depleted === null) depleted = age;
-        balances[age - i.currentAge]![t] = totalBuckets(state);
-        if (age === i.lifeExpectancy) break;
-        if (stepDetailedYear(i, age, state, cfg, taxCtx, draw()).short && depleted === null) depleted = age;
-      }
-    } else {
-      let balance = i.startingBalance;
-      for (let age = i.currentAge; age <= i.lifeExpectancy; age++) {
-        const lump = lumpsAt(i, age, balance);
-        if (lump.short && depleted === null) depleted = age;
-        balance = lump.balance;
-        balances[age - i.currentAge]![t] = balance;
-        if (age === i.lifeExpectancy) break;
-        const step = stepYear(i, age, balance, draw());
-        if (step.short && depleted === null) depleted = age;
-        balance = step.balance;
-      }
-    }
-    if (depleted !== null) depletions.push(depleted);
+    const fail = runMonteCarloTrial(i, i.lifeExpectancy, cfg, taxCtx, draw, {
+      failureMode: 'continue',
+      onBalance: (y, balance) => {
+        balances[y]![t] = balance;
+      },
+    });
+    if (fail) depletions.push(fail.age);
   }
 
   const bands = balances.map((b, y) => ({ age: i.currentAge + y, ...percentiles(b) }));
@@ -1562,28 +1624,8 @@ export function socialSecurityResolver(
 ): (retirementAge: number, socialSecurityAge: number) => SocialSecurityAmounts {
   return (retirementAge, socialSecurityAge) => {
     if (defaults.birthYear === null) return 0;
-    const partner = defaults.partner;
-    if (partner && partner.birthYear !== null && partner.currentAge !== null) {
-      const partnerRetireAge =
-        plan.partnerRetirementAge ?? Math.max(RETIREMENT_DEFAULTS.retirementAge, partner.currentAge);
-      const partnerClaimAge = plan.partnerSocialSecurityAge ?? RETIREMENT_DEFAULTS.socialSecurityAge;
-      const couple = resolveCoupleSocialSecurity({
-        married: defaults.married,
-        yourBirthYear: defaults.birthYear,
-        yourIncome: 'yourIncome' in defaults ? (defaults.yourIncome ?? null) : defaults.annualIncome,
-        yourRetireAge: retirementAge,
-        yourOverrideAnnual: plan.socialSecurityAnnual,
-        yourClaimAge: socialSecurityAge,
-        partnerBirthYear: partner.birthYear,
-        partnerIncome: partner.annualIncome,
-        partnerRetireAge,
-        partnerOverrideAnnual: plan.partnerSocialSecurityAnnual ?? null,
-        partnerClaimAge,
-      });
-      return { yours: couple.yours.claimedAnnual, partner: couple.partner.claimedAnnual };
-    }
-    const full = socialSecurityAtFullAge(plan, defaults, retirementAge).annual;
-    return Math.round(full * claimingFactor(defaults.birthYear, socialSecurityAge));
+    const ss = resolvePlanSocialSecurity(plan, { ...defaults, birthYear: defaults.birthYear }, retirementAge, socialSecurityAge);
+    return ss.couple ? { yours: ss.yourAnnual, partner: ss.partnerAnnual } : ss.yourAnnual;
   };
 }
 
@@ -1613,41 +1655,9 @@ function successRateWithReturns(i: RetirementInputs, returns: Float64Array, tria
   let failed = 0;
   for (let t = 0; t < trials; t++) {
     const baseIdx = t * steps;
-    let short = false;
-    if (cfg && taxCtx) {
-      const state = initialDetailedState(i, cfg);
-      for (let y = 0; y <= steps; y++) {
-        const age = i.currentAge + y;
-        if (applyBucketLump(state, salesAt(i, age) + onceAt(i, age))) {
-          short = true;
-          break;
-        }
-        if (y === steps) break;
-        if (stepDetailedYear(i, age, state, cfg, taxCtx, returns[baseIdx + y]!).short) {
-          short = true;
-          break;
-        }
-      }
-    } else {
-      let balance = i.startingBalance;
-      for (let y = 0; y <= steps; y++) {
-        const age = i.currentAge + y;
-        const lump = lumpsAt(i, age, balance);
-        if (lump.short) {
-          short = true;
-          break;
-        }
-        balance = lump.balance;
-        if (y === steps) break;
-        const step = stepYear(i, age, balance, returns[baseIdx + y]!);
-        if (step.short) {
-          short = true;
-          break;
-        }
-        balance = step.balance;
-      }
+    if (runMonteCarloTrial(i, i.currentAge + steps, cfg, taxCtx, (y) => returns[baseIdx + y]!, { failureMode: 'break' })) {
+      failed++;
     }
-    if (short) failed++;
   }
   return 1 - failed / trials;
 }
@@ -1659,31 +1669,7 @@ function successRateExact(i: RetirementInputs, settings: SimulationSettings): nu
   const taxCtx = cfg ? buildRetirementTaxContext(cfg.filingStatus, cfg.state, cfg.rothConversionBracket) : null;
   let failed = 0;
   for (let t = 0; t < settings.trials; t++) {
-    let short = false;
-    if (cfg && taxCtx) {
-      const state = initialDetailedState(i, cfg);
-      for (let age = i.currentAge; age <= i.lifeExpectancy; age++) {
-        if (applyBucketLump(state, salesAt(i, age) + onceAt(i, age))) short = true;
-        if (age === i.lifeExpectancy) break;
-        const r = draw();
-        if (!short && stepDetailedYear(i, age, state, cfg, taxCtx, r).short) short = true;
-      }
-    } else {
-      let balance = i.startingBalance;
-      for (let age = i.currentAge; age <= i.lifeExpectancy; age++) {
-        const lump = lumpsAt(i, age, balance);
-        if (lump.short) short = true;
-        balance = lump.balance;
-        if (age === i.lifeExpectancy) break;
-        const r = draw();
-        if (!short) {
-          const step = stepYear(i, age, balance, r);
-          if (step.short) short = true;
-          balance = step.balance;
-        }
-      }
-    }
-    if (short) failed++;
+    if (runMonteCarloTrial(i, i.lifeExpectancy, cfg, taxCtx, () => draw(), { failureMode: 'skipStep' })) failed++;
   }
   return 1 - failed / settings.trials;
 }
@@ -1708,16 +1694,8 @@ function solveShortfallSaving(
   ) {
     m = baseProj.extraMonthly;
   } else {
-    let hi = Math.max(100, Math.ceil((baseInputs.annualSpending || 60_000) / 12));
-    while (hi < MAX_LEVER_MONTHLY && !meets(candidate(hi))) hi = Math.min(MAX_LEVER_MONTHLY, hi * 2);
-    if (!meets(candidate(hi))) return null;
-    let lo = 1;
-    while (lo < hi) {
-      const mid = Math.floor((lo + hi) / 2);
-      if (meets(candidate(mid))) hi = mid;
-      else lo = mid + 1;
-    }
-    m = lo;
+    m = minMonthlyLever(Math.max(100, Math.ceil((baseInputs.annualSpending || 60_000) / 12)), (x) => meets(candidate(x)));
+    if (m === null) return null;
   }
   const targetAnnual = Math.round(baseSaving + m * 12);
   return { annualDelta: targetAnnual - Math.round(baseSaving), monthlyDelta: m, targetAnnual };
@@ -1730,13 +1708,7 @@ function solveShortfallSpending(baseInputs: RetirementInputs, meets: (c: Retirem
     ...baseInputs,
     annualSpending: Math.max(0, Math.round(baseSpend - cutMonthly * 12)),
   });
-  let lo = 1;
-  let hi = Math.ceil(baseSpend / 12);
-  while (lo < hi) {
-    const mid = Math.floor((lo + hi) / 2);
-    if (meets(candidate(mid))) hi = mid;
-    else lo = mid + 1;
-  }
+  const lo = findMinInt(1, Math.ceil(baseSpend / 12), (mid) => meets(candidate(mid)));
   const targetAnnual = Math.max(0, Math.round(baseSpend - lo * 12));
   return {
     annualDelta: targetAnnual - Math.round(baseSpend),
@@ -1754,12 +1726,7 @@ function solveAheadSpending(baseInputs: RetirementInputs, meets: (c: RetirementI
   let hi = Math.max(100, Math.ceil((baseSpend || 60_000) / 12));
   while (hi < MAX_LEVER_MONTHLY && meets(candidate(hi))) hi = Math.min(MAX_LEVER_MONTHLY, hi * 2);
   if (meets(candidate(hi))) return null;
-  let lo = 0;
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2);
-    if (meets(candidate(mid))) lo = mid;
-    else hi = mid - 1;
-  }
+  const lo = findMaxInt(0, hi, (mid) => meets(candidate(mid)));
   if (lo < MIN_AHEAD_MONTHLY) return null;
   const targetAnnual = Math.round(baseSpend + lo * 12);
   return { annualDelta: targetAnnual - Math.round(baseSpend), monthlyDelta: lo, targetAnnual };
@@ -1779,13 +1746,7 @@ function solveAheadSaving(baseInputs: RetirementInputs, meets: (c: RetirementInp
     ...baseInputs,
     annualContribution: cutMonthly === 0 ? baseSaving : Math.max(0, Math.round(baseSaving - cutMonthly * 12)),
   });
-  let lo = 0;
-  let hi = Math.floor(baseSaving / 12);
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2);
-    if (meets(candidate(mid))) lo = mid;
-    else hi = mid - 1;
-  }
+  const lo = findMaxInt(0, Math.floor(baseSaving / 12), (mid) => meets(candidate(mid)));
   if (lo < MIN_AHEAD_MONTHLY) return null;
   const targetAnnual = Math.max(0, Math.round(baseSaving - lo * 12));
   return { annualDelta: targetAnnual - Math.round(baseSaving), monthlyDelta: -lo, targetAnnual };
@@ -1815,28 +1776,8 @@ function solveLongevity(
     const taxCtx = cfg ? buildRetirementTaxContext(cfg.filingStatus, cfg.state, cfg.rothConversionBracket) : null;
     const failCounts = new Int32Array(122);
     for (let t = 0; t < simSettings.trials; t++) {
-      let failAt = 121;
-      if (cfg && taxCtx) {
-        const state = initialDetailedState(baseInputs, cfg);
-        for (let age = baseInputs.currentAge; age <= 120; age++) {
-          if (applyBucketLump(state, salesAt(baseInputs, age) + onceAt(baseInputs, age)) && failAt === 121) failAt = age;
-          if (age === 120) break;
-          const r = draw();
-          if (failAt === 121 && stepDetailedYear(baseInputs, age, state, cfg, taxCtx, r).short) failAt = age + 1;
-        }
-      } else {
-        let balance = baseInputs.startingBalance;
-        for (let age = baseInputs.currentAge; age <= 120; age++) {
-          const lump = lumpsAt(baseInputs, age, balance);
-          if (lump.short && failAt === 121) failAt = age;
-          balance = lump.balance;
-          if (age === 120) break;
-          const r = draw();
-          const step = stepYear(baseInputs, age, balance, r);
-          if (step.short && failAt === 121) failAt = age + 1;
-          balance = step.balance;
-        }
-      }
+      const fail = runMonteCarloTrial(baseInputs, 120, cfg, taxCtx, () => draw(), { failureMode: 'skipStep' });
+      const failAt = fail ? (fail.during === 'lump' ? fail.age : fail.age + 1) : 121;
       failCounts[failAt]!++;
     }
     let cumFailed = 0;

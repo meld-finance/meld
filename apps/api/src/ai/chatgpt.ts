@@ -1,6 +1,5 @@
 import { isChatImageMimeType } from '@meld/shared';
 import {
-  attachmentMeta,
   DEFAULT_ATTACHMENT_PROMPT,
   formatTextAttachment,
   omittedAttachmentNote,
@@ -8,8 +7,9 @@ import {
   type ResolvedAttachment,
 } from '../lib/chat-attachments';
 import { HttpError } from '../lib/http';
+import { initialStoredUserMessage, parseToolArguments, replayStoredMessage, runChatToolLoop } from './chat-runner';
 import { RESOURCE, type ChatGPTAuth } from './chatgpt-auth';
-import { MAX_TOOL_ROUNDS, runTool, toolLabel, toToolJsonSchema, type ChatTool } from './chat-tools';
+import { toolLabel, toToolJsonSchema, type ChatTool } from './chat-tools';
 import type { ChatModelInfo, ChatProvider, ChatTurnInput, ChatTurnResult, StoredChatMessage } from './provider';
 import { readEvents } from './sse';
 
@@ -81,28 +81,16 @@ function buildUserItem(text: string, resolved: ResolvedAttachment[]): Item {
   return { role: 'user', content: parts };
 }
 
-/** Earlier turns from another provider are replayed as plain text; user messages with attachments are hydrated. */
 function toItems(m: StoredChatMessage): Item[] {
-  if (m.role === 'user' && m.content.display !== null) {
-    const hasAttachments = (m.content.display.attachments?.length ?? 0) > 0 || (m.attachments?.length ?? 0) > 0;
-    if (hasAttachments) {
-      return [buildUserItem(m.content.display.text, resolveTurnAttachments(m.content.display.attachments, m.attachments))];
-    }
-  }
-  if (m.content.provider === PROVIDER) return m.content.native as Item[];
-  return m.content.display?.text ? [{ role: m.role, content: m.content.display.text }] : [];
+  return replayStoredMessage(m, PROVIDER, {
+    onAttachments: (text, resolved) => [buildUserItem(text, resolved)],
+    onNative: (native) => native as Item[],
+    onOther: (role, display) => (display?.text ? [{ role, content: display.text }] : []),
+  });
 }
 
 /** Item IDs point at stored responses, and nothing is stored (store: false), so they're left out when replaying. */
 const forReplay = ({ id: _id, ...item }: Item): Item => item;
-
-function parseArguments(args: string): unknown {
-  try {
-    return JSON.parse(args);
-  } catch {
-    return args;
-  }
-}
 
 /** Ask Meld on the user's ChatGPT plan, through Sign in with ChatGPT. */
 export class ChatGPTProvider implements ChatProvider {
@@ -166,10 +154,7 @@ export class ChatGPTProvider implements ChatProvider {
         tools: tools.map(toFunctionTool),
       },
     ];
-    const toolsByName = new Map(tools.map((t) => [t.name, t]));
     const userItem = buildUserItem(userText, resolveTurnAttachments(undefined, attachments));
-    const storedUserItem: Item = { role: 'user', content: userText };
-    const meta = attachmentMeta(attachments);
     const input: Item[] = [...history.flatMap(toItems), userItem].map(forReplay);
     // Inject the dynamic per-session snapshot into the first user message so `instructions` stays static and cacheable across sessions.
     if (snapshot && input[0]?.role === 'user') {
@@ -179,94 +164,91 @@ export class ChatGPTProvider implements ChatProvider {
         input[0] = { ...input[0], content: [{ type: 'input_text', text: snapshot }, ...input[0].content] };
       }
     }
-    const stored: StoredChatMessage[] = [
-      {
-        role: 'user',
-        content: {
-          provider: PROVIDER,
-          native: [storedUserItem],
-          display: { text: userText, lookups: [], ...(meta.length ? { attachments: meta } : {}) },
-        },
-      },
-    ];
-    let streamedText = false;
 
-    for (let step = 0; step < MAX_TOOL_ROUNDS; step++) {
-      const baseBody = {
-        model,
-        // System-role items are rejected on this route; instructions carry the static system prompt.
-        instructions: system,
-        input,
-        tools: toolDefs,
-        // Plan usage requires both. Encrypted reasoning lets later rounds pick up where this one left off.
-        store: false,
-        stream: true,
-        include: ['reasoning.encrypted_content'],
-      };
-      const tuned = !this.noTuning.has(model);
-      let res = await this.rawRequest(
-        '/responses',
-        tuned ? { ...baseBody, reasoning: { effort: 'low' }, prompt_cache_key: 'meld-ask-v1' } : baseBody,
-        signal,
-      );
-      if (!res.ok && res.status === 400 && tuned) {
-        this.noTuning.add(model);
-        res = await this.rawRequest('/responses', baseBody, signal);
-      }
-      if (!res.ok) await this.handleError(res);
-
-      let text = '';
-      const output: Item[] = [];
-      let outcome: ChatTurnResult['outcome'] | null = null;
-      for await (const event of readEvents<StreamEvent>(res.body!)) {
-        if (event.type === 'response.output_text.delta' && event.delta) {
-          // Separate answer text that resumes after a tool call.
-          if (streamedText && !text) onEvent({ type: 'text', text: '\n\n' });
-          text += event.delta;
-          streamedText = true;
-          onEvent({ type: 'text', text: event.delta });
-        } else if (event.type === 'response.output_item.done' && event.item) {
-          output.push(event.item);
-          if (event.item.type === 'function_call') {
-            const c = event.item as Item & FunctionCall;
-            onEvent({ type: 'lookup', label: toolLabel(toolsByName.get(c.name), c.name, parseArguments(c.arguments)) });
-          }
-        } else if (event.type === 'response.completed') {
-          if (!output.length) output.push(...(event.response?.output ?? []));
-          outcome = 'complete';
-        } else if (event.type === 'response.incomplete') {
-          if (!output.length) output.push(...(event.response?.output ?? []));
-          outcome = event.response?.incomplete_details?.reason === 'content_filter' ? 'refused' : 'truncated';
-        } else if (event.type === 'response.failed') {
-          throw planError(event.response?.error);
-        } else if (event.type === 'error') {
-          throw planError(event.error ?? { code: event.code, message: event.message });
+    return runChatToolLoop({
+      provider: PROVIDER,
+      tools,
+      initialUserMessage: initialStoredUserMessage(PROVIDER, [{ role: 'user', content: userText }], userText, attachments),
+      onEvent,
+      runStep: async ({ toolsByName, emitText }) => {
+        const baseBody = {
+          model,
+          // System-role items are rejected on this route; instructions carry the static system prompt.
+          instructions: system,
+          input,
+          tools: toolDefs,
+          // Plan usage requires both. Encrypted reasoning lets later rounds pick up where this one left off.
+          store: false,
+          stream: true,
+          include: ['reasoning.encrypted_content'],
+        };
+        const tuned = !this.noTuning.has(model);
+        let res = await this.rawRequest(
+          '/responses',
+          tuned ? { ...baseBody, reasoning: { effort: 'low' }, prompt_cache_key: 'meld-ask-v1' } : baseBody,
+          signal,
+        );
+        if (!res.ok && res.status === 400 && tuned) {
+          this.noTuning.add(model);
+          res = await this.rawRequest('/responses', baseBody, signal);
         }
-      }
-      if (!outcome) throw new HttpError(502, 'ChatGPT’s answer was cut off. Try asking again.');
+        if (!res.ok) await this.handleError(res);
 
-      const calls = output.filter((i): i is Item & FunctionCall => i.type === 'function_call');
-      if (outcome === 'truncated' && calls.length) throw new HttpError(502, 'The answer was cut off. Try a narrower question.');
-      const refused = output.some(
-        (i) => i.type === 'message' && Array.isArray(i.content) && i.content.some((c: { type?: string }) => c.type === 'refusal'),
-      );
+        let text = '';
+        const output: Item[] = [];
+        let outcome: ChatTurnResult['outcome'] | null = null;
+        for await (const event of readEvents<StreamEvent>(res.body!)) {
+          if (event.type === 'response.output_text.delta' && event.delta) {
+            text += event.delta;
+            emitText(event.delta);
+          } else if (event.type === 'response.output_item.done' && event.item) {
+            output.push(event.item);
+            if (event.item.type === 'function_call') {
+              const c = event.item as Item & FunctionCall;
+              onEvent({ type: 'lookup', label: toolLabel(toolsByName.get(c.name), c.name, parseToolArguments(c.arguments)) });
+            }
+          } else if (event.type === 'response.completed') {
+            if (!output.length) output.push(...(event.response?.output ?? []));
+            outcome = 'complete';
+          } else if (event.type === 'response.incomplete') {
+            if (!output.length) output.push(...(event.response?.output ?? []));
+            outcome = event.response?.incomplete_details?.reason === 'content_filter' ? 'refused' : 'truncated';
+          } else if (event.type === 'response.failed') {
+            throw planError(event.response?.error);
+          } else if (event.type === 'error') {
+            throw planError(event.error ?? { code: event.code, message: event.message });
+          }
+        }
+        if (!outcome) throw new HttpError(502, 'ChatGPT’s answer was cut off. Try asking again.');
 
-      const lookups = calls.map((c) => toolLabel(toolsByName.get(c.name), c.name, parseArguments(c.arguments)));
-      input.push(...output.map(forReplay));
-      stored.push({ role: 'assistant', content: { provider: PROVIDER, native: output, display: { text, lookups } } });
+        const calls = output
+          .filter((i): i is Item & FunctionCall => i.type === 'function_call')
+          .map((c) => ({ callId: c.call_id, name: c.name, input: parseToolArguments(c.arguments) }));
+        if (outcome === 'truncated' && calls.length) throw new HttpError(502, 'The answer was cut off. Try a narrower question.');
+        const refused = output.some(
+          (i) => i.type === 'message' && Array.isArray(i.content) && i.content.some((c: { type?: string }) => c.type === 'refusal'),
+        );
 
-      if (refused) return { messages: stored, outcome: 'refused' };
-      if (outcome !== 'complete' || !calls.length) return { messages: stored, outcome };
+        const lookups = calls.map((c) => toolLabel(toolsByName.get(c.name), c.name, c.input));
+        input.push(...output.map(forReplay));
 
-      const results: Item[] = await Promise.all(
-        calls.map(async (c) => {
-          const r = await runTool(toolsByName.get(c.name), parseArguments(c.arguments));
-          return { type: 'function_call_output', call_id: c.call_id, output: r.isError ? `Error: ${r.content}` : r.content };
-        }),
-      );
-      input.push(...results);
-      stored.push({ role: 'user', content: { provider: PROVIDER, native: results, display: null } });
-    }
-    return { messages: stored, outcome: 'step_limit' };
+        return {
+          assistantNative: output,
+          text,
+          lookups,
+          outcome: refused ? 'refused' : outcome !== 'complete' ? outcome : !calls.length ? 'complete' : undefined,
+          calls,
+          recordToolResults: (results) => {
+            const toolResults: Item[] = calls.map((c, i) => ({
+              type: 'function_call_output',
+              call_id: c.callId,
+              output: results[i]!.isError ? `Error: ${results[i]!.content}` : results[i]!.content,
+            }));
+            input.push(...toolResults);
+            return toolResults;
+          },
+        };
+      },
+    });
   }
 }

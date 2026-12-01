@@ -1,13 +1,11 @@
 // Renders the 1280x640 GitHub Social Preview / OpenGraph card to site/social-preview.png
 // using headless Chrome, site/logo.svg, and site/images/home.png.
 // Usage: node scripts/make-social-preview.mjs  (CHROME=/path/to/chrome to override)
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { renderHtmlToPng } from './lib/cdp.mjs';
 
 const root = resolve(import.meta.dirname, '..');
-const chrome = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const logoSvg = readFileSync(join(root, 'site/logo.svg'), 'utf8').replace('<svg ', '<svg width="100%" height="100%" ');
 const homePngB64 = readFileSync(join(root, 'site/images/home.png')).toString('base64');
 const outFile = join(root, 'site/social-preview.png');
@@ -227,26 +225,6 @@ const html = `<!doctype html>
 </body>
 </html>`;
 
-const tmp = mkdtempSync(join(tmpdir(), 'meld-social-'));
-try {
-  const htmlFile = join(tmp, 'social.html');
-  const pngFile = join(tmp, 'social.png');
-  writeFileSync(htmlFile, html);
-  execFileSync(
-    chrome,
-    [
-      '--headless',
-      '--hide-scrollbars',
-      '--force-device-scale-factor=1',
-      '--window-size=1280,640',
-      `--screenshot=${pngFile}`,
-      `file://${htmlFile}`,
-    ],
-    { stdio: 'ignore' },
-  );
-  renameSync(pngFile, outFile);
-  const bytes = statSync(outFile).size;
-  console.log(`site/social-preview.png (1280x640, ${Math.round(bytes / 1024)} KB)`);
-} finally {
-  rmSync(tmp, { recursive: true, force: true });
-}
+renderHtmlToPng({ html, width: 1280, height: 640, outPath: outFile, prefix: 'meld-social-' });
+const bytes = statSync(outFile).size;
+console.log(`site/social-preview.png (1280x640, ${Math.round(bytes / 1024)} KB)`);

@@ -1,5 +1,8 @@
 import {
+  addDays,
+  addMonths,
   CADENCE_DAYS,
+  daysBetween,
   type AutopayAmount,
   type AutopayHealth,
   type AutopayObligation,
@@ -9,22 +12,9 @@ import {
   type RecurringSeries,
 } from '@meld/shared';
 
+import { dollars, median, pushMap, round2, shortDate } from './format';
+
 // --- Dates --------------------------------------------------------------------
-
-export function daysBetween(from: string, to: string): number {
-  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
-}
-
-export function addDays(date: string, days: number): string {
-  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-}
-
-/** Same day of the month, `months` later; the 31st becomes the last day of a shorter month. */
-export function addMonths(date: string, months: number): string {
-  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
-  const lastDay = new Date(Date.UTC(y, m - 1 + months + 1, 0)).getUTCDate();
-  return new Date(Date.UTC(y, m - 1 + months, Math.min(d, lastDay))).toISOString().slice(0, 10);
-}
 
 const MONTHS_PER: Partial<Record<Cadence, number>> = { monthly: 1, quarterly: 3, semiannual: 6, annual: 12 };
 
@@ -105,13 +95,6 @@ const BILL_DETAILED = /^(LOAN_PAYMENTS|RENT_AND_UTILITIES|GENERAL_SERVICES_(INSU
 const BILL_CATEGORY_NAMES = /\b(insurance|utility|utilities|rent|mortgage|loans?|childcare|daycare|tuition|tax(es)?)\b/i;
 /** One-off spending that can repeat at the same price by chance; two such charges a year apart aren't a subscription. */
 const CHANCE_CATEGORIES = new Set(['FOOD_AND_DRINK', 'TRAVEL', 'TRANSPORTATION', 'GENERAL_MERCHANDISE', 'ENTERTAINMENT']);
-
-const median = (xs: number[]) => {
-  const s = [...xs].sort((a, b) => a - b);
-  const mid = Math.floor(s.length / 2);
-  return s.length % 2 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
-};
-const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Within 2% (and 50¢) of `ref`: the same price. */
 const samePrice = (a: number, ref: number) => Math.abs(a - ref) <= Math.max(0.5, ref * 0.02);
@@ -260,7 +243,7 @@ export function detectRecurring(txns: RecurringTxn[], today: string, overrides =
   for (const t of txns) {
     if (!t.amount) continue;
     const key = `${t.amount > 0 ? 'out' : 'in'}:${merchantKey(t)}`;
-    groups.get(key)?.push(t) ?? groups.set(key, [t]);
+    pushMap(groups, key, t);
   }
 
   const found: RecurringSeries[] = [];
@@ -388,10 +371,6 @@ export function nextPayment(payee: PayeeInput, rule: AutopayAmount, fixed: numbe
   const dueDate = rollForward(due, today);
   return { ...base, dueDate, ...amountFor(false), paid: false };
 }
-
-const dollars = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
-const shortDate = (d: string) =>
-  new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
 export type HealthInput = {
   payment: NextPayment;

@@ -1,4 +1,4 @@
-import type { ChecklistItem, TaxPlan } from '@meld/shared';
+import { daysBetween, type ChecklistItem, type TaxPlan } from '@meld/shared';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
@@ -12,13 +12,11 @@ import { useAccents } from '@/hooks/use-accents';
 import { useStartChat } from '@/hooks/use-start-chat';
 import { useTheme } from '@/hooks/use-theme';
 import { useVizColors } from '@/hooks/use-viz-colors';
-import { formatWholeCurrency } from '@/lib/format';
+import { countdown, formatWholeCurrency } from '@/lib/format';
 import { useSaveTaxSettings, useSetChecklistDone } from '@/lib/queries';
 
-const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 const longDate = (date: string) =>
   new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
-const countdown = (days: number) => (days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`);
 
 const MISSING: Record<TaxPlan['missing'][number], { label: string; why: string }> = {
   filingStatus: { label: 'Filing status', why: 'sets your brackets, standard deduction and contribution limits' },

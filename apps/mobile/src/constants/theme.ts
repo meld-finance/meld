@@ -79,7 +79,6 @@ export const VizColors = {
     seriesWash: 'rgba(42,120,214,0.10)',
     /** Net worth trend: a single series, green per the brand. */
     trend: '#2a9461',
-    trendWash: 'rgba(42,148,97,0.10)',
     grid: '#e8ecf2',
     axis: '#cbd2dd',
     muted: '#898781',
@@ -96,7 +95,6 @@ export const VizColors = {
     series2: '#d95926',
     seriesWash: 'rgba(57,135,229,0.10)',
     trend: '#36ab74',
-    trendWash: 'rgba(54,171,116,0.14)',
     grid: '#222a3d',
     axis: '#323b52',
     muted: '#898781',
@@ -111,25 +109,13 @@ export const VizColors = {
 
 export const Fonts = Platform.select({
   ios: {
-    /** iOS `UIFontDescriptorSystemDesignDefault` */
-    sans: 'system-ui',
-    /** iOS `UIFontDescriptorSystemDesignSerif` */
-    serif: 'ui-serif',
-    /** iOS `UIFontDescriptorSystemDesignRounded` */
-    rounded: 'ui-rounded',
     /** iOS `UIFontDescriptorSystemDesignMonospaced` */
     mono: 'ui-monospace',
   },
   default: {
-    sans: 'normal',
-    serif: 'serif',
-    rounded: 'normal',
     mono: 'monospace',
   },
   web: {
-    sans: 'var(--font-display)',
-    serif: 'var(--font-serif)',
-    rounded: 'var(--font-rounded)',
     mono: 'var(--font-mono)',
   },
 });
@@ -144,7 +130,6 @@ export const Spacing = {
   six: 64,
 } as const;
 
-export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
 export const MaxContentWidth = 800;
 /** The home dashboard spreads wider than list/detail screens. */
 export const WideContentWidth = 1360;

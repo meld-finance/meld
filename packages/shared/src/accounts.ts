@@ -81,3 +81,11 @@ export function accountDisplayName(a: {
   const withInst = inst && !base.toLowerCase().includes(inst.toLowerCase()) ? `${inst} · ${base}` : base;
   return a.mask ? `${withInst} ••${a.mask}` : withInst;
 }
+
+/** Shared validator for sensitive account or policy numbers stored encrypted and masked in the UI. */
+export const SensitiveAccountNumber = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9 -]{2,38}[A-Za-z0-9]$/, 'Use 4 to 40 letters, digits, spaces or dashes')
+  .nullable()
+  .optional();

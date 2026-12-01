@@ -1,7 +1,16 @@
-import { isLiabilityType, ownedBalance, ownedValue, type AccountType, type NetWorthSummary } from '@meld/shared';
+import { isLiabilityType, netCashValue, ownedBalance, ownedValue, type AccountType, type NetWorthSummary } from '@meld/shared';
+import { round2 } from './format';
 
 type BalanceInput = { type: AccountType; currentBalance: number | null; ownershipPercent?: number | null };
 type ManualInput = Parameters<typeof ownedValue>[0];
+
+/** Extracts non-null net cash surrender values from insurance policy rows. */
+export function insuranceCashValues(policies: readonly Parameters<typeof netCashValue>[0][]): number[] {
+  return policies.flatMap((p) => {
+    const v = netCashValue(p);
+    return v === null ? [] : [v];
+  });
+}
 
 /**
  * Shared accounts and manual assets count only your ownership share; manual assets count at their
@@ -39,8 +48,6 @@ export function computeNetWorth(
     byType: [...byType].map(([type, total]) => ({ type, total: round2(total) })),
   };
 }
-
-const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Local calendar date as YYYY-MM-DD. */
 export function localDate(d = new Date()): string {

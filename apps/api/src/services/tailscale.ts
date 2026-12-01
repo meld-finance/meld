@@ -12,7 +12,6 @@ const TIMEOUT_MS = 15_000;
 const HTTPS_PORT = 443;
 /** Links in Tailscale's own messages, e.g. to turn Serve on for the tailnet. */
 const TAILSCALE_LINK = /https:\/\/login\.tailscale\.com\/\S+/;
-export const HTTPS_HELP_URL = 'https://tailscale.com/kb/1153/enabling-https';
 
 export type RunCli = (args: string[]) => Promise<string>;
 

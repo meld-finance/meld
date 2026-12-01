@@ -9,11 +9,15 @@
  *   - Year-end checklist (`buildChecklist`, `checklistWithoutEstimate`, `paychecksLeft`)
  */
 import {
+  addDays,
   bracketTax,
+  calculateEmployeeFica,
   calculateRmd,
   computeStateTax,
+  daysBetween,
   estimateTax,
   federalTables,
+  k401CatchUpForAge,
   marginalRate,
   rmdStartAge,
   stateName,
@@ -29,11 +33,9 @@ import {
   type TaxSettings,
   type TaxSuggestion,
 } from '@meld/shared';
-import { daysBetween } from '../services/performance';
+import { pushMap, round2, shortDate } from './format';
 
 export { estimateTax, marginalRate, type TaxEstimate, type TaxInputs };
-
-const round2 = (n: number) => Math.round(n * 100) / 100;
 const round = (n: number) => Math.round(n);
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 const EPS = 1e-6;
@@ -80,10 +82,7 @@ export function estimateGrossFromTakeHome({
     const fedAgi = Math.max(0, taxableWages - hsa);
     const fedTaxable = Math.max(0, fedAgi - fed.standardDeduction[status]);
     const fedTax = bracketTax(fed.brackets[status], fedTaxable);
-    const fica =
-      0.062 * Math.min(g, fed.socialSecurityWageBase) +
-      0.0145 * g +
-      0.009 * Math.max(0, g - fed.additionalMedicareThreshold[status]);
+    const fica = calculateEmployeeFica(fed, status, g);
     const stTax =
       computeStateTax({
         year,
@@ -194,8 +193,7 @@ export function replayPositions(txns: LotTransaction[], positions: LotHolding[])
   const key = (accountId: string, securityId: string) => `${accountId}|${securityId}`;
   for (const t of txns) {
     if (!SHARE_MOVES.has(t.type) || !t.quantity) continue;
-    const k = key(t.accountId, t.securityId);
-    byPosition.set(k, [...(byPosition.get(k) ?? []), t]);
+    pushMap(byPosition, key(t.accountId, t.securityId), t);
   }
   const holdingByKey = new Map(positions.map((h) => [key(h.accountId, h.securityId), h]));
   const keys = new Set([...byPosition.keys(), ...holdingByKey.keys()]);
@@ -204,7 +202,7 @@ export function replayPositions(txns: LotTransaction[], positions: LotHolding[])
   const pricesBySecurity = new Map<string, [string, number][]>();
   for (const t of txns) {
     const price = t.price > 0 ? t.price : t.quantity && t.amount ? Math.abs(t.amount / t.quantity) : 0;
-    if (price) pricesBySecurity.set(t.securityId, [...(pricesBySecurity.get(t.securityId) ?? []), [t.date, price]]);
+    if (price) pushMap(pricesBySecurity, t.securityId, [t.date, price]);
   }
 
   return [...keys].map((k) => {
@@ -291,25 +289,16 @@ export type SuggestionContext = {
 const money = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
 const pct = (n: number) => `${Math.round(n * 1000) / 10}%`;
 
-/** Employee 401(k)/403(b)/TSP room left this year (pre-tax + Roth share one cap per person, plus catch-up). */
-function k401Headroom({ inputs, detected, age }: SuggestionContext) {
-  const t = federalTables(inputs.year);
-  const joint = tableStatus(inputs.filingStatus) === 'married_joint';
-  const people = Math.max(1, Math.min(joint ? 2 : 1, detected.k401Accounts));
-  const catchUp = age === null ? 0 : age >= 60 && age <= 63 ? t.limits.k401CatchUp60to63 : age >= 50 ? t.limits.k401CatchUp : 0;
-  const limit = t.limits.k401 * people + catchUp;
-  const used = inputs.pretax401k + (detected.roth401kContributions ?? 0);
-  return { people, catchUp, limit, used, room: Math.max(0, limit - used) };
-}
+const taxSaved = (inputs: TaxInputs, baseTotal: number) => (change: Partial<TaxInputs>) =>
+  round(baseTotal - estimateTax({ ...inputs, ...change }).total);
 
-/** Governmental 457(b) room left this year: separate deferral cap that stacks on top of 401(k)/403(b). */
-function k457bHeadroom({ inputs, detected, age }: SuggestionContext) {
+/** Remaining employee deferral room for a workplace plan (401(k)/403(b)/TSP or governmental 457(b)). */
+function workplacePlanHeadroom({ inputs, age }: SuggestionContext, accountCount: number, used: number) {
   const t = federalTables(inputs.year);
   const joint = tableStatus(inputs.filingStatus) === 'married_joint';
-  const people = Math.max(1, Math.min(joint ? 2 : 1, detected.k457bAccounts ?? 0));
-  const catchUp = age === null ? 0 : age >= 60 && age <= 63 ? t.limits.k401CatchUp60to63 : age >= 50 ? t.limits.k401CatchUp : 0;
+  const people = Math.max(1, Math.min(joint ? 2 : 1, accountCount));
+  const catchUp = k401CatchUpForAge(t.limits, age);
   const limit = t.limits.k401 * people + catchUp;
-  const used = detected.k457bContributions ?? 0;
   return { people, catchUp, limit, used, room: Math.max(0, limit - used) };
 }
 
@@ -318,7 +307,7 @@ export function buildSuggestions(ctx: SuggestionContext): TaxSuggestion[] {
   const t = federalTables(inputs.year);
   const status = tableStatus(inputs.filingStatus);
   const joint = status === 'married_joint';
-  const saved = (change: Partial<TaxInputs>) => round(base.total - estimateTax({ ...inputs, ...change }).total);
+  const saved = taxSaved(inputs, base.total);
   const out: TaxSuggestion[] = [];
 
   if (ctx.balanceDue !== null && ctx.balanceDue > 1_000) {
@@ -401,7 +390,11 @@ export function buildSuggestions(ctx: SuggestionContext): TaxSuggestion[] {
     });
   }
 
-  const { people: k401People, catchUp, limit: k401Limit, used: k401Used, room: k401Room } = k401Headroom(ctx);
+  const { people: k401People, catchUp, limit: k401Limit, used: k401Used, room: k401Room } = workplacePlanHeadroom(
+    ctx,
+    detected.k401Accounts,
+    inputs.pretax401k + (detected.roth401kContributions ?? 0),
+  );
   if ((detected.k401Accounts > 0 || settings.coveredByWorkplacePlan) && k401Room > 500) {
     const rothPart = detected.roth401kContributions ?? 0;
     out.push({
@@ -421,7 +414,11 @@ export function buildSuggestions(ctx: SuggestionContext): TaxSuggestion[] {
   }
 
   if ((detected.k457bAccounts ?? 0) > 0) {
-    const { people: k457People, catchUp: c457, limit: k457Limit, used: k457Used, room: k457Room } = k457bHeadroom(ctx);
+    const { people: k457People, catchUp: c457, limit: k457Limit, used: k457Used, room: k457Room } = workplacePlanHeadroom(
+      ctx,
+      detected.k457bAccounts ?? 0,
+      detected.k457bContributions ?? 0,
+    );
     if (k457Room > 500) {
       out.push({
         id: '457b',
@@ -581,17 +578,12 @@ export type ChecklistContext = SuggestionContext & {
 };
 
 const weekday = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay();
-export function addDays(date: string, days: number): string {
-  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-}
 /** A deadline on a weekend moves to the next Monday (payments) or back to Friday (trades). */
 export function businessDay(date: string, direction: 'forward' | 'back'): string {
   let d = date;
   while (weekday(d) === 0 || weekday(d) === 6) d = addDays(d, direction === 'forward' ? 1 : -1);
   return d;
 }
-const shortDate = (date: string) =>
-  new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
 
 /** Payroll needs about two weeks to pick up a new election. */
 const PAYROLL_LEAD_DAYS = 14;
@@ -620,9 +612,15 @@ export function buildChecklist(ctx: ChecklistContext): ChecklistItem[] {
   const yearEnd = `${year}-12-31`;
   const q4 = businessDay(`${year + 1}-01-15`, 'forward');
   const filing = businessDay(`${year + 1}-04-15`, 'forward');
-  const saved = (change: Partial<TaxInputs>) => round(base.total - estimateTax({ ...inputs, ...change }).total);
+  const saved = taxSaved(inputs, base.total);
   const byId = new Map(suggestions.map((s) => [s.id, s]));
   const out: Omit<ChecklistItem, 'done'>[] = [];
+  const workplacePaycheckChunk = (accountCount: number, used: number) => {
+    const left = paychecksLeft(year, today);
+    if (left <= 0) return null;
+    const { room, people } = workplacePlanHeadroom(ctx, accountCount, used);
+    return `about ${left} semi-monthly paycheck${left === 1 ? '' : 's'} left, that's roughly ${money(room / left)} each${people > 1 ? ', split between the two of you' : ''}.`;
+  };
   const fromSuggestion = (
     id: string,
     due: string,
@@ -653,35 +651,19 @@ export function buildChecklist(ctx: ChecklistContext): ChecklistItem[] {
       `Sell and buy back by ${shortDate(lastTradingDay)} for the gain to land in ${year}'s 0% bracket. Leave some cushion: a December fund distribution or bonus can use up the room.`,
   );
 
-  fromSuggestion(
-    '401k',
-    yearEnd,
-    'Last paycheck',
-    () => {
-      const left = paychecksLeft(year, today);
-      const { room, people } = k401Headroom(ctx);
-      return left > 0
-        ? `Deferrals only count when they come out of pay, and payroll usually needs a cycle or two to make a change. Change your election now: on about ${left} semi-monthly paycheck${
-            left === 1 ? '' : 's'
-          } left, that's roughly ${money(room / left)} each${people > 1 ? ', split between the two of you' : ''}. Many plans cap deferrals at a share of each paycheck, so a bonus check can help.`
-        : `Deferrals only count when they come out of pay, and there may not be time for payroll to pick up a change. Ask payroll whether a final paycheck or bonus can still take a bigger deferral; otherwise an IRA or HSA can be funded until the filing deadline.`;
-    },
-  );
+  fromSuggestion('401k', yearEnd, 'Last paycheck', () => {
+    const chunk = workplacePaycheckChunk(detected.k401Accounts, inputs.pretax401k + (detected.roth401kContributions ?? 0));
+    return chunk
+      ? `Deferrals only count when they come out of pay, and payroll usually needs a cycle or two to make a change. Change your election now: on ${chunk} Many plans cap deferrals at a share of each paycheck, so a bonus check can help.`
+      : `Deferrals only count when they come out of pay, and there may not be time for payroll to pick up a change. Ask payroll whether a final paycheck or bonus can still take a bigger deferral; otherwise an IRA or HSA can be funded until the filing deadline.`;
+  });
 
-  fromSuggestion(
-    '457b',
-    yearEnd,
-    'Last paycheck',
-    () => {
-      const left = paychecksLeft(year, today);
-      const { room, people } = k457bHeadroom(ctx);
-      return left > 0
-        ? `457(b) deferrals come out of pay and usually take a payroll cycle to change. On about ${left} semi-monthly paycheck${
-            left === 1 ? '' : 's'
-          } left, that's roughly ${money(room / left)} each${people > 1 ? ', split between the two of you' : ''}.`
-        : `457(b) deferrals must come out of pay before year-end; check with payroll whether a final paycheck can still take a higher election.`;
-    },
-  );
+  fromSuggestion('457b', yearEnd, 'Last paycheck', () => {
+    const chunk = workplacePaycheckChunk(detected.k457bAccounts ?? 0, detected.k457bContributions ?? 0);
+    return chunk
+      ? `457(b) deferrals come out of pay and usually take a payroll cycle to change. On ${chunk}`
+      : `457(b) deferrals must come out of pay before year-end; check with payroll whether a final paycheck can still take a higher election.`;
+  });
 
   fromSuggestion('roth-conversion', yearEnd, 'Year ends', () => `A conversion counts in the year the money moves, so finish it by ${shortDate(yearEnd)}. Brokers get busy in late December; start a week or two early.`);
 

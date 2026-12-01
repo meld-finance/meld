@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SensitiveAccountNumber } from './accounts';
 import { Beneficiary } from './insurance';
 import { INVESTMENT_SUBTYPE_LABELS } from './account-subtypes';
 import { isEducationAccount } from './retirement';
@@ -43,12 +44,7 @@ export const EstateDesignationInput = z
      * The full account number, printed in the family packet and otherwise never sent back.
      * Omit to keep the saved one; null removes it.
      */
-    accountNumber: z
-      .string()
-      .trim()
-      .regex(/^[A-Za-z0-9][A-Za-z0-9 -]{2,38}[A-Za-z0-9]$/, 'Use 4 to 40 letters, digits, spaces or dashes')
-      .nullable()
-      .optional(),
+    accountNumber: SensitiveAccountNumber,
   })
   .refine((d) => (d.accountId === null) !== (d.manualAssetId === null), { message: 'Pick one account or asset' });
 export type EstateDesignationInput = z.infer<typeof EstateDesignationInput>;

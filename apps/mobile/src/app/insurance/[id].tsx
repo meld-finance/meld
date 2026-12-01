@@ -1,33 +1,28 @@
-import type { InsurancePolicyInput, PolicyExtraction, UploadedDocument } from '@meld/shared';
+import type { InsurancePolicyInput, PolicyExtraction } from '@meld/shared';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { AISetupHint } from '@/components/ai-setup-hint';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
+import { DocumentAttachmentCard, toAttachedDoc, useDocumentAttachment, type AttachedDoc } from '@/components/document-attachment';
 import { PolicyForm } from '@/components/policy-form';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { confirm } from '@/lib/confirm';
-import { openDocument } from '@/lib/documents';
-import { pickPdf } from '@/lib/pick-pdf';
 import { POLICY_TYPE_LABELS } from '@/lib/insurance';
+import { pickPdf } from '@/lib/pick-pdf';
 import {
-  discardDocument,
   useDeletePolicy,
   useExtractPolicy,
   useFeatures,
   useInsurancePolicy,
   useSavePolicy,
-  useUploadDocument,
 } from '@/lib/queries';
 
 const goBack = () => (router.canGoBack() ? router.back() : router.replace('/plan'));
-
-type Doc = { id: string; filename: string };
-const toDoc = (d: UploadedDocument): Doc => ({ id: d.documentId, filename: d.filename });
 
 export default function PolicyScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -36,21 +31,15 @@ export default function PolicyScreen() {
   const save = useSavePolicy();
   const remove = useDeletePolicy();
   const extract = useExtractPolicy();
-  const attach = useUploadDocument();
   const features = useFeatures();
   const [extraction, setExtraction] = useState<PolicyExtraction | null>(null);
-  // The document chosen on this screen: undefined keeps the saved one, null removes it.
-  const [docChoice, setDocChoice] = useState<Doc | null | undefined>(undefined);
-  // Uploads made on this screen. Any not saved with the policy are discarded.
-  const uploads = useRef<string[]>([]);
-  const [docError, setDocError] = useState<string | null>(null);
 
   const existing = policy.data;
-  const savedDoc: Doc | null = existing?.documentId
+  const savedDoc: AttachedDoc | null = existing?.documentId
     ? { id: existing.documentId, filename: existing.documentFilename ?? 'Policy document' }
     : null;
-  const document = docChoice === undefined ? savedDoc : docChoice;
-  const busy = extract.isPending || attach.isPending;
+  const attachment = useDocumentAttachment(savedDoc);
+  const busy = extract.isPending || attachment.uploading;
 
   const back = (
     <Pressable onPress={() => void cancel()}>
@@ -58,26 +47,9 @@ export default function PolicyScreen() {
     </Pressable>
   );
 
-  /** Discards this screen's uploads other than `keep`; the server keeps any a saved policy uses. */
-  function discardUploads(keep?: string | null) {
-    const drop = uploads.current.filter((u) => u !== keep);
-    uploads.current = uploads.current.filter((u) => u === keep);
-    return Promise.all(drop.map(discardDocument));
-  }
-
   async function cancel() {
-    await discardUploads();
+    await attachment.discardUploads();
     goBack();
-  }
-
-  function choose(doc: Doc | null) {
-    // A replaced upload from this screen won't be needed.
-    if (document && uploads.current.includes(document.id)) {
-      void discardDocument(document.id);
-      uploads.current = uploads.current.filter((u) => u !== document.id);
-    }
-    if (doc) uploads.current.push(doc.id);
-    setDocChoice(doc);
   }
 
   async function fillFromPdf() {
@@ -86,25 +58,19 @@ export default function PolicyScreen() {
     setExtraction(null);
     extract.mutate(picked.form, {
       onSuccess: (result) => {
-        choose(toDoc(result));
+        attachment.choose(toAttachedDoc(result));
         setExtraction(result);
       },
     });
   }
 
-  async function attachPdf() {
-    const picked = await pickPdf();
-    if (!picked) return;
-    attach.mutate(picked.form, { onSuccess: (d) => choose(toDoc(d)) });
-  }
-
   function onSave(input: InsurancePolicyInput) {
-    const documentId = document?.id ?? null;
+    const documentId = attachment.document?.id ?? null;
     save.mutate(
       { id: isNew ? undefined : id, input: { ...input, documentId } },
       {
         onSuccess: () => {
-          void discardUploads(documentId);
+          void attachment.discardUploads(documentId);
           goBack();
         },
       },
@@ -121,11 +87,6 @@ export default function PolicyScreen() {
     if (ok) remove.mutate(policy.data.id, { onSuccess: goBack });
   }
 
-  function viewDocument(doc: Doc) {
-    setDocError(null);
-    openDocument(doc.id, doc.filename).catch((err: Error) => setDocError(err.message));
-  }
-
   if (!isNew && (policy.isPending || policy.isError)) {
     return (
       <Screen title="Policy" actions={back}>
@@ -137,7 +98,6 @@ export default function PolicyScreen() {
   }
 
   const initial = extraction?.draft ?? existing ?? null;
-  const uploadError = attach.error?.message ?? null;
 
   return (
     <Screen title={isNew ? 'Add policy' : existing!.carrier} actions={back}>
@@ -182,50 +142,19 @@ export default function PolicyScreen() {
         </Card>
       )}
 
-      <Card
+      <DocumentAttachmentCard
         title="Policy document"
         subtitle="Keep a copy of the policy with it, encrypted on this computer. Attaching doesn’t send it anywhere."
-        action={
-          <View style={styles.inline}>
-            {document && (
-              <Button label="Remove" variant="secondary" size="small" disabled={busy} onPress={() => choose(null)} />
-            )}
-            <Button
-              label={document ? 'Replace PDF' : 'Attach PDF'}
-              variant="secondary"
-              size="small"
-              disabled={busy}
-              loading={attach.isPending}
-              onPress={() => void attachPdf()}
-            />
-          </View>
-        }>
-        {document ? (
-          <Pressable onPress={() => viewDocument(document)}>
-            <ThemedText type="linkPrimary">View {document.filename} ↗</ThemedText>
-          </Pressable>
-        ) : (
-          <ThemedText type="small" themeColor="textSecondary">
-            {savedDoc ? `${savedDoc.filename} will be removed when you save.` : 'No document attached.'}
-          </ThemedText>
-        )}
-        {document && docChoice !== undefined && savedDoc?.id !== document.id && (
-          <ThemedText type="small" themeColor="textSecondary">
-            Attached when you save.
-          </ThemedText>
-        )}
+        savedDoc={savedDoc}
+        attachment={attachment}
+        disabled={busy}>
         {isNew && features.data?.cloudAI === false && (
           <AISetupHint
             manual="Copy the details from your policy or benefits summary into the form below."
             aiDoes="read a policy PDF and fill in the form for you"
           />
         )}
-        {(uploadError || docError) && (
-          <ThemedText type="small" themeColor="negative">
-            {uploadError ?? docError}
-          </ThemedText>
-        )}
-      </Card>
+      </DocumentAttachmentCard>
 
       <PolicyForm
         // Remount when a new draft arrives so the form picks up the extracted values.

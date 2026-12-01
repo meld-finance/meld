@@ -21,9 +21,9 @@ import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Chip } from '@/components/chip';
 import { Dropdown } from '@/components/dropdown';
+import { Field, Input, Row } from '@/components/form-fields';
 import { Icon } from '@/components/icon';
 import { WithTip } from '@/components/info-tip';
-import { Field, Input, Row } from '@/components/plan/profile-tab';
 import { TIPS } from '@/components/plan/retirement-tips';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
@@ -512,7 +512,7 @@ export function RetirementDetailedSettings({
           {split !== null ? (
             <>
               <Row>
-                <Field label="Pre-tax %">
+                <Field label="Pre-tax %" flex>
                   <Input
                     value={String(split.pretax)}
                     onChangeText={(v) => setSplitField('pretax', v)}
@@ -521,7 +521,7 @@ export function RetirementDetailedSettings({
                     accessibilityLabel="Pre-tax contribution percent"
                   />
                 </Field>
-                <Field label="Roth %">
+                <Field label="Roth %" flex>
                   <Input
                     value={String(split.roth)}
                     onChangeText={(v) => setSplitField('roth', v)}
@@ -530,7 +530,7 @@ export function RetirementDetailedSettings({
                     accessibilityLabel="Roth contribution percent"
                   />
                 </Field>
-                <Field label="Taxable %">
+                <Field label="Taxable %" flex>
                   <Input
                     value={String(split.taxable)}
                     onChangeText={(v) => setSplitField('taxable', v)}
@@ -583,7 +583,7 @@ export function RetirementDetailedSettings({
           {showAdvanced && (
             <View style={[styles.advBody, { borderTopColor: theme.border }]}>
               <Row>
-                <Field label="Taxable cost basis, %" invalid={invalidTaxableBasis} tip={TIPS.taxableBasis}>
+                <Field label="Taxable cost basis, %" invalid={invalidTaxableBasis} tip={TIPS.taxableBasis} flex>
                   <Input
                     value={draft.taxableBasisText}
                     onChangeText={(v) => onChange({ taxableBasisText: v })}
@@ -596,7 +596,7 @@ export function RetirementDetailedSettings({
                     inputMode="decimal"
                   />
                 </Field>
-                <Field label="Past Roth contributions" invalid={invalidRothBasis} tip={TIPS.earlyAccess}>
+                <Field label="Past Roth contributions" invalid={invalidRothBasis} tip={TIPS.earlyAccess} flex>
                   <Input
                     value={draft.rothBasisText}
                     onChangeText={(v) => onChange({ rothBasisText: v })}

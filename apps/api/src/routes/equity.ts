@@ -8,14 +8,14 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireAI } from '../ai/provider';
 import { IdParams, parse } from '../lib/http';
-import type { AppDeps } from '../server';
+import type { RouteDeps } from '../server';
 import { confirmVest, createGrant, deleteGrant, getEquitySummary, getGrant, updateGrant } from '../services/equity';
-import { deleteDocumentIfUnused, storeUploadedPdf } from './insurance';
+import { deleteDocumentIfUnused, extractFromUploadedPdf } from '../services/documents';
 
 const VestParams = z.object({ vestId: z.string().uuid() });
 
-export async function registerEquityRoutes(app: FastifyInstance, { db: initialDb, ai, storage, runtime }: AppDeps) {
-  const getDb = () => runtime?.getDb() ?? initialDb;
+export async function registerEquityRoutes(app: FastifyInstance, { ai, storage, runtime }: RouteDeps) {
+  const { getDb } = runtime;
 
   app.get('/equity', () => getEquitySummary(getDb()));
 
@@ -46,16 +46,8 @@ export async function registerEquityRoutes(app: FastifyInstance, { db: initialDb
   });
 
   app.post('/equity/extract', async (req): Promise<EquityGrantExtraction> => {
-    const db = getDb();
     const provider = requireAI(ai);
-    const { documentId, filename, data } = await storeUploadedPdf(req, db, storage, 'equity');
-    try {
-      const { draft, warnings } = await provider.extractEquityGrantFromPdf(data);
-      return { documentId, filename, draft: { ...draft, documentId }, warnings };
-    } catch (err) {
-      await deleteDocumentIfUnused(db, storage, documentId);
-      throw err;
-    }
+    return extractFromUploadedPdf(req, getDb(), storage, 'equity', (data) => provider.extractEquityGrantFromPdf(data));
   });
 
   app.post('/equity/extract-text', async (req): Promise<EquityGrantExtraction> => {

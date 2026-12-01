@@ -9,7 +9,7 @@ import { buildServer } from '../server';
 import type { DocumentStorage } from '../storage';
 import { setupTestDb, testDatabaseUrl } from '../test/db';
 import { toViews } from './chat';
-import { pruneOrphanDocuments } from './insurance';
+import { pruneOrphanDocuments } from '../services/documents';
 
 class MemoryStorage implements DocumentStorage {
   files = new Map<string, Buffer>();

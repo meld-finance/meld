@@ -1,34 +1,29 @@
-import type { EquityGrantExtraction, EquityGrantInput, UploadedDocument } from '@meld/shared';
+import type { EquityGrantExtraction, EquityGrantInput } from '@meld/shared';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { AISetupHint } from '@/components/ai-setup-hint';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
+import { DocumentAttachmentCard, useDocumentAttachment, type AttachedDoc } from '@/components/document-attachment';
 import { EquityForm } from '@/components/equity-form';
 import { Input } from '@/components/form-fields';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { confirm } from '@/lib/confirm';
-import { openDocument } from '@/lib/documents';
 import { pickPdf } from '@/lib/pick-pdf';
 import {
-  discardDocument,
   useDeleteEquityGrant,
   useEquityGrant,
   useExtractEquityPdf,
   useExtractEquityText,
   useFeatures,
   useSaveEquityGrant,
-  useUploadDocument,
 } from '@/lib/queries';
 
 const goBack = () => (router.canGoBack() ? router.back() : router.replace('/accounts?tab=investments&view=equity'));
-
-type Doc = { id: string; filename: string };
-const toDoc = (d: UploadedDocument): Doc => ({ id: d.documentId, filename: d.filename });
 
 export default function EquityGrantScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -38,23 +33,19 @@ export default function EquityGrantScreen() {
   const remove = useDeleteEquityGrant();
   const extractPdf = useExtractEquityPdf();
   const extractText = useExtractEquityText();
-  const attach = useUploadDocument();
   const features = useFeatures();
 
   const [extraction, setExtraction] = useState<EquityGrantExtraction | null>(null);
   const [extractionKey, setExtractionKey] = useState(0);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pastedText, setPastedText] = useState('');
-  const [docChoice, setDocChoice] = useState<Doc | null | undefined>(undefined);
-  const uploads = useRef<string[]>([]);
-  const [docError, setDocError] = useState<string | null>(null);
 
   const existing = grant.data;
-  const savedDoc: Doc | null = existing?.documentId
+  const savedDoc: AttachedDoc | null = existing?.documentId
     ? { id: existing.documentId, filename: existing.documentFilename ?? 'Grant document' }
     : null;
-  const document = docChoice === undefined ? savedDoc : docChoice;
-  const busy = extractPdf.isPending || extractText.isPending || attach.isPending;
+  const attachment = useDocumentAttachment(savedDoc);
+  const busy = extractPdf.isPending || extractText.isPending || attachment.uploading;
 
   const back = (
     <Pressable onPress={() => void cancel()}>
@@ -62,24 +53,9 @@ export default function EquityGrantScreen() {
     </Pressable>
   );
 
-  function discardUploads(keep?: string | null) {
-    const drop = uploads.current.filter((u) => u !== keep);
-    uploads.current = uploads.current.filter((u) => u === keep);
-    return Promise.all(drop.map(discardDocument));
-  }
-
   async function cancel() {
-    await discardUploads();
+    await attachment.discardUploads();
     goBack();
-  }
-
-  function choose(doc: Doc | null) {
-    if (document && uploads.current.includes(document.id)) {
-      void discardDocument(document.id);
-      uploads.current = uploads.current.filter((u) => u !== document.id);
-    }
-    if (doc) uploads.current.push(doc.id);
-    setDocChoice(doc);
   }
 
   async function fillFromPdf() {
@@ -88,7 +64,7 @@ export default function EquityGrantScreen() {
     setExtraction(null);
     extractPdf.mutate(picked.form, {
       onSuccess: (result) => {
-        if (result.documentId && result.filename) choose({ id: result.documentId, filename: result.filename });
+        if (result.documentId && result.filename) attachment.choose({ id: result.documentId, filename: result.filename });
         setExtraction(result);
         setExtractionKey((k) => k + 1);
       },
@@ -107,19 +83,13 @@ export default function EquityGrantScreen() {
     });
   }
 
-  async function attachPdf() {
-    const picked = await pickPdf();
-    if (!picked) return;
-    attach.mutate(picked.form, { onSuccess: (d) => choose(toDoc(d)) });
-  }
-
   function onSave(input: EquityGrantInput) {
-    const documentId = document?.id ?? null;
+    const documentId = attachment.document?.id ?? null;
     save.mutate(
       { id: isNew ? undefined : id, input: { ...input, documentId } },
       {
         onSuccess: () => {
-          void discardUploads(documentId);
+          void attachment.discardUploads(documentId);
           goBack();
         },
       },
@@ -130,11 +100,6 @@ export default function EquityGrantScreen() {
     if (!existing) return;
     const ok = await confirm(`Delete ${existing.employer} · ${existing.name}?`, 'This removes the grant and its vesting schedule.', 'Delete');
     if (ok) remove.mutate(existing.id, { onSuccess: goBack });
-  }
-
-  function viewDocument(doc: Doc) {
-    setDocError(null);
-    openDocument(doc.id, doc.filename).catch((err: Error) => setDocError(err.message));
   }
 
   if (!isNew && (grant.isPending || grant.isError)) {
@@ -180,7 +145,6 @@ export default function EquityGrantScreen() {
         }
       : null);
 
-  const uploadError = attach.error?.message ?? null;
   const extractError = extractPdf.error?.message ?? extractText.error?.message ?? null;
 
   return (
@@ -238,48 +202,19 @@ export default function EquityGrantScreen() {
         </Card>
       )}
 
-      <Card
+      <DocumentAttachmentCard
         title="Grant document"
         subtitle="Keep a copy of the grant notice encrypted on this computer. Attaching doesn’t send it anywhere."
-        action={
-          <View style={styles.inline}>
-            {document && <Button label="Remove" variant="secondary" size="small" disabled={busy} onPress={() => choose(null)} />}
-            <Button
-              label={document ? 'Replace PDF' : 'Attach PDF'}
-              variant="secondary"
-              size="small"
-              disabled={busy}
-              loading={attach.isPending}
-              onPress={() => void attachPdf()}
-            />
-          </View>
-        }>
-        {document ? (
-          <Pressable onPress={() => viewDocument(document)}>
-            <ThemedText type="linkPrimary">View {document.filename} ↗</ThemedText>
-          </Pressable>
-        ) : (
-          <ThemedText type="small" themeColor="textSecondary">
-            {savedDoc ? `${savedDoc.filename} will be removed when you save.` : 'No document attached.'}
-          </ThemedText>
-        )}
-        {document && docChoice !== undefined && savedDoc?.id !== document.id && (
-          <ThemedText type="small" themeColor="textSecondary">
-            Attached when you save.
-          </ThemedText>
-        )}
+        savedDoc={savedDoc}
+        attachment={attachment}
+        disabled={busy}>
         {isNew && features.data?.cloudAI === false && (
           <AISetupHint
             manual="Enter your grant details and generate your vesting schedule below."
             aiDoes="read a grant PDF or pasted vesting table for you"
           />
         )}
-        {(uploadError || docError) && (
-          <ThemedText type="small" themeColor="negative">
-            {uploadError ?? docError}
-          </ThemedText>
-        )}
-      </Card>
+      </DocumentAttachmentCard>
 
       <EquityForm
         key={extraction ? `extracted-${extractionKey}` : (existing?.id ?? 'new')}

@@ -1,5 +1,6 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { shiftYears } from '@meld/shared';
 import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { accounts, budgets, manualAssets, transactions } from '../db/schema';
 import { queryTransactions, totalsByMerchant } from './transactions';
 import { setupTestDb, testDatabaseUrl } from '../test/db';
@@ -15,7 +16,6 @@ import {
   recentMonths,
   getSnapshotAsOf,
   recordSnapshot,
-  shiftYears,
 } from './overview';
 
 describe('month helpers', () => {

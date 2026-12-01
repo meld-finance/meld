@@ -21,7 +21,7 @@ import { ESTATE_TIPS, estateTodoTip } from '@/components/plan/estate-tips';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { formatDate, formatRelativeTime, formatWholeCurrency } from '@/lib/format';
+import { formatDate, formatRelativeTime, formatWholeCurrency, plural } from '@/lib/format';
 import { exportPacket } from '@/lib/packet';
 import { confirm } from '@/lib/confirm';
 import { useEstate, useLeaveToWill } from '@/lib/queries';
@@ -103,8 +103,6 @@ function Checklist({ summary: s }: { summary: EstateSummary }) {
     </Card>
   );
 }
-
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 function describe(t: EstateTarget): string {
   if (t.category === 'debt') return t.detail;

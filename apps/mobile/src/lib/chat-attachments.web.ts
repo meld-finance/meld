@@ -1,14 +1,7 @@
-import type { ChatAttachment } from '@meld/shared';
+import { apiBlob } from './api';
+import type { PickedChatFile } from './chat-attachments-shared';
 
-import { api, apiBlob } from './api';
-
-export type PickedChatFile = {
-  form: FormData;
-  filename: string;
-  mimeType: string;
-  sizeBytes: number;
-  previewUrl?: string;
-};
+export { discardChatAttachment, formatFileSize, uploadChatAttachment, type PickedChatFile } from './chat-attachments-shared';
 
 const CHAT_FILE_ACCEPT = [
   'image/png',
@@ -56,20 +49,6 @@ function rememberPreview(id: string, url: string) {
     previewCache.delete(oldest);
     if (oldUrl) URL.revokeObjectURL(oldUrl);
   }
-}
-
-export async function uploadChatAttachment(form: FormData): Promise<ChatAttachment> {
-  return api<ChatAttachment>('/chat/attachments', { method: 'POST', body: form });
-}
-
-export async function discardChatAttachment(id: string): Promise<void> {
-  await api(`/documents/${id}`, { method: 'DELETE' });
-}
-
-export function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function normalizePastedFilename(file: File): string {

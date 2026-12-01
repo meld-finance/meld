@@ -17,9 +17,9 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Chip } from '@/components/chip';
+import { Field, Input, Row } from '@/components/form-fields';
 import { Icon, type IconName } from '@/components/icon';
 import { InfoTip } from '@/components/info-tip';
-import { Field, Input, Row } from '@/components/plan/profile-tab';
 import { TIPS } from '@/components/plan/retirement-tips';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing, type Accent } from '@/constants/theme';
@@ -593,14 +593,14 @@ function EventRow({
             )}
           </View>
           <Row>
-            <Field label={once ? 'Amount' : d.monthly ? 'Amount per month' : 'Amount per year'} invalid={flag.annualChange}>
+            <Field label={once ? 'Amount' : d.monthly ? 'Amount per month' : 'Amount per year'} invalid={flag.annualChange} flex>
               <Input value={d.amount} onChangeText={(amount) => onChange({ amount })} placeholder="$" keyboardType="decimal-pad" inputMode="decimal" />
             </Field>
-            <Field label={once ? 'At age' : 'From age'} invalid={flag.startAge}>
+            <Field label={once ? 'At age' : 'From age'} invalid={flag.startAge} flex>
               <Input value={d.startAge} onChangeText={(startAge) => onChange({ startAge })} placeholder="Age" keyboardType="number-pad" inputMode="numeric" maxLength={3} />
             </Field>
             {!once && (
-              <Field label="Until age" invalid={flag.endAge}>
+              <Field label="Until age" invalid={flag.endAge} flex>
                 <Input value={d.endAge} onChangeText={(endAge) => onChange({ endAge })} placeholder="Leave empty: for good" keyboardType="number-pad" inputMode="numeric" maxLength={3} />
               </Field>
             )}
@@ -619,35 +619,6 @@ function EventRow({
       )}
     </View>
   );
-}
-
-/** "at 52 (2031)", or "when Maya is 18 (you’re 52, in 2031)". */
-function when(age: number, childId: string | null, children: Child[], birthYear: number | null, partner?: PartnerMeta) {
-  if (childId === PARTNER_AGE_ID) {
-    const pName = partnerName(partner);
-    if (partner?.birthYear == null) return `when ${pName} is ${age}`;
-    const year = partner.birthYear + age;
-    return `when ${pName} is ${age}${birthYear === null ? '' : ` (you’re ${year - birthYear}, in ${year})`}`;
-  }
-  const child = childId === null ? null : children.find((k) => k.id === childId);
-  if (!child) return birthYear === null ? `at ${age}` : `at ${age} (${birthYear + age})`;
-  const year = child.birthYear + age;
-  return `when ${childName(children, child.id)} is ${age}${birthYear === null ? '' : ` (you’re ${year - birthYear}, in ${year})`}`;
-}
-
-/** The event in a sentence, e.g. "Spend $1,500 less a month at 52 (2031), for good". */
-export function describe(e: SpendingChange, children: Child[], birthYear: number | null, partner?: PartnerMeta) {
-  const amount = formatWholeCurrency(Math.abs(e.monthly ? e.annualChange / 12 : e.annualChange));
-  const less = e.annualChange < 0;
-  if (e.kind === 'once') return `${amount} ${less ? 'out of' : 'into'} savings ${when(e.startAge, e.childId, children, birthYear, partner)}`;
-  const per = e.monthly ? 'a month' : 'a year';
-  const what = {
-    spending: `Spend ${amount} ${less ? 'less' : 'more'} ${per}`,
-    income: `${amount} ${per} ${less ? 'less' : 'more'} income`,
-    saving: `Save ${amount} ${less ? 'less' : 'more'} ${per}`,
-  }[e.kind ?? 'spending'];
-  const until = e.endAge === null ? ', for good' : `, until ${e.endAge}`;
-  return `${what} from ${when(e.startAge, e.childId, children, birthYear, partner).replace(/^at /, '')}${until}`;
 }
 
 /** A note when an event falls where it can't change the projection. */

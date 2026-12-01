@@ -2,16 +2,15 @@ import { AlertSettings } from '@meld/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { HttpError, IdParams, parse } from '../lib/http';
-import type { AppDeps } from '../server';
+import type { RouteDeps } from '../server';
 import { getAlertSettings, saveAlertSettings } from '../services/alert-settings';
 import { dismissAlert, evaluateAlerts, listAlerts, markAlertsRead, ntfyNotifier } from '../services/alerts';
 
 const ReadBody = z.object({ ids: z.array(z.uuid()).optional() });
 const DismissBody = z.object({ dismissed: z.boolean() });
 
-export async function registerAlertRoutes(app: FastifyInstance, { db: initialDb, env, runtime }: AppDeps) {
-  const getDb = () => runtime?.getDb() ?? initialDb;
-  const isDemo = () => runtime?.isDemo() ?? env.MELD_DEMO;
+export async function registerAlertRoutes(app: FastifyInstance, { runtime, recheckAlerts }: RouteDeps) {
+  const { getDb, isDemo } = runtime;
 
   app.get('/alerts', () => listAlerts(getDb()));
 
@@ -33,10 +32,9 @@ export async function registerAlertRoutes(app: FastifyInstance, { db: initialDb,
 
   app.put('/alerts/settings', async (req) => {
     const db = getDb();
-    const demo = isDemo();
     const saved = await saveAlertSettings(db, parse(AlertSettings, req.body));
     // New thresholds can open or clear alerts.
-    void evaluateAlerts(db, demo ? async () => {} : undefined).catch((err) => app.log.error({ err }, 'Alert check failed'));
+    recheckAlerts(db);
     return saved;
   });
 

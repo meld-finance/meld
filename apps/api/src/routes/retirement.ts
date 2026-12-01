@@ -2,7 +2,7 @@ import { CreateScenario, RetirementPlan, SimulationSettings, UpdateScenario } fr
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { IdParams, parse } from '../lib/http';
-import type { AppDeps } from '../server';
+import type { RouteDeps } from '../server';
 import {
   createScenario,
   deleteScenario,
@@ -17,8 +17,8 @@ import {
 /** Which scenario; the active one when left out. */
 const ScenarioQuery = z.object({ scenario: z.uuid().optional() });
 
-export async function registerRetirementRoutes(app: FastifyInstance, { db: initialDb, runtime }: AppDeps) {
-  const getDb = () => runtime?.getDb() ?? initialDb;
+export async function registerRetirementRoutes(app: FastifyInstance, { runtime }: RouteDeps) {
+  const { getDb } = runtime;
 
   app.get('/retirement', (req) => getRetirement(getDb(), undefined, parse(ScenarioQuery, req.query).scenario));
   app.put('/retirement', async (req) => {

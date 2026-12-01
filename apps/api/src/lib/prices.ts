@@ -1,6 +1,9 @@
 /** Daily closes by date (YYYY-MM-DD), or null when the source doesn't know the ticker. */
 export type FetchCloses = (ticker: string, from: string, to: string) => Promise<Record<string, number> | null>;
 
+/** How a request refreshes stale price closes: await it, trigger asynchronously, or skip fetching. */
+export type PriceRefreshMode = 'blocking' | 'background' | 'none';
+
 /** Plaid writes share classes with a dot (BRK.B); Yahoo uses a dash. */
 function yahooSymbol(ticker: string): string | null {
   if (ticker.startsWith('CUR:') || !/^[A-Z0-9.^-]{1,10}$/i.test(ticker)) return null;

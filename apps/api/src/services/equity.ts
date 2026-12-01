@@ -1,8 +1,11 @@
 import {
+  addDays,
   addMonthsUtc,
+  daysBetween,
   DEFAULT_FEDERAL_SUPPLEMENTAL_RATE,
   defaultSupplementalStateRate,
   MEDICARE_RATE,
+  shiftYears,
   type EquityGrant,
   type EquityGrantInput,
   type EquityGrantStatus,
@@ -19,14 +22,14 @@ import {
 import { asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { accounts, documents, equityGrants, equityVests, investmentTransactions, priceHistory, securities } from '../db/schema';
+import { pushMap, round2 } from '../lib/format';
 import { HttpError } from '../lib/http';
 import { localDate } from '../lib/networth';
-import { fetchYahooCloses, type FetchCloses } from '../lib/prices';
-import { shiftYears } from './overview';
-import { addDays, daysBetween, refreshPrices } from './performance';
+import { fetchYahooCloses, type FetchCloses, type PriceRefreshMode } from '../lib/prices';
+import { assertDocumentExists } from './documents';
+import { refreshPrices } from './performance';
 import { getProfile } from './profile';
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
 const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
 const normalizeTicker = (t: string | null | undefined) => {
   const s = t?.trim().toUpperCase();
@@ -35,7 +38,7 @@ const normalizeTicker = (t: string | null | undefined) => {
 
 export type EquityOptions = {
   /** 'blocking' awaits Yahoo closes; 'background' uses cached closes and refreshes asynchronously; 'none' skips fetching. */
-  refresh?: 'blocking' | 'background' | 'none';
+  refresh?: PriceRefreshMode;
 };
 
 type GrantRow = typeof equityGrants.$inferSelect;
@@ -59,6 +62,19 @@ function latestCloseOnOrBefore(closes: Record<string, number> | undefined, targe
   return { date: bestDate, price: bestPrice };
 }
 
+function vestWithholdingAmount(
+  vest: Pick<VestRow, 'sharesWithheld' | 'taxWithheld'>,
+  price: number | null,
+  gross: number | null,
+  fallbackRatePct: number,
+  recordedScale = 1,
+): number | null {
+  if (gross === null) return null;
+  if (vest.taxWithheld !== null) return round2(vest.taxWithheld * recordedScale);
+  if (vest.sharesWithheld !== null && price !== null) return round2(vest.sharesWithheld * price * recordedScale);
+  return round2(gross * (fallbackRatePct / 100));
+}
+
 function incomeTaxWithholdingForVest(
   vest: Pick<VestRow, 'vestPrice' | 'sharesWithheld' | 'taxWithheld'>,
   price: number | null,
@@ -69,13 +85,7 @@ function incomeTaxWithholdingForVest(
   if (gross === null || gross <= 0) return 0;
   const incomeTaxRate = fedRate + stateRate;
   const allInRate = incomeTaxRate + MEDICARE_RATE;
-  if (vest.taxWithheld !== null) {
-    return allInRate > 0 ? round2(vest.taxWithheld * (incomeTaxRate / allInRate)) : 0;
-  }
-  if (vest.sharesWithheld !== null && price !== null) {
-    return allInRate > 0 ? round2(vest.sharesWithheld * price * (incomeTaxRate / allInRate)) : 0;
-  }
-  return round2(gross * (incomeTaxRate / 100));
+  return vestWithholdingAmount(vest, price, gross, incomeTaxRate, allInRate > 0 ? incomeTaxRate / allInRate : 0) ?? 0;
 }
 
 function enrichGrant(
@@ -135,16 +145,7 @@ function enrichGrant(
     }
 
     const grossValue = price !== null ? round2(v.shares * price) : null;
-    let estimatedWithholding: number | null = null;
-    if (grossValue !== null) {
-      if (v.taxWithheld !== null) {
-        estimatedWithholding = round2(v.taxWithheld);
-      } else if (v.sharesWithheld !== null && price !== null) {
-        estimatedWithholding = round2(v.sharesWithheld * price);
-      } else {
-        estimatedWithholding = round2(grossValue * (allInRate / 100));
-      }
-    }
+    const estimatedWithholding = vestWithholdingAmount(v, price, grossValue, allInRate);
     const estimatedNetValue = grossValue !== null && estimatedWithholding !== null ? round2(Math.max(0, grossValue - estimatedWithholding)) : null;
 
     return {
@@ -218,15 +219,16 @@ function enrichGrant(
   };
 }
 
-function quarterKey(date: string): { key: string; label: string; startDate: string } {
-  const year = Number(date.slice(0, 4));
-  const month = Number(date.slice(5, 7));
-  const q = Math.floor((month - 1) / 3) + 1;
+function quarterBucketMeta(year: number, q: number): { key: string; label: string; startDate: string } {
   const startMonth = String((q - 1) * 3 + 1).padStart(2, '0');
   return { key: `${year}-Q${q}`, label: `Q${q} ${year}`, startDate: `${year}-${startMonth}-01` };
 }
 
-function nextQuarterKey(key: string): { key: string; label: string; startDate: string } {
+function quarterKey(date: string) {
+  return quarterBucketMeta(Number(date.slice(0, 4)), Math.floor((Number(date.slice(5, 7)) - 1) / 3) + 1);
+}
+
+function nextQuarterKey(key: string) {
   const [yStr, qStr] = key.split('-Q') as [string, string];
   let y = Number(yStr);
   let q = Number(qStr) + 1;
@@ -234,8 +236,7 @@ function nextQuarterKey(key: string): { key: string; label: string; startDate: s
     q = 1;
     y += 1;
   }
-  const startMonth = String((q - 1) * 3 + 1).padStart(2, '0');
-  return { key: `${y}-Q${q}`, label: `Q${q} ${y}`, startDate: `${y}-${startMonth}-01` };
+  return quarterBucketMeta(y, q);
 }
 
 function buildTimelines(grants: EquityGrant[], today: string): { quarterlyTimeline: EquityTimelineBucket[]; yearlyTimeline: EquityTimelineBucket[] } {
@@ -350,14 +351,7 @@ async function loadAndEnrichGrants(
     }
   }
 
-  const refreshMode = options.refresh ?? 'blocking';
-  if (tickers.length) {
-    if (refreshMode === 'blocking') {
-      await refreshPrices(db, tickers, earliestNeeded, today, fetchCloses);
-    } else if (refreshMode === 'background') {
-      void refreshPrices(db, tickers, earliestNeeded, today, fetchCloses).catch(() => {});
-    }
-  }
+  await refreshPrices(db, tickers, earliestNeeded, today, fetchCloses, options.refresh);
 
   const [priceRows, secRows] = tickers.length
     ? await Promise.all([
@@ -384,9 +378,7 @@ async function loadAndEnrichGrants(
   }
 
   const vestRowsByGrant = new Map<string, VestRow[]>();
-  for (const v of vestRows) {
-    vestRowsByGrant.set(v.grantId, [...(vestRowsByGrant.get(v.grantId) ?? []), v]);
-  }
+  for (const v of vestRows) pushMap(vestRowsByGrant, v.grantId, v);
   const defaultStateRate = defaultSupplementalStateRate(profile.state);
   const grants = grantRows.map((r) =>
     enrichGrant(
@@ -510,10 +502,7 @@ export async function getGrant(
 }
 
 async function validateGrantRefs(db: Db, input: Pick<EquityGrantInput, 'documentId' | 'linkedAccountId'>) {
-  if (input.documentId) {
-    const doc = await db.query.documents.findFirst({ where: eq(documents.id, input.documentId) });
-    if (!doc) throw new HttpError(400, 'Attached document not found');
-  }
+  await assertDocumentExists(db, input.documentId);
   if (input.linkedAccountId) {
     const acct = await db.query.accounts.findFirst({ where: eq(accounts.id, input.linkedAccountId) });
     if (!acct) throw new HttpError(400, 'Linked account not found');
@@ -523,6 +512,41 @@ async function validateGrantRefs(db: Db, input: Pick<EquityGrantInput, 'document
 function resolveGrantStatus(requested: EquityGrantStatus, vests: { status: EquityVestStatus }[]): EquityGrantStatus {
   if (requested === 'forfeited') return 'forfeited';
   return vests.some((v) => v.status === 'scheduled') ? 'active' : 'completed';
+}
+
+function grantColumnValues(input: EquityGrantInput, status: EquityGrantStatus, ticker: string | null) {
+  return {
+    kind: input.kind,
+    employer: input.employer,
+    name: input.name,
+    ticker,
+    manualPrice: input.manualPrice,
+    priceAsOf: input.priceAsOf,
+    grantDate: input.grantDate,
+    grantNumberMask: input.grantNumberMask,
+    totalShares: input.totalShares,
+    linkedAccountId: input.linkedAccountId,
+    withholdingMethod: input.withholdingMethod,
+    federalWithholdingRate: input.federalWithholdingRate,
+    stateWithholdingRate: input.stateWithholdingRate,
+    status,
+    documentId: input.documentId,
+    notes: input.notes,
+  };
+}
+
+function vestRowValues(grantId: string, vests: EquityGrantInput['vests'], ownedVestIds?: Set<string>) {
+  return vests.map((v) => ({
+    ...(ownedVestIds && v.id && ownedVestIds.has(v.id) ? { id: v.id } : {}),
+    grantId,
+    vestDate: v.vestDate,
+    shares: v.shares,
+    status: v.status,
+    vestPrice: v.vestPrice,
+    sharesWithheld: v.sharesWithheld,
+    taxWithheld: v.taxWithheld,
+    matchedTxnId: v.matchedTxnId ?? null,
+  }));
 }
 
 export async function createGrant(
@@ -537,40 +561,8 @@ export async function createGrant(
   const ticker = normalizeTicker(input.ticker);
 
   const grantId = await db.transaction(async (tx) => {
-    const [row] = await tx
-      .insert(equityGrants)
-      .values({
-        kind: input.kind,
-        employer: input.employer,
-        name: input.name,
-        ticker,
-        manualPrice: input.manualPrice,
-        priceAsOf: input.priceAsOf,
-        grantDate: input.grantDate,
-        grantNumberMask: input.grantNumberMask,
-        totalShares: input.totalShares,
-        linkedAccountId: input.linkedAccountId,
-        withholdingMethod: input.withholdingMethod,
-        federalWithholdingRate: input.federalWithholdingRate,
-        stateWithholdingRate: input.stateWithholdingRate,
-        status,
-        documentId: input.documentId,
-        notes: input.notes,
-      })
-      .returning({ id: equityGrants.id });
-
-    await tx.insert(equityVests).values(
-      input.vests.map((v) => ({
-        grantId: row!.id,
-        vestDate: v.vestDate,
-        shares: v.shares,
-        status: v.status,
-        vestPrice: v.vestPrice,
-        sharesWithheld: v.sharesWithheld,
-        taxWithheld: v.taxWithheld,
-        matchedTxnId: v.matchedTxnId ?? null,
-      })),
-    );
+    const [row] = await tx.insert(equityGrants).values(grantColumnValues(input, status, ticker)).returning({ id: equityGrants.id });
+    await tx.insert(equityVests).values(vestRowValues(row!.id, input.vests));
     return row!.id;
   });
 
@@ -596,42 +588,10 @@ export async function updateGrant(
     const existingVests = await tx.select({ id: equityVests.id }).from(equityVests).where(eq(equityVests.grantId, id));
     const ownedVestIds = new Set(existingVests.map((v) => v.id));
 
-    await tx
-      .update(equityGrants)
-      .set({
-        kind: input.kind,
-        employer: input.employer,
-        name: input.name,
-        ticker,
-        manualPrice: input.manualPrice,
-        priceAsOf: input.priceAsOf,
-        grantDate: input.grantDate,
-        grantNumberMask: input.grantNumberMask,
-        totalShares: input.totalShares,
-        linkedAccountId: input.linkedAccountId,
-        withholdingMethod: input.withholdingMethod,
-        federalWithholdingRate: input.federalWithholdingRate,
-        stateWithholdingRate: input.stateWithholdingRate,
-        status,
-        documentId: input.documentId,
-        notes: input.notes,
-      })
-      .where(eq(equityGrants.id, id));
+    await tx.update(equityGrants).set(grantColumnValues(input, status, ticker)).where(eq(equityGrants.id, id));
 
     await tx.delete(equityVests).where(eq(equityVests.grantId, id));
-    await tx.insert(equityVests).values(
-      input.vests.map((v) => ({
-        ...(v.id && ownedVestIds.has(v.id) ? { id: v.id } : {}),
-        grantId: id,
-        vestDate: v.vestDate,
-        shares: v.shares,
-        status: v.status,
-        vestPrice: v.vestPrice,
-        sharesWithheld: v.sharesWithheld,
-        taxWithheld: v.taxWithheld,
-        matchedTxnId: v.matchedTxnId ?? null,
-      })),
-    );
+    await tx.insert(equityVests).values(vestRowValues(id, input.vests, ownedVestIds));
   });
 
   return {

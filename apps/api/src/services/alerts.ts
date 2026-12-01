@@ -1,9 +1,9 @@
-import type { Alert, AlertList, AlertSettings, AlertSeverity, AlertType } from '@meld/shared';
+import { addDays, daysBetween, type Alert, type AlertList, type AlertSettings, type AlertSeverity, type AlertType } from '@meld/shared';
 import { and, desc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { accounts, alerts, institutions, plaidItems, transactions } from '../db/schema';
+import { dollars } from '../lib/format';
 import { localDate } from '../lib/networth';
-import { addDays, daysBetween } from '../lib/recurring';
 import { getAlertSettings } from './alert-settings';
 import { getEstateSummary } from './estate';
 import { getAutopayStatuses, getRecurringSeries } from './recurring';
@@ -31,7 +31,6 @@ export type AlertCandidate = {
   href: string | null;
 };
 
-const dollars = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
 const exactDollars = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const shortDate = (d: string) =>
   new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });

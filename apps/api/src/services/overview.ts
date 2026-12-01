@@ -2,6 +2,7 @@ import {
   netCashValue,
   ownedBalance,
   ownedValue,
+  shiftYears,
   type BalanceSnapshot,
   type BudgetStatus,
   type CashflowMonth,
@@ -15,7 +16,8 @@ import {
 import { and, asc, desc, eq, gte, lt, lte, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { accounts, balanceSnapshots, budgets, insurancePolicies, manualAssets, transactions } from '../db/schema';
-import { computeNetWorth, localDate } from '../lib/networth';
+import { pushMap, round2 } from '../lib/format';
+import { computeNetWorth, insuranceCashValues, localDate } from '../lib/networth';
 import { unvestedAmountsByAccount } from './accounts';
 import { categoryKey, countsTowardCashflow, effectiveSubcategory, ownedAmount } from './transactions';
 
@@ -38,7 +40,7 @@ export function recentMonths(count: number, today: string): string[] {
 }
 
 /** Everything that counts toward net worth, with ids so snapshots can track each one. */
-async function loadBalances(db: Db) {
+export async function loadNetWorth(db: Db, opts: { subtractUnvested?: boolean } = {}) {
   const [rawAccounts, manualRows, policyRows, unvestedByAccount] = await Promise.all([
     db
       .select({
@@ -62,40 +64,49 @@ async function loadBalances(db: Db) {
       .select({
         id: insurancePolicies.id,
         type: insurancePolicies.type,
+        termEndDate: insurancePolicies.termEndDate,
+        coverageAmount: insurancePolicies.coverageAmount,
+        premiumAmount: insurancePolicies.premiumAmount,
+        premiumFrequency: insurancePolicies.premiumFrequency,
         cashValue: insurancePolicies.cashValue,
         cashSurrenderValue: insurancePolicies.cashSurrenderValue,
         loanBalance: insurancePolicies.loanBalance,
       })
       .from(insurancePolicies),
-    unvestedAmountsByAccount(db),
+    opts.subtractUnvested ? unvestedAmountsByAccount(db) : Promise.resolve(new Map<string, number>()),
   ]);
-  const accountRows = rawAccounts.map((a) => {
-    const excess = a.type === 'investment' ? (unvestedByAccount.get(a.id) ?? 0) : 0;
-    if (!excess || a.currentBalance === null) return a;
-    return { ...a, currentBalance: Math.max(0, a.currentBalance - excess) };
-  });
-  const cashValues = policyRows.flatMap((p) => {
-    const value = netCashValue(p);
-    return value === null ? [] : [{ id: p.id, value }];
-  });
+  const accountRows = opts.subtractUnvested
+    ? rawAccounts.map((a) => {
+        const excess = a.type === 'investment' ? (unvestedByAccount.get(a.id) ?? 0) : 0;
+        if (!excess || a.currentBalance === null) return a;
+        return { ...a, currentBalance: Math.max(0, a.currentBalance - excess) };
+      })
+    : rawAccounts;
+  const cashValues = insuranceCashValues(policyRows);
   const balances: Record<string, number> = Object.fromEntries([
     ...accountRows.map((a) => [a.id, ownedBalance(a)]),
     ...manualRows.map((m) => [m.id, ownedValue(m)]),
-    ...cashValues.map((c) => [c.id, c.value]),
+    ...policyRows.flatMap((p) => {
+      const v = netCashValue(p);
+      return v === null ? [] : [[p.id, v]];
+    }),
   ]);
   return {
-    summary: computeNetWorth(accountRows, manualRows, cashValues.map((c) => c.value)),
+    summary: computeNetWorth(accountRows, manualRows, cashValues),
     balances,
+    accountRows,
+    manualRows,
+    policyRows,
   };
 }
 
 export async function getNetWorth(db: Db): Promise<NetWorthSummary> {
-  return (await loadBalances(db)).summary;
+  return (await loadNetWorth(db, { subtractUnvested: true })).summary;
 }
 
 /** Upserts today's net-worth snapshot; history accrues one point per day. */
 export async function recordSnapshot(db: Db, today = localDate()) {
-  const { summary, balances } = await loadBalances(db);
+  const { summary, balances } = await loadNetWorth(db, { subtractUnvested: true });
   const row = {
     date: today,
     totalAssets: summary.assets,
@@ -176,24 +187,7 @@ export async function getCashflow(db: Db, months: number, today = localDate()): 
 }
 
 export async function getSpendingByCategory(db: Db, month: string): Promise<CategorySpend[]> {
-  const [from, to] = monthRange(month);
-  const amount = sql<number>`sum(${ownedAmount})::float8`;
-  const rows = await db
-    .select({ category: categoryKey, amount })
-    .from(transactions)
-    .innerJoin(accounts, eq(accounts.id, transactions.accountId))
-    .where(
-      and(
-        countsTowardCashflow,
-        sql`${categoryKey} <> ${INCOME}`,
-        gte(transactions.date, from),
-        lt(transactions.date, to),
-      ),
-    )
-    .groupBy(categoryKey)
-    .having(sql`sum(${ownedAmount}) > 0`)
-    .orderBy(desc(amount));
-  return rows.map((r) => ({ category: r.category, amount: round2(r.amount) }));
+  return (await getSpendingByMonth(db, 1, month))[0]?.categories ?? [];
 }
 
 /** Spending by category for each of the `count` months ending with `endMonth`, oldest first. */
@@ -223,14 +217,6 @@ export async function getSpendingByMonth(db: Db, count: number, endMonth: string
     month: m,
     categories: rows.filter((r) => r.month === m).map((r) => ({ category: r.category, amount: round2(r.amount) })),
   }));
-}
-
-/** The same calendar date `years` later (negative: earlier); Feb 29 falls back to Feb 28. */
-export function shiftYears(date: string, years: number): string {
-  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
-  const year = y + years;
-  const lastDay = new Date(Date.UTC(year, m, 0)).getUTCDate();
-  return `${year}-${String(m).padStart(2, '0')}-${String(Math.min(d, lastDay)).padStart(2, '0')}`;
 }
 
 /** Income, spending and per-category spending for [from, to] (inclusive) and the same dates a year earlier. */
@@ -267,7 +253,7 @@ export async function getCashflowPeriod(db: Db, from: string, to: string): Promi
     }
     spending += r.amount;
     previousSpending += r.previous;
-    byCategory.set(r.category, [...(byCategory.get(r.category) ?? []), r]);
+    pushMap(byCategory, r.category, r);
   }
 
   const categories: CategoryChange[] = [];
@@ -363,5 +349,3 @@ export async function getBudgetStatus(db: Db, month: string): Promise<BudgetStat
     spent: spent.get(b.category) ?? 0,
   }));
 }
-
-const round2 = (n: number) => Math.round(n * 100) / 100;

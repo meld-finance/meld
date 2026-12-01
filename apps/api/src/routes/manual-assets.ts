@@ -5,7 +5,7 @@ import { requireAI } from '../ai/provider';
 import { manualAssets } from '../db/schema';
 import { HttpError, IdParams, parse } from '../lib/http';
 import { recordSnapshot } from '../services/overview';
-import type { AppDeps } from '../server';
+import type { RouteDeps } from '../server';
 
 const columns = {
   id: manualAssets.id,
@@ -21,8 +21,8 @@ const columns = {
   depreciationPercent: manualAssets.depreciationPercent,
 };
 
-export async function registerManualAssetRoutes(app: FastifyInstance, { db: initialDb, ai, runtime }: AppDeps) {
-  const getDb = () => runtime?.getDb() ?? initialDb;
+export async function registerManualAssetRoutes(app: FastifyInstance, { ai, runtime }: RouteDeps) {
+  const { getDb } = runtime;
 
   app.get('/manual-assets', async () =>
     (await getDb().select(columns).from(manualAssets).orderBy(asc(manualAssets.name))) as ManualAsset[],

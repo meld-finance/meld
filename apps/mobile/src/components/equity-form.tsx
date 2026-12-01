@@ -20,6 +20,7 @@ import { Field, formStyles, Input, parseAmount, parseDate, Row } from '@/compone
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { today as getToday } from '@/lib/format';
 import { useAccounts, useProfile } from '@/lib/queries';
 
 type Props = {
@@ -94,7 +95,7 @@ export function EquityForm({ initial, saving, error, onSave, onCancel, onDelete,
   const [ticker, setTicker] = useState(initial?.ticker ?? '');
   const [manualPrice, setManualPrice] = useState(str(initial?.manualPrice));
   const [priceAsOf, setPriceAsOf] = useState(initial?.priceAsOf ?? '');
-  const [grantDate, setGrantDate] = useState(initial?.grantDate ?? new Date().toLocaleDateString('en-CA'));
+  const [grantDate, setGrantDate] = useState(initial?.grantDate ?? getToday());
   const [grantNumberMask, setGrantNumberMask] = useState(initial?.grantNumberMask ?? '');
   const [totalShares, setTotalShares] = useState(str(initial?.totalShares));
   const [linkedAccountId, setLinkedAccountId] = useState(initial?.linkedAccountId ?? NO_ACCOUNT);
@@ -152,7 +153,7 @@ export function EquityForm({ initial, saving, error, onSave, onCancel, onDelete,
 
   const applySchedule = () => {
     if (!parsedGrantDate || !parsedTotalShares || parsedTotalShares <= 0) return;
-    const today = new Date().toLocaleDateString('en-CA');
+    const today = getToday();
     const generated = generateVestSchedule({ grantDate: parsedGrantDate, totalShares: parsedTotalShares, preset });
     setVests(
       generated.map((g) => ({

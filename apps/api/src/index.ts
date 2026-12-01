@@ -11,7 +11,7 @@ import { fetchYahooCloses } from './lib/prices';
 import { createMcpConfig } from './mcp/config';
 import { createPlaidClient } from './plaid/client';
 import { syncAllItems } from './plaid/sync';
-import { pruneOrphanDocuments } from './routes/insurance';
+import { pruneOrphanDocuments } from './services/documents';
 import type { SettingsDeps } from './routes/setup';
 import { buildServer, buildSetupServer } from './server';
 import { evaluateAlerts } from './services/alerts';

@@ -15,7 +15,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Card } from '@/components/card';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
-import { formatCurrency, formatDate, formatWholeCurrency } from '@/lib/format';
+import { formatCurrency, formatDate, formatWholeCurrency, today } from '@/lib/format';
 import { FREQUENCY_SUFFIX, POLICY_TYPE_LABELS } from '@/lib/insurance';
 import type { useInsurancePolicies } from '@/lib/queries';
 
@@ -24,8 +24,6 @@ const GROUPS: { label: string; match: (p: InsurancePolicy) => boolean }[] = [
   { label: 'Disability', match: (p) => isDisabilityPolicy(p.type) },
   { label: 'Other', match: (p) => p.type === 'other' },
 ];
-
-const today = () => new Date().toLocaleDateString('en-CA');
 
 /** Life and disability coverage, totals first. The Plan screen owns the query and the Add button. */
 export function InsuranceTab({ policies }: { policies: ReturnType<typeof useInsurancePolicies> }) {

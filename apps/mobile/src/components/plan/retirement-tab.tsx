@@ -1,5 +1,5 @@
 import {
-  buildRetirementNudges,
+  buildPlanNudges,
   childName,
   firstRetireAge,
   fullRetireAge,
@@ -9,8 +9,8 @@ import {
   partnerName,
   projectRetirement,
   PropertySale,
-  resolveCoupleSocialSecurity,
   resolvePlan,
+  resolvePlanSocialSecurity,
   RETIREMENT_DEFAULTS,
   RetirementPlan,
   retirementCashFlow,
@@ -35,6 +35,7 @@ import {
   type HighlightedSpan,
   type ProjectionEventMarker,
 } from '@/components/charts/retirement-projection';
+import { Field, Input, Row } from '@/components/form-fields';
 import { RetirementTimeline, type TimelineEventInput, type TimelinePropertyInput } from '@/components/charts/retirement-timeline';
 import { Icon } from '@/components/icon';
 import { WithTip } from '@/components/info-tip';
@@ -50,7 +51,6 @@ import {
   type Suggestion,
 } from '@/components/plan/life-events';
 import { MonteCarloChart, MonteCarloControls, useMonteCarloSimulation } from '@/components/plan/monte-carlo';
-import { Field, Input, Row } from '@/components/plan/profile-tab';
 import { RetirementAccounts } from '@/components/plan/retirement-accounts';
 import {
   RetirementDetailedSettings,
@@ -326,21 +326,19 @@ function RetirementPlanner({
   const pName = partnerName(partnerMeta);
   const coupleSS =
     hasPartner && resolved.inputs && resolved.inputs.partner
-      ? resolveCoupleSocialSecurity({
-          married: d.married,
-          yourBirthYear: d.birthYear!,
-          yourIncome,
-          yourRetireAge: resolved.inputs.retirementAge,
-          yourOverrideAnnual: !invalid.socialSecurityAnnual ? values.socialSecurityAnnual : summary.plan.socialSecurityAnnual,
-          yourClaimAge: resolved.inputs.socialSecurityAge,
-          partnerBirthYear: partnerMeta!.birthYear!,
-          partnerIncome: partnerMeta!.annualIncome,
-          partnerRetireAge: resolved.inputs.partner.retirementAge,
-          partnerOverrideAnnual: !invalid.partnerSocialSecurityAnnual
-            ? values.partnerSocialSecurityAnnual
-            : summary.plan.partnerSocialSecurityAnnual,
-          partnerClaimAge: resolved.inputs.partner.socialSecurityAge,
-        })
+      ? resolvePlanSocialSecurity(
+          {
+            socialSecurityAnnual: !invalid.socialSecurityAnnual ? values.socialSecurityAnnual : summary.plan.socialSecurityAnnual,
+            partnerSocialSecurityAnnual: !invalid.partnerSocialSecurityAnnual
+              ? values.partnerSocialSecurityAnnual
+              : summary.plan.partnerSocialSecurityAnnual,
+            partnerRetirementAge: resolved.inputs.partner.retirementAge,
+            partnerSocialSecurityAge: resolved.inputs.partner.socialSecurityAge,
+          },
+          { ...d, birthYear: d.birthYear! },
+          resolved.inputs.retirementAge,
+          resolved.inputs.socialSecurityAge,
+        ).couple
       : null;
   const ssEstimate =
     !hasPartner && resolved.inputs && income
@@ -670,24 +668,8 @@ function RetirementPlanner({
   );
 
   const nudges =
-    resolved.inputs && projection && d.birthYear !== null
-      ? buildRetirementNudges({
-          planningMode,
-          currentAge: resolved.inputs.currentAge,
-          birthYear: d.birthYear,
-          retirementAge: resolved.inputs.retirementAge,
-          firstRetireAge: firstRetireAge(resolved.inputs),
-          filingStatus: d.filingStatus,
-          state: d.state,
-          retirementState: draft.retirementState,
-          accounts: summary.accounts,
-          otherSavings: draft.otherSavings ?? 0,
-          projectedAtRetirement: projection.atRetirement,
-          withdrawalOrder: draft.withdrawalOrder,
-          rothConversionBracket: draft.rothConversionBracket,
-          penaltyFreeEarlyAccess: draft.penaltyFreeEarlyAccess,
-          rothContributionBasis: draft.rothContributionBasis,
-        })
+    resolved.inputs && projection
+      ? buildPlanNudges({ ...draft, planningMode }, d, summary.accounts, resolved.inputs, projection.atRetirement)
       : [];
 
   const effectiveTaxState = detailedDraft.retirementState ?? d.state;
@@ -709,7 +691,6 @@ function RetirementPlanner({
   const saveBar = (dirty || saved || save.isError) && (
     <SaveBar
       dirty={dirty}
-      saved={saved}
       problem={
         !valid
           ? unfinished
@@ -829,43 +810,30 @@ function RetirementPlanner({
             {hasPartner ? (
               <>
                 <ThemedText type="smallBold">You</ThemedText>
+                <RetireAgePairRow
+                  retireLabel="Retire at age"
+                  retireValue={text.retirementAge}
+                  onChangeRetire={set('retirementAge')}
+                  onStepRetire={(delta) => stepAge('retirementAge', retireFallback, 18, 100, delta)}
+                  retireInvalid={invalid.retirementAge}
+                  planLabel="Plan to age"
+                  planValue={text.lifeExpectancy}
+                  onChangePlan={set('lifeExpectancy')}
+                  onStepPlan={(delta) => stepAge('lifeExpectancy', RETIREMENT_DEFAULTS.lifeExpectancy, 50, 120, delta)}
+                  planInvalid={invalid.lifeExpectancy}
+                />
                 <Row>
-                  <Field label="Retire at age" invalid={invalid.retirementAge} tip={TIPS.retirementAge}>
-                    <AgeStepper
-                      value={text.retirementAge}
-                      onChangeText={set('retirementAge')}
-                      onStep={(delta) => stepAge('retirementAge', retireFallback, 18, 100, delta)}
-                      placeholder={String(RETIREMENT_DEFAULTS.retirementAge)}
-                      accessibilityLabel="Retire at age"
-                    />
-                  </Field>
-                  <Field label="Plan to age" invalid={invalid.lifeExpectancy} tip={TIPS.planToAge}>
-                    <AgeStepper
-                      value={text.lifeExpectancy}
-                      onChangeText={set('lifeExpectancy')}
-                      onStep={(delta) => stepAge('lifeExpectancy', RETIREMENT_DEFAULTS.lifeExpectancy, 50, 120, delta)}
-                      placeholder={String(RETIREMENT_DEFAULTS.lifeExpectancy)}
-                      accessibilityLabel="Plan to age"
-                    />
-                  </Field>
-                </Row>
-                <Row>
-                  <Field label="Your saving per year" invalid={invalid.annualContribution} tip={TIPS.contribution}>
-                    <Input
-                      value={text.annualContribution}
-                      onChangeText={set('annualContribution')}
-                      placeholder={yourIncome ? `$0 · 15% is ${formatCompactCurrency(yourIncome * 0.15)}` : '$0'}
-                      keyboardType="decimal-pad"
-                      inputMode="decimal"
-                    />
-                    {effectiveContribution !== null && effectiveContribution > 0 && (
-                      <ThemedText type="small" themeColor="textSecondary">
-                        {formatWholeCurrency(Math.round(effectiveContribution / 12))}/mo
-                        {yourIncome ? ` · ${Math.round((effectiveContribution / yourIncome) * 100)}% of your income` : ''}
-                      </ThemedText>
-                    )}
-                  </Field>
-                  <Field label="Return after inflation, %" invalid={invalid.expectedReturn} tip={TIPS.expectedReturn}>
+                  <SavingRateField
+                    label="Your saving per year"
+                    value={text.annualContribution}
+                    onChangeText={set('annualContribution')}
+                    incomeAmount={yourIncome}
+                    incomeSubject="your income"
+                    effectiveContribution={effectiveContribution}
+                    invalid={invalid.annualContribution}
+                    flex
+                  />
+                  <Field label="Return after inflation, %" invalid={invalid.expectedReturn} tip={TIPS.expectedReturn} flex>
                     <Input
                       value={text.expectedReturn}
                       onChangeText={set('expectedReturn')}
@@ -878,47 +846,27 @@ function RetirementPlanner({
 
                 <View style={[styles.sectionDivider, { borderTopColor: theme.border }]}>
                   <ThemedText type="smallBold">{pName}</ThemedText>
-                  <Row>
-                    <Field label={`${pName} retires at age`} invalid={invalid.partnerRetirementAge} tip={TIPS.retirementAge}>
-                      <AgeStepper
-                        value={text.partnerRetirementAge}
-                        onChangeText={set('partnerRetirementAge')}
-                        onStep={(delta) => stepAge('partnerRetirementAge', partnerRetireFallback, 18, 100, delta)}
-                        placeholder={String(RETIREMENT_DEFAULTS.retirementAge)}
-                        accessibilityLabel={`${pName} retires at age`}
-                      />
-                    </Field>
-                    <Field label={`${pName} plans to age`} invalid={invalid.partnerLifeExpectancy} tip={TIPS.planToAge}>
-                      <AgeStepper
-                        value={text.partnerLifeExpectancy}
-                        onChangeText={set('partnerLifeExpectancy')}
-                        onStep={(delta) => stepAge('partnerLifeExpectancy', RETIREMENT_DEFAULTS.lifeExpectancy, 50, 120, delta)}
-                        placeholder={String(RETIREMENT_DEFAULTS.lifeExpectancy)}
-                        accessibilityLabel={`${pName} plans to age`}
-                      />
-                    </Field>
-                  </Row>
-                  <Field label={`${pName}’s saving per year`} invalid={invalid.partnerAnnualContribution} tip={TIPS.contribution}>
-                    <Input
-                      value={text.partnerAnnualContribution}
-                      onChangeText={set('partnerAnnualContribution')}
-                      placeholder={
-                        partnerMeta!.annualIncome
-                          ? `$0 · 15% is ${formatCompactCurrency(partnerMeta!.annualIncome * 0.15)}`
-                          : '$0'
-                      }
-                      keyboardType="decimal-pad"
-                      inputMode="decimal"
-                    />
-                    {effectivePartnerContribution !== null && effectivePartnerContribution > 0 && (
-                      <ThemedText type="small" themeColor="textSecondary">
-                        {formatWholeCurrency(Math.round(effectivePartnerContribution / 12))}/mo
-                        {partnerMeta!.annualIncome
-                          ? ` · ${Math.round((effectivePartnerContribution / partnerMeta!.annualIncome) * 100)}% of ${pName}’s income`
-                          : ''}
-                      </ThemedText>
-                    )}
-                  </Field>
+                  <RetireAgePairRow
+                    retireLabel={`${pName} retires at age`}
+                    retireValue={text.partnerRetirementAge}
+                    onChangeRetire={set('partnerRetirementAge')}
+                    onStepRetire={(delta) => stepAge('partnerRetirementAge', partnerRetireFallback, 18, 100, delta)}
+                    retireInvalid={invalid.partnerRetirementAge}
+                    planLabel={`${pName} plans to age`}
+                    planValue={text.partnerLifeExpectancy}
+                    onChangePlan={set('partnerLifeExpectancy')}
+                    onStepPlan={(delta) => stepAge('partnerLifeExpectancy', RETIREMENT_DEFAULTS.lifeExpectancy, 50, 120, delta)}
+                    planInvalid={invalid.partnerLifeExpectancy}
+                  />
+                  <SavingRateField
+                    label={`${pName}’s saving per year`}
+                    value={text.partnerAnnualContribution}
+                    onChangeText={set('partnerAnnualContribution')}
+                    incomeAmount={partnerMeta!.annualIncome}
+                    incomeSubject={`${pName}’s income`}
+                    effectiveContribution={effectivePartnerContribution}
+                    invalid={invalid.partnerAnnualContribution}
+                  />
                 </View>
 
                 {combinedContribution > 0 && (
@@ -981,43 +929,30 @@ function RetirementPlanner({
               </>
             ) : (
               <>
+                <RetireAgePairRow
+                  retireLabel="Retire at age"
+                  retireValue={text.retirementAge}
+                  onChangeRetire={set('retirementAge')}
+                  onStepRetire={(delta) => stepAge('retirementAge', retireFallback, 18, 100, delta)}
+                  retireInvalid={invalid.retirementAge}
+                  planLabel="Plan to age"
+                  planValue={text.lifeExpectancy}
+                  onChangePlan={set('lifeExpectancy')}
+                  onStepPlan={(delta) => stepAge('lifeExpectancy', RETIREMENT_DEFAULTS.lifeExpectancy, 50, 120, delta)}
+                  planInvalid={invalid.lifeExpectancy}
+                />
                 <Row>
-                  <Field label="Retire at age" invalid={invalid.retirementAge} tip={TIPS.retirementAge}>
-                    <AgeStepper
-                      value={text.retirementAge}
-                      onChangeText={set('retirementAge')}
-                      onStep={(delta) => stepAge('retirementAge', retireFallback, 18, 100, delta)}
-                      placeholder={String(RETIREMENT_DEFAULTS.retirementAge)}
-                      accessibilityLabel="Retire at age"
-                    />
-                  </Field>
-                  <Field label="Plan to age" invalid={invalid.lifeExpectancy} tip={TIPS.planToAge}>
-                    <AgeStepper
-                      value={text.lifeExpectancy}
-                      onChangeText={set('lifeExpectancy')}
-                      onStep={(delta) => stepAge('lifeExpectancy', RETIREMENT_DEFAULTS.lifeExpectancy, 50, 120, delta)}
-                      placeholder={String(RETIREMENT_DEFAULTS.lifeExpectancy)}
-                      accessibilityLabel="Plan to age"
-                    />
-                  </Field>
-                </Row>
-                <Row>
-                  <Field label="Saving per year" invalid={invalid.annualContribution} tip={TIPS.contribution}>
-                    <Input
-                      value={text.annualContribution}
-                      onChangeText={set('annualContribution')}
-                      placeholder={income ? `$0 · 15% is ${formatCompactCurrency(income * 0.15)}` : '$0'}
-                      keyboardType="decimal-pad"
-                      inputMode="decimal"
-                    />
-                    {effectiveContribution !== null && effectiveContribution > 0 && (
-                      <ThemedText type="small" themeColor="textSecondary">
-                        {formatWholeCurrency(Math.round(effectiveContribution / 12))}/mo
-                        {income ? ` · ${Math.round((effectiveContribution / income) * 100)}% of income` : ''}
-                      </ThemedText>
-                    )}
-                  </Field>
-                  <Field label="Return after inflation, %" invalid={invalid.expectedReturn} tip={TIPS.expectedReturn}>
+                  <SavingRateField
+                    label="Saving per year"
+                    value={text.annualContribution}
+                    onChangeText={set('annualContribution')}
+                    incomeAmount={income}
+                    incomeSubject="income"
+                    effectiveContribution={effectiveContribution}
+                    invalid={invalid.annualContribution}
+                    flex
+                  />
+                  <Field label="Return after inflation, %" invalid={invalid.expectedReturn} tip={TIPS.expectedReturn} flex>
                     <Input
                       value={text.expectedReturn}
                       onChangeText={set('expectedReturn')}
@@ -1048,7 +983,7 @@ function RetirementPlanner({
 
           <Card title="Spending in retirement" tip={TIPS.spending}>
             <Row>
-              <Field label="Per year, in today’s dollars" invalid={invalid.annualSpending}>
+              <Field label="Per year, in today’s dollars" invalid={invalid.annualSpending} flex>
                 <Input
                   value={text.annualSpending}
                   onChangeText={set('annualSpending')}
@@ -1066,7 +1001,8 @@ function RetirementPlanner({
               <Field
                 label={`Slows after ${SPENDING_DECLINE_AGE}, % a year`}
                 invalid={invalid.spendingDeclinePercent}
-                tip={TIPS.spendingDecline}>
+                tip={TIPS.spendingDecline}
+                flex>
                 <Input
                   value={text.spendingDeclinePercent}
                   onChangeText={set('spendingDeclinePercent')}
@@ -1094,31 +1030,23 @@ function RetirementPlanner({
             {hasPartner && resolved.inputs && resolved.inputs.partner && coupleSS ? (
               <>
                 <ThemedText type="smallBold">Your Social Security</ThemedText>
-                <Row>
-                  <Field label="Your Social Security / mo" invalid={invalid.socialSecurityAnnual} tip={TIPS.socialSecurity}>
-                    <Input
-                      value={text.socialSecurityAnnual}
-                      onChangeText={set('socialSecurityAnnual')}
-                      placeholder={
-                        coupleSS.yours.estimated
-                          ? `${formatWholeCurrency(coupleSS.yours.fullAnnual / 12)} · estimated`
-                          : '$ · from your statement'
-                      }
-                      keyboardType="decimal-pad"
-                      inputMode="decimal"
-                    />
-                  </Field>
-                  <Field label="Start at age" invalid={invalid.socialSecurityAge} tip={TIPS.claimAge}>
-                    <AgeStepper
-                      value={text.socialSecurityAge}
-                      onChangeText={set('socialSecurityAge')}
-                      onStep={(delta) => stepAge('socialSecurityAge', RETIREMENT_DEFAULTS.socialSecurityAge, 62, 70, delta)}
-                      placeholder={String(RETIREMENT_DEFAULTS.socialSecurityAge)}
-                      accessibilityLabel="Your Social Security start age"
-                      maxLength={2}
-                    />
-                  </Field>
-                </Row>
+                <SocialSecurityInputRow
+                  amountLabel="Your Social Security / mo"
+                  amountValue={text.socialSecurityAnnual}
+                  onChangeAmount={set('socialSecurityAnnual')}
+                  amountPlaceholder={
+                    coupleSS.yours.estimated
+                      ? `${formatWholeCurrency(coupleSS.yours.fullAnnual / 12)} · estimated`
+                      : '$ · from your statement'
+                  }
+                  amountInvalid={invalid.socialSecurityAnnual}
+                  ageLabel="Start at age"
+                  ageValue={text.socialSecurityAge}
+                  onChangeAge={set('socialSecurityAge')}
+                  onStepAge={(delta) => stepAge('socialSecurityAge', RETIREMENT_DEFAULTS.socialSecurityAge, 62, 70, delta)}
+                  ageInvalid={invalid.socialSecurityAge}
+                  ageA11y="Your Social Security start age"
+                />
                 <SocialSecurity
                   birthYear={d.birthYear!}
                   claimAge={resolved.inputs.socialSecurityAge}
@@ -1138,36 +1066,25 @@ function RetirementPlanner({
 
                 <View style={[styles.sectionDivider, { borderTopColor: theme.border }]}>
                   <ThemedText type="smallBold">{pName}’s Social Security</ThemedText>
-                  <Row>
-                    <Field
-                      label={`${pName}’s Social Security / mo`}
-                      invalid={invalid.partnerSocialSecurityAnnual}
-                      tip={TIPS.socialSecurity}>
-                      <Input
-                        value={text.partnerSocialSecurityAnnual}
-                        onChangeText={set('partnerSocialSecurityAnnual')}
-                        placeholder={
-                          coupleSS.partner.estimated
-                            ? `${formatWholeCurrency(coupleSS.partner.fullAnnual / 12)} · estimated`
-                            : `$ · from ${pName}’s statement`
-                        }
-                        keyboardType="decimal-pad"
-                        inputMode="decimal"
-                      />
-                    </Field>
-                    <Field label="Start at age" invalid={invalid.partnerSocialSecurityAge} tip={TIPS.claimAge}>
-                      <AgeStepper
-                        value={text.partnerSocialSecurityAge}
-                        onChangeText={set('partnerSocialSecurityAge')}
-                        onStep={(delta) =>
-                          stepAge('partnerSocialSecurityAge', RETIREMENT_DEFAULTS.socialSecurityAge, 62, 70, delta)
-                        }
-                        placeholder={String(RETIREMENT_DEFAULTS.socialSecurityAge)}
-                        accessibilityLabel={`${pName}’s Social Security start age`}
-                        maxLength={2}
-                      />
-                    </Field>
-                  </Row>
+                  <SocialSecurityInputRow
+                    amountLabel={`${pName}’s Social Security / mo`}
+                    amountValue={text.partnerSocialSecurityAnnual}
+                    onChangeAmount={set('partnerSocialSecurityAnnual')}
+                    amountPlaceholder={
+                      coupleSS.partner.estimated
+                        ? `${formatWholeCurrency(coupleSS.partner.fullAnnual / 12)} · estimated`
+                        : `$ · from ${pName}’s statement`
+                    }
+                    amountInvalid={invalid.partnerSocialSecurityAnnual}
+                    ageLabel="Start at age"
+                    ageValue={text.partnerSocialSecurityAge}
+                    onChangeAge={set('partnerSocialSecurityAge')}
+                    onStepAge={(delta) =>
+                      stepAge('partnerSocialSecurityAge', RETIREMENT_DEFAULTS.socialSecurityAge, 62, 70, delta)
+                    }
+                    ageInvalid={invalid.partnerSocialSecurityAge}
+                    ageA11y={`${pName}’s Social Security start age`}
+                  />
                   <SocialSecurity
                     birthYear={partnerMeta!.birthYear!}
                     claimAge={resolved.inputs.partner.socialSecurityAge}
@@ -1205,60 +1122,40 @@ function RetirementPlanner({
 
                 <View style={[styles.sectionDivider, { borderTopColor: theme.border }]}>
                   <Row>
-                    <Field label="Your pension / yr" invalid={invalid.pensionAnnual} tip={TIPS.pension}>
-                      <Input
-                        value={text.pensionAnnual}
-                        onChangeText={set('pensionAnnual')}
-                        placeholder="$0"
-                        keyboardType="decimal-pad"
-                        inputMode="decimal"
-                      />
-                      {effectivePension !== null && effectivePension > 0 && (
-                        <ThemedText type="small" themeColor="textSecondary">
-                          {formatWholeCurrency(Math.round(effectivePension / 12))}/mo
-                        </ThemedText>
-                      )}
-                    </Field>
-                    <Field label={`${pName}’s pension / yr`} invalid={invalid.partnerPensionAnnual} tip={TIPS.pension}>
-                      <Input
-                        value={text.partnerPensionAnnual}
-                        onChangeText={set('partnerPensionAnnual')}
-                        placeholder="$0"
-                        keyboardType="decimal-pad"
-                        inputMode="decimal"
-                      />
-                      {effectivePartnerPension !== null && effectivePartnerPension > 0 && (
-                        <ThemedText type="small" themeColor="textSecondary">
-                          {formatWholeCurrency(Math.round(effectivePartnerPension / 12))}/mo
-                        </ThemedText>
-                      )}
-                    </Field>
+                    <PensionInputField
+                      label="Your pension / yr"
+                      value={text.pensionAnnual}
+                      onChangeText={set('pensionAnnual')}
+                      effective={effectivePension}
+                      invalid={invalid.pensionAnnual}
+                      flex
+                    />
+                    <PensionInputField
+                      label={`${pName}’s pension / yr`}
+                      value={text.partnerPensionAnnual}
+                      onChangeText={set('partnerPensionAnnual')}
+                      effective={effectivePartnerPension}
+                      invalid={invalid.partnerPensionAnnual}
+                      flex
+                    />
                   </Row>
                 </View>
               </>
             ) : (
               <>
-                <Row>
-                  <Field label="Social Security per month" invalid={invalid.socialSecurityAnnual} tip={TIPS.socialSecurity}>
-                    <Input
-                      value={text.socialSecurityAnnual}
-                      onChangeText={set('socialSecurityAnnual')}
-                      placeholder={ssEstimate ? `${formatWholeCurrency(ssEstimate / 12)} · estimated` : '$ · from your statement'}
-                      keyboardType="decimal-pad"
-                      inputMode="decimal"
-                    />
-                  </Field>
-                  <Field label="Start it at age" invalid={invalid.socialSecurityAge} tip={TIPS.claimAge}>
-                    <AgeStepper
-                      value={text.socialSecurityAge}
-                      onChangeText={set('socialSecurityAge')}
-                      onStep={(delta) => stepAge('socialSecurityAge', RETIREMENT_DEFAULTS.socialSecurityAge, 62, 70, delta)}
-                      placeholder={String(RETIREMENT_DEFAULTS.socialSecurityAge)}
-                      accessibilityLabel="Social Security start age"
-                      maxLength={2}
-                    />
-                  </Field>
-                </Row>
+                <SocialSecurityInputRow
+                  amountLabel="Social Security per month"
+                  amountValue={text.socialSecurityAnnual}
+                  onChangeAmount={set('socialSecurityAnnual')}
+                  amountPlaceholder={ssEstimate ? `${formatWholeCurrency(ssEstimate / 12)} · estimated` : '$ · from your statement'}
+                  amountInvalid={invalid.socialSecurityAnnual}
+                  ageLabel="Start it at age"
+                  ageValue={text.socialSecurityAge}
+                  onChangeAge={set('socialSecurityAge')}
+                  onStepAge={(delta) => stepAge('socialSecurityAge', RETIREMENT_DEFAULTS.socialSecurityAge, 62, 70, delta)}
+                  ageInvalid={invalid.socialSecurityAge}
+                  ageA11y="Social Security start age"
+                />
                 {resolved.inputs && (
                   <SocialSecurity
                     birthYear={d.birthYear!}
@@ -1271,20 +1168,13 @@ function RetirementPlanner({
                     onShowIncome={onShowIncome}
                   />
                 )}
-                <Field label="Pension per year" invalid={invalid.pensionAnnual} tip={TIPS.pension}>
-                  <Input
-                    value={text.pensionAnnual}
-                    onChangeText={set('pensionAnnual')}
-                    placeholder="$0"
-                    keyboardType="decimal-pad"
-                    inputMode="decimal"
-                  />
-                  {effectivePension !== null && effectivePension > 0 && (
-                    <ThemedText type="small" themeColor="textSecondary">
-                      {formatWholeCurrency(Math.round(effectivePension / 12))}/mo
-                    </ThemedText>
-                  )}
-                </Field>
+                <PensionInputField
+                  label="Pension per year"
+                  value={text.pensionAnnual}
+                  onChangeText={set('pensionAnnual')}
+                  effective={effectivePension}
+                  invalid={invalid.pensionAnnual}
+                />
               </>
             )}
           </Card>
@@ -1606,6 +1496,168 @@ function RetirementPlanner({
 
       {Platform.OS === 'web' && saveBar}
     </View>
+  );
+}
+
+function RetireAgePairRow({
+  retireLabel,
+  retireValue,
+  onChangeRetire,
+  onStepRetire,
+  retireInvalid,
+  planLabel,
+  planValue,
+  onChangePlan,
+  onStepPlan,
+  planInvalid,
+}: {
+  retireLabel: string;
+  retireValue: string;
+  onChangeRetire: (text: string) => void;
+  onStepRetire: (delta: number) => void;
+  retireInvalid?: boolean;
+  planLabel: string;
+  planValue: string;
+  onChangePlan: (text: string) => void;
+  onStepPlan: (delta: number) => void;
+  planInvalid?: boolean;
+}) {
+  return (
+    <Row>
+      <Field label={retireLabel} invalid={retireInvalid} tip={TIPS.retirementAge} flex>
+        <AgeStepper
+          value={retireValue}
+          onChangeText={onChangeRetire}
+          onStep={onStepRetire}
+          placeholder={String(RETIREMENT_DEFAULTS.retirementAge)}
+          accessibilityLabel={retireLabel}
+        />
+      </Field>
+      <Field label={planLabel} invalid={planInvalid} tip={TIPS.planToAge} flex>
+        <AgeStepper
+          value={planValue}
+          onChangeText={onChangePlan}
+          onStep={onStepPlan}
+          placeholder={String(RETIREMENT_DEFAULTS.lifeExpectancy)}
+          accessibilityLabel={planLabel}
+        />
+      </Field>
+    </Row>
+  );
+}
+
+function SavingRateField({
+  label,
+  value,
+  onChangeText,
+  incomeAmount,
+  incomeSubject,
+  effectiveContribution,
+  invalid,
+  flex,
+}: {
+  label: string;
+  value: string;
+  onChangeText: (text: string) => void;
+  incomeAmount: number | null;
+  incomeSubject: string;
+  effectiveContribution: number | null;
+  invalid?: boolean;
+  flex?: boolean;
+}) {
+  return (
+    <Field label={label} invalid={invalid} tip={TIPS.contribution} flex={flex}>
+      <Input
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={incomeAmount ? `$0 · 15% is ${formatCompactCurrency(incomeAmount * 0.15)}` : '$0'}
+        keyboardType="decimal-pad"
+        inputMode="decimal"
+      />
+      {effectiveContribution !== null && effectiveContribution > 0 && (
+        <ThemedText type="small" themeColor="textSecondary">
+          {formatWholeCurrency(Math.round(effectiveContribution / 12))}/mo
+          {incomeAmount ? ` · ${Math.round((effectiveContribution / incomeAmount) * 100)}% of ${incomeSubject}` : ''}
+        </ThemedText>
+      )}
+    </Field>
+  );
+}
+
+function SocialSecurityInputRow({
+  amountLabel,
+  amountValue,
+  onChangeAmount,
+  amountPlaceholder,
+  amountInvalid,
+  ageLabel,
+  ageValue,
+  onChangeAge,
+  onStepAge,
+  ageInvalid,
+  ageA11y,
+}: {
+  amountLabel: string;
+  amountValue: string;
+  onChangeAmount: (text: string) => void;
+  amountPlaceholder: string;
+  amountInvalid?: boolean;
+  ageLabel: string;
+  ageValue: string;
+  onChangeAge: (text: string) => void;
+  onStepAge: (delta: number) => void;
+  ageInvalid?: boolean;
+  ageA11y: string;
+}) {
+  return (
+    <Row>
+      <Field label={amountLabel} invalid={amountInvalid} tip={TIPS.socialSecurity} flex>
+        <Input
+          value={amountValue}
+          onChangeText={onChangeAmount}
+          placeholder={amountPlaceholder}
+          keyboardType="decimal-pad"
+          inputMode="decimal"
+        />
+      </Field>
+      <Field label={ageLabel} invalid={ageInvalid} tip={TIPS.claimAge} flex>
+        <AgeStepper
+          value={ageValue}
+          onChangeText={onChangeAge}
+          onStep={onStepAge}
+          placeholder={String(RETIREMENT_DEFAULTS.socialSecurityAge)}
+          accessibilityLabel={ageA11y}
+          maxLength={2}
+        />
+      </Field>
+    </Row>
+  );
+}
+
+function PensionInputField({
+  label,
+  value,
+  onChangeText,
+  effective,
+  invalid,
+  flex,
+}: {
+  label: string;
+  value: string;
+  onChangeText: (text: string) => void;
+  effective: number | null;
+  invalid?: boolean;
+  flex?: boolean;
+}) {
+  return (
+    <Field label={label} invalid={invalid} tip={TIPS.pension} flex={flex}>
+      <Input value={value} onChangeText={onChangeText} placeholder="$0" keyboardType="decimal-pad" inputMode="decimal" />
+      {effective !== null && effective > 0 && (
+        <ThemedText type="small" themeColor="textSecondary">
+          {formatWholeCurrency(Math.round(effective / 12))}/mo
+        </ThemedText>
+      )}
+    </Field>
   );
 }
 

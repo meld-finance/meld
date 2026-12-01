@@ -1,8 +1,7 @@
-import { DEFAULT_ALERT_SETTINGS } from '@meld/shared';
+import { addMonths, DEFAULT_ALERT_SETTINGS } from '@meld/shared';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { accounts, alerts, institutions, liabilities, plaidItems, transactions } from '../db/schema';
-import { addMonths } from '../lib/recurring';
 import { setupTestDb, testDatabaseUrl } from '../test/db';
 import { saveAlertSettings } from './alert-settings';
 import { dismissAlert, evaluateAlerts, listAlerts, type AlertCandidate } from './alerts';

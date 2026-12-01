@@ -1,5 +1,5 @@
 import type { TransactionQuery } from '@meld/shared';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 
 export const PAGE_SIZE = 100;
 
@@ -16,7 +16,6 @@ export const keys = {
   netWorth: ['networth'] as const,
   netWorthHistory: (days: number) => ['networth', 'history', days] as const,
   netWorthCompare: (days: number) => ['networth', 'compare', days] as const,
-  cashflow: (months: number) => ['cashflow', months] as const,
   cashflowPeriod: (from: string, to: string) => ['cashflow', 'period', from, to] as const,
   cashflowIncome: (from: string, to: string) => ['cashflow', 'income', from, to] as const,
   cashflowCategories: (months: number, end: string) => ['cashflow', 'categories', months, end] as const,
@@ -42,36 +41,34 @@ export const keys = {
   simulations: (scenarioId: string) => ['retirement', 'simulations', scenarioId] as const,
 };
 
+/** Invalidates every listed query key in parallel. */
+export function useInvalidate(queryKeys: readonly QueryKey[]) {
+  const qc = useQueryClient();
+  return () => Promise.all(queryKeys.map((queryKey) => qc.invalidateQueries({ queryKey })));
+}
+
 /** Anything that changes Plaid data invalidates accounts, items and transactions. */
 export function useInvalidateFinancialData() {
-  const qc = useQueryClient();
-  return () =>
-    Promise.all([
-      qc.invalidateQueries({ queryKey: keys.accounts }),
-      qc.invalidateQueries({ queryKey: keys.items }),
-      qc.invalidateQueries({ queryKey: ['transactions'] }),
-      qc.invalidateQueries({ queryKey: ['networth'] }),
-      qc.invalidateQueries({ queryKey: ['cashflow'] }),
-      qc.invalidateQueries({ queryKey: ['spending'] }),
-      qc.invalidateQueries({ queryKey: ['budgets'] }),
-      qc.invalidateQueries({ queryKey: ['investments'] }),
-      qc.invalidateQueries({ queryKey: keys.equity }),
-      qc.invalidateQueries({ queryKey: keys.retirement }),
-      qc.invalidateQueries({ queryKey: keys.tax }),
-      qc.invalidateQueries({ queryKey: keys.cash }),
-      qc.invalidateQueries({ queryKey: keys.recurring }),
-      qc.invalidateQueries({ queryKey: keys.alerts }),
-      qc.invalidateQueries({ queryKey: keys.estate }),
-    ]);
+  return useInvalidate([
+    keys.accounts,
+    keys.items,
+    ['transactions'],
+    ['networth'],
+    ['cashflow'],
+    ['spending'],
+    ['budgets'],
+    ['investments'],
+    keys.equity,
+    keys.retirement,
+    keys.tax,
+    keys.cash,
+    keys.recurring,
+    keys.alerts,
+    keys.estate,
+  ]);
 }
 
 /** Recategorizing changes spending, budgets, cash flow and rule counts too. */
 export function useInvalidateCategories() {
-  const qc = useQueryClient();
-  return () =>
-    Promise.all(
-      [['transactions'], ['cashflow'], ['spending'], ['budgets'], keys.categoryRules, keys.tax].map((queryKey) =>
-        qc.invalidateQueries({ queryKey }),
-      ),
-    );
+  return useInvalidate([['transactions'], ['cashflow'], ['spending'], ['budgets'], keys.categoryRules, keys.tax]);
 }

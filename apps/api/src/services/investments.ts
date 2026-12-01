@@ -1,8 +1,12 @@
 import {
+  addDays,
+  addMonths,
   BOND_FUND_SHARE,
+  daysBetween,
   isCashSecurity,
   ownedBalance,
   passiveTaxBucket,
+  shiftYears,
   taxTreatment,
   type Holding,
   type IncomeTotals,
@@ -13,13 +17,14 @@ import {
   type ProfileResult,
   type TaxTreatment,
 } from '@meld/shared';
-import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { AIProvider } from '../ai/provider';
 import type { Db } from '../db/client';
 import { accounts, balanceSnapshots, holdings, investmentTransactions, securities } from '../db/schema';
+import { round2 } from '../lib/format';
 import { localDate } from '../lib/networth';
 import { effectiveAccountSubtype, listAccounts, listHoldings, unvestedAmountsByAccount, unvestedHoldingAmount } from './accounts';
-import { recentMonths, shiftYears } from './overview';
+import { recentMonths } from './overview';
 
 /** Fund make-up drifts slowly; look again after this long. */
 const PROFILE_MAX_AGE_DAYS = 90;
@@ -29,21 +34,6 @@ const PROFILE_BATCH = 20;
 const PROFILE_CONCURRENCY = 3;
 /** Without a snapshot this old, there's no meaningful change to show. */
 const MIN_CHANGE_DAYS = 30;
-
-const round2 = (n: number) => Math.round(n * 100) / 100;
-
-function shiftMonths(date: string, months: number): string {
-  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
-  const target = new Date(Date.UTC(y, m - 1 + months, 1));
-  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
-  return `${target.toISOString().slice(0, 7)}-${String(Math.min(d, lastDay)).padStart(2, '0')}`;
-}
-
-function shiftDays(date: string, days: number): string {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
 
 /** Visible, non-cash securities that need a (fresh) look inside. */
 function needsProfile() {
@@ -76,7 +66,7 @@ async function unprofiledSecurities(db: Db) {
 
 /** Investment balances now vs. the snapshot nearest six months ago (or the oldest, if it's at least a month old). */
 async function investmentChange(db: Db, current: number, today: string): Promise<InvestmentsSummary['change']> {
-  const target = shiftMonths(today, -6);
+  const target = addMonths(today, -6);
   const columns = { date: balanceSnapshots.date, breakdown: balanceSnapshots.breakdown };
   const [before] = await db
     .select(columns)
@@ -90,7 +80,7 @@ async function investmentChange(db: Db, current: number, today: string): Promise
       await db
         .select(columns)
         .from(balanceSnapshots)
-        .where(lte(balanceSnapshots.date, shiftDays(today, -MIN_CHANGE_DAYS)))
+        .where(lte(balanceSnapshots.date, addDays(today, -MIN_CHANGE_DAYS)))
         .orderBy(asc(balanceSnapshots.date))
         .limit(1)
     )[0];
@@ -222,44 +212,75 @@ export const REINVEST_SUBTYPES = [
 /** Less history than this is too little to scale up to a year. */
 const MIN_ANNUALIZE_DAYS = 28;
 
-const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
-
 const zero = (): IncomeTotals => ({ dividends: 0, interest: 0, reinvested: 0 });
 
 function roundTotals<T extends IncomeTotals>(t: T): T {
   return { ...t, dividends: round2(t.dividends), interest: round2(t.interest), reinvested: round2(t.reinvested) };
 }
 
+/** Loads visible investment income transactions matching `dateFilter` (dividends, interest, reinvestments). */
+export function fetchInvestmentIncomeRows(db: Db, dateFilter: SQL) {
+  const share = sql<number>`coalesce(${accounts.ownershipPercent}, 100) / 100`;
+  return db
+    .select({
+      accountId: accounts.id,
+      accountName: accounts.name,
+      accountSubtype: effectiveAccountSubtype,
+      securityId: investmentTransactions.securityId,
+      ticker: securities.tickerSymbol,
+      securityType: securities.type,
+      securityName: securities.name,
+      securityProfile: securities.profile,
+      date: investmentTransactions.date,
+      subtype: investmentTransactions.subtype,
+      amount: sql<number>`(coalesce(${investmentTransactions.amount}, 0) * ${share})::float8`,
+    })
+    .from(investmentTransactions)
+    .innerJoin(accounts, eq(accounts.id, investmentTransactions.accountId))
+    .leftJoin(securities, eq(securities.id, investmentTransactions.securityId))
+    .where(
+      and(
+        eq(accounts.hidden, false),
+        dateFilter,
+        inArray(investmentTransactions.subtype, [...DIVIDEND_SUBTYPES, ...INTEREST_SUBTYPES, ...REINVEST_SUBTYPES]),
+      ),
+    );
+}
+
+export type InvestmentIncomeRow = Awaited<ReturnType<typeof fetchInvestmentIncomeRows>>[number];
+
+/** Classifies a dividend/interest/reinvest row into both high-level totals and passive-income tax buckets. */
+export function classifyIncomeRow(
+  r: Pick<InvestmentIncomeRow, 'subtype' | 'securityId' | 'ticker' | 'securityType' | 'securityName' | 'securityProfile'>,
+) {
+  const isReinvest = REINVEST_SUBTYPES.includes(r.subtype!);
+  const isInterestSubtype = INTEREST_SUBTYPES.includes(r.subtype!);
+  const isCash = isCashSecurity({
+    ticker: r.ticker,
+    securityType: r.securityType,
+    name: r.securityName,
+    profile: r.securityProfile,
+  });
+  const isSettlementIncome = !isReinvest && (isCash || (isInterestSubtype && !r.securityId));
+  return {
+    isReinvest,
+    incomeKey: (isReinvest ? 'reinvested' : isInterestSubtype ? 'interest' : 'dividends') as keyof IncomeTotals,
+    passiveKind: (isReinvest
+      ? 'reinvested'
+      : isSettlementIncome
+        ? 'settlementInterest'
+        : isInterestSubtype
+          ? 'bondInterest'
+          : 'dividends') as 'reinvested' | 'settlementInterest' | 'bondInterest' | 'dividends',
+    isSettlementIncome,
+  };
+}
+
 export async function getInvestmentIncome(db: Db, today = localDate()): Promise<InvestmentIncome> {
   const months = recentMonths(24, today);
   const from = `${months[0]}-01`;
-  const share = sql<number>`coalesce(${accounts.ownershipPercent}, 100) / 100`;
   const [rows, historyStarts] = await Promise.all([
-    db
-      .select({
-        accountId: accounts.id,
-        accountName: accounts.name,
-        accountSubtype: effectiveAccountSubtype,
-        securityId: investmentTransactions.securityId,
-        ticker: securities.tickerSymbol,
-        securityType: securities.type,
-        securityName: securities.name,
-        securityProfile: securities.profile,
-        date: investmentTransactions.date,
-        subtype: investmentTransactions.subtype,
-        amount: sql<number>`(coalesce(${investmentTransactions.amount}, 0) * ${share})::float8`,
-      })
-      .from(investmentTransactions)
-      .innerJoin(accounts, eq(accounts.id, investmentTransactions.accountId))
-      .leftJoin(securities, eq(securities.id, investmentTransactions.securityId))
-      .where(
-        and(
-          eq(accounts.hidden, false),
-          gte(investmentTransactions.date, from),
-          lte(investmentTransactions.date, today),
-          inArray(investmentTransactions.subtype, [...DIVIDEND_SUBTYPES, ...INTEREST_SUBTYPES, ...REINVEST_SUBTYPES]),
-        ),
-      ),
+    fetchInvestmentIncomeRows(db, and(gte(investmentTransactions.date, from), lte(investmentTransactions.date, today))!),
     db
       .select({ accountId: investmentTransactions.accountId, first: sql<string>`min(${investmentTransactions.date})` })
       .from(investmentTransactions)
@@ -281,11 +302,7 @@ export async function getInvestmentIncome(db: Db, today = localDate()): Promise<
 
   for (const r of rows) {
     // Plaid: negative amounts are money into the account (income); reinvestment buys are positive.
-    const key: keyof IncomeTotals = REINVEST_SUBTYPES.includes(r.subtype!)
-      ? 'reinvested'
-      : INTEREST_SUBTYPES.includes(r.subtype!)
-        ? 'interest'
-        : 'dividends';
+    const { incomeKey: key, isSettlementIncome } = classifyIncomeRow(r);
     const amount = key === 'reinvested' ? r.amount : -r.amount;
     const add = (t: IncomeTotals) => (t[key] += amount);
 
@@ -303,18 +320,7 @@ export async function getInvestmentIncome(db: Db, today = localDate()): Promise<
       add(ytd);
       const bucket = passiveTaxBucket('investment', r.accountSubtype);
       add(bucket === 'retirement' ? ytdRetirement : ytdTaxable);
-      if (
-        key !== 'reinvested' &&
-        (isCashSecurity({
-          ticker: r.ticker,
-          securityType: r.securityType,
-          name: r.securityName,
-          profile: r.securityProfile,
-        }) ||
-          (INTEREST_SUBTYPES.includes(r.subtype!) && !r.securityId))
-      ) {
-        ytdSettlement += amount;
-      }
+      if (isSettlementIncome) ytdSettlement += amount;
       let account = byAccount.get(r.accountId);
       if (!account) {
         account = {

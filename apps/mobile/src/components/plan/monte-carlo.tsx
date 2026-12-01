@@ -15,7 +15,7 @@ import { type HighlightedSpan } from '@/components/charts/retirement-chart-share
 import { RetirementFan } from '@/components/charts/retirement-fan';
 import { Chip } from '@/components/chip';
 import { Dropdown } from '@/components/dropdown';
-import { Field, Input, Row } from '@/components/plan/profile-tab';
+import { Field, Input, Row } from '@/components/form-fields';
 import { TIPS } from '@/components/plan/retirement-tips';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
@@ -220,7 +220,7 @@ export function MonteCarloControls({ sim, dirty }: { sim: MonteCarloState; dirty
       {!sim.saved && (
         <>
           <Row>
-            <Field label="Volatility, %" invalid={sim.invalidVolatility} tip={TIPS.volatility}>
+            <Field label="Volatility, %" invalid={sim.invalidVolatility} tip={TIPS.volatility} flex>
               <Input
                 value={sim.volatilityText}
                 onChangeText={sim.setVolatilityText}
@@ -229,7 +229,7 @@ export function MonteCarloControls({ sim, dirty }: { sim: MonteCarloState; dirty
                 inputMode="decimal"
               />
             </Field>
-            <Field label="Runs">
+            <Field label="Runs" flex>
               <Dropdown
                 accessibilityLabel="Number of runs"
                 value={sim.trials}

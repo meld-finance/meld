@@ -10,9 +10,10 @@ import { Pressable, StyleSheet, Switch, View } from 'react-native';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Dropdown } from '@/components/dropdown';
+import { Field, Input, Row } from '@/components/form-fields';
 import { Icon } from '@/components/icon';
+import { AgeStepper } from '@/components/plan/retirement-parts';
 import { TIPS } from '@/components/plan/retirement-tips';
-import { Field, Input, Row } from '@/components/plan/profile-tab';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useAccents } from '@/hooks/use-accents';
@@ -235,39 +236,13 @@ export function RetirementProperties({
                   {expanded && (
                     <View style={[styles.editor, { borderTopColor: theme.border }]}>
                       <Row>
-                        <Field label="Sell at age" invalid={bad.sellAge}>
-                          <View style={styles.stepperRow}>
-                            <Pressable
-                              onPress={() => stepSellAge(-1)}
-                              accessibilityRole="button"
-                              accessibilityLabel={`Decrease sell age for ${p.name}`}
-                              style={({ hovered, pressed }) => [
-                                styles.stepBtn,
-                                { backgroundColor: theme.background, borderColor: hovered ? theme.tint : theme.border },
-                                pressed && styles.pressed,
-                              ]}>
-                              <ThemedText type="smallBold">−</ThemedText>
-                            </Pressable>
-                            <Input
-                              value={d.sellAge}
-                              onChangeText={(sellAge) => onChangeProperty(p.id, { sellAge })}
-                              keyboardType="number-pad"
-                              inputMode="numeric"
-                              maxLength={3}
-                              style={styles.stepperInput}
-                            />
-                            <Pressable
-                              onPress={() => stepSellAge(1)}
-                              accessibilityRole="button"
-                              accessibilityLabel={`Increase sell age for ${p.name}`}
-                              style={({ hovered, pressed }) => [
-                                styles.stepBtn,
-                                { backgroundColor: theme.background, borderColor: hovered ? theme.tint : theme.border },
-                                pressed && styles.pressed,
-                              ]}>
-                              <ThemedText type="smallBold">+</ThemedText>
-                            </Pressable>
-                          </View>
+                        <Field label="Sell at age" invalid={bad.sellAge} flex>
+                          <AgeStepper
+                            value={d.sellAge}
+                            onChangeText={(sellAge) => onChangeProperty(p.id, { sellAge })}
+                            onStep={stepSellAge}
+                            accessibilityLabel={`sell age for ${p.name}`}
+                          />
                           {validSellAge && birthYear !== null && effectiveAge !== null && (
                             <ThemedText type="small" themeColor="textSecondary">
                               In {birthYear + effectiveAge}
@@ -277,7 +252,7 @@ export function RetirementProperties({
                             </ThemedText>
                           )}
                         </Field>
-                        <Field label="Net rent per year" invalid={bad.rent} tip={TIPS.netRent}>
+                        <Field label="Net rent per year" invalid={bad.rent} tip={TIPS.netRent} flex>
                           <Input
                             value={d.rent}
                             onChangeText={(rent) => onChangeProperty(p.id, { rent })}
@@ -387,7 +362,8 @@ export function RetirementProperties({
                   <Field
                     label="Value growth after inflation, %"
                     invalid={invalidAppreciation}
-                    tip={TIPS.appreciation}>
+                    tip={TIPS.appreciation}
+                    flex>
                     <Input
                       value={appreciationText}
                       onChangeText={onChangeAppreciation}
@@ -396,7 +372,7 @@ export function RetirementProperties({
                       inputMode="decimal"
                     />
                   </Field>
-                  <Field label="Selling costs, %" invalid={invalidSellingCost} tip={TIPS.sellingCosts}>
+                  <Field label="Selling costs, %" invalid={invalidSellingCost} tip={TIPS.sellingCosts} flex>
                     <Input
                       value={sellingCostText}
                       onChangeText={onChangeSellingCost}
@@ -465,17 +441,6 @@ const styles = StyleSheet.create({
   iconBtn: { padding: Spacing.one, borderRadius: Spacing.two },
   summaryMeta: { paddingLeft: 36 + Spacing.three },
   editor: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: Spacing.three, gap: Spacing.three },
-  stepperRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
-  stepBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: Spacing.two,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepperInput: { flex: 1, textAlign: 'center', minWidth: 56 },
-  pressed: { opacity: 0.7 },
   dropdownWrap: { zIndex: 10 },
   breakdownBox: { borderRadius: Spacing.two, padding: Spacing.three, gap: Spacing.one },
   breakdownRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: Spacing.two },

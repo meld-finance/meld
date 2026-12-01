@@ -1,23 +1,24 @@
 import {
   isCashSecurity,
   passiveTaxBucket,
+  shiftYears,
   taxTreatment,
   type IncomeBucketTotals,
   type IncomeSummary,
   type PassiveIncomeAccount,
   type PassiveTaxBucket,
 } from '@meld/shared';
-import { and, eq, gte, inArray, lte, or, sql } from 'drizzle-orm';
+import { and, eq, gte, lte, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { accounts, investmentTransactions, securities, transactions } from '../db/schema';
+import { round2 } from '../lib/format';
 import { effectiveAccountSubtype } from './accounts';
-import { DIVIDEND_SUBTYPES, INTEREST_SUBTYPES, REINVEST_SUBTYPES } from './investments';
-import { getCategoryDetail, shiftYears } from './overview';
+import { classifyIncomeRow, fetchInvestmentIncomeRows } from './investments';
+import { getCategoryDetail } from './overview';
 import { categoryKey, countsTowardCashflow, effectiveSubcategory, ownedAmount } from './transactions';
 
 const INCOME = 'INCOME';
 const INTEREST = 'INCOME_INTEREST_EARNED';
-const round2 = (n: number) => Math.round(n * 100) / 100;
 
 type BucketAccumulator = {
   bankInterest: number;
@@ -102,30 +103,7 @@ export async function getIncomeSummary(db: Db, from: string, to: string): Promis
         ),
       )
       .groupBy(accounts.id, accounts.name, accounts.type, accounts.subtype, accounts.subtypeOverride),
-    db
-      .select({
-        accountId: accounts.id,
-        accountName: accounts.name,
-        accountSubtype: effectiveAccountSubtype,
-        securityId: investmentTransactions.securityId,
-        ticker: securities.tickerSymbol,
-        securityType: securities.type,
-        securityName: securities.name,
-        securityProfile: securities.profile,
-        date: investmentTransactions.date,
-        subtype: investmentTransactions.subtype,
-        amount: sql<number>`(coalesce(${investmentTransactions.amount}, 0) * ${invShare})::float8`,
-      })
-      .from(investmentTransactions)
-      .innerJoin(accounts, eq(accounts.id, investmentTransactions.accountId))
-      .leftJoin(securities, eq(securities.id, investmentTransactions.securityId))
-      .where(
-        and(
-          eq(accounts.hidden, false),
-          or(inInvCurrent, inInvPrevious),
-          inArray(investmentTransactions.subtype, [...DIVIDEND_SUBTYPES, ...INTEREST_SUBTYPES, ...REINVEST_SUBTYPES]),
-        ),
-      ),
+    fetchInvestmentIncomeRows(db, or(inInvCurrent, inInvPrevious)!),
     db
       .select({
         accountSubtype: effectiveAccountSubtype,
@@ -206,22 +184,8 @@ export async function getIncomeSummary(db: Db, from: string, to: string): Promis
   }
 
   for (const r of invRows) {
-    const isReinvest = REINVEST_SUBTYPES.includes(r.subtype!);
+    const { isReinvest, passiveKind: kind } = classifyIncomeRow(r);
     const amount = isReinvest ? r.amount : -r.amount;
-    const isInterestSubtype = INTEREST_SUBTYPES.includes(r.subtype!);
-    const isCash = isCashSecurity({
-      ticker: r.ticker,
-      securityType: r.securityType,
-      name: r.securityName,
-      profile: r.securityProfile,
-    });
-    const kind: 'reinvested' | 'settlementInterest' | 'bondInterest' | 'dividends' = isReinvest
-      ? 'reinvested'
-      : isCash || (isInterestSubtype && !r.securityId)
-        ? 'settlementInterest'
-        : isInterestSubtype
-          ? 'bondInterest'
-          : 'dividends';
 
     const acct = ensureAccount({
       accountId: r.accountId,

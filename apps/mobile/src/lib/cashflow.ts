@@ -3,7 +3,9 @@ import { router } from 'expo-router';
 
 import type { IconName } from '@/components/icon';
 import type { Accent } from '@/constants/theme';
-import { formatCategory, formatMonth, formatWholeCurrency } from '@/lib/format';
+import { formatCategory, formatMonth, formatWholeCurrency, today } from '@/lib/format';
+
+export { today };
 
 export type PeriodMode = 'month' | 'lastYear' | 'ytd';
 
@@ -17,10 +19,6 @@ export type Period = {
 };
 
 const pad = (n: number) => String(n).padStart(2, '0');
-
-export function today(): string {
-  return new Date().toLocaleDateString('en-CA');
-}
 
 /** The date range a mode covers; `month` (YYYY-MM) applies to the monthly mode. Never runs past today. */
 export function periodFor(mode: PeriodMode, month: string, now = today()): Period {

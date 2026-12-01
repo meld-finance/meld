@@ -12,6 +12,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, w
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { capturePage, launchCdp, readEnvVar, terminateProcess } from './lib/cdp.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const siteDir = join(root, 'site');
@@ -206,25 +207,12 @@ function seedDemoDatabase(tsxBin, demoDbUrl) {
   });
 }
 
-function readEnvVar(name) {
-  if (process.env[name]) return process.env[name];
-  const envPath = join(root, '.env');
-  if (existsSync(envPath)) {
-    const re = new RegExp(`^\\s*${name}\\s*=\\s*(.+?)\\s*$`);
-    for (const line of readFileSync(envPath, 'utf8').split(/\r?\n/)) {
-      const m = line.match(re);
-      if (m) return m[1].replace(/^['"]|['"]$/g, '');
-    }
-  }
-  return null;
-}
-
 function resolveSandboxDatabaseUrl() {
-  return readEnvVar('SANDBOX_DATABASE_URL') ?? 'postgres://meld:meld@127.0.0.1:5432/meld_sandbox';
+  return readEnvVar(root, 'SANDBOX_DATABASE_URL') ?? 'postgres://meld:meld@127.0.0.1:5432/meld_sandbox';
 }
 
 function resolveDemoDatabaseUrl() {
-  const explicit = readEnvVar('DEMO_DATABASE_URL');
+  const explicit = readEnvVar(root, 'DEMO_DATABASE_URL');
   if (explicit) return explicit;
   const url = new URL(resolveSandboxDatabaseUrl());
   url.pathname = '/meld_demo';
@@ -303,106 +291,6 @@ async function waitForHealth(baseUrl, proc, label = 'API') {
     await new Promise((r) => setTimeout(r, 250));
   }
   throw new Error(`Timed out waiting for ${label} API at ${baseUrl}\n${stderr}`);
-}
-
-function findChrome() {
-  if (process.env.CHROME && existsSync(process.env.CHROME)) return process.env.CHROME;
-  const candidates = [
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    '/Applications/Chromium.app/Contents/MacOS/Chromium',
-    '/usr/bin/google-chrome',
-    '/usr/bin/chromium',
-    '/usr/bin/chromium-browser',
-  ];
-  for (const c of candidates) {
-    if (existsSync(c)) return c;
-  }
-  throw new Error('Could not find Chrome/Chromium binary. Set CHROME=/path/to/chrome.');
-}
-
-async function launchCdp(profileDir) {
-  const chromePath = findChrome();
-  const proc = spawn(
-    chromePath,
-    [
-      '--headless=new',
-      '--remote-debugging-port=0',
-      '--no-first-run',
-      '--no-default-browser-check',
-      '--disable-gpu',
-      '--hide-scrollbars',
-      `--user-data-dir=${profileDir}`,
-      'about:blank',
-    ],
-    { stdio: ['ignore', 'ignore', 'pipe'] },
-  );
-
-  const wsUrl = await new Promise((resolveWs, reject) => {
-    let logs = '';
-    const timer = setTimeout(() => reject(new Error(`Timed out starting Chrome DevTools:\n${logs}`)), 15000);
-    proc.stderr.on('data', (chunk) => {
-      logs += chunk.toString();
-      const m = logs.match(/DevTools listening on (ws:\/\/[^\s]+)/);
-      if (m) {
-        clearTimeout(timer);
-        resolveWs(m[1]);
-      }
-    });
-    proc.on('exit', (code) => {
-      clearTimeout(timer);
-      reject(new Error(`Chrome exited with code ${code}:\n${logs}`));
-    });
-  });
-
-  const ws = new WebSocket(wsUrl);
-  await new Promise((resolveOpen, reject) => {
-    ws.addEventListener('open', resolveOpen, { once: true });
-    ws.addEventListener('error', (e) => reject(new Error(`CDP WebSocket error: ${e.message ?? 'unknown'}`)), { once: true });
-  });
-
-  let nextId = 1;
-  const pending = new Map();
-  ws.addEventListener('message', (event) => {
-    const msg = JSON.parse(String(event.data));
-    if (msg.id && pending.has(msg.id)) {
-      const { resolve: res, reject: rej } = pending.get(msg.id);
-      pending.delete(msg.id);
-      if (msg.error) rej(new Error(`CDP ${msg.error.message}`));
-      else res(msg.result);
-    }
-  });
-
-  const send = (method, params = {}, sessionId) =>
-    new Promise((res, rej) => {
-      const id = nextId++;
-      pending.set(id, { resolve: res, reject: rej });
-      ws.send(JSON.stringify(sessionId ? { id, method, params, sessionId } : { id, method, params }));
-    });
-
-  const close = async () => {
-    ws.close();
-    await terminateProcess(proc);
-  };
-
-  return { send, close };
-}
-
-function terminateProcess(proc) {
-  if (!proc || proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve();
-  return new Promise((resolveDone) => {
-    const timer = setTimeout(() => {
-      try { proc.kill('SIGKILL'); } catch {}
-      resolveDone();
-    }, 3000);
-    proc.once('exit', () => {
-      clearTimeout(timer);
-      resolveDone();
-    });
-    try { proc.kill('SIGTERM'); } catch {
-      clearTimeout(timer);
-      resolveDone();
-    }
-  });
 }
 
 function buildInitScript({ interceptNetWorth = false, interceptPhoneSettings = false } = {}) {
@@ -491,97 +379,73 @@ function buildInitScript({ interceptNetWorth = false, interceptPhoneSettings = f
   })();`;
 }
 
-async function captureShot(
-  cdp,
-  { url, width, height, mobile = false, expectSvg = true, extraMs = 600, interceptNetWorth = false, interceptPhoneSettings = false, prepare },
-) {
-  const { browserContextId } = await cdp.send('Target.createBrowserContext');
-  try {
-    const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank', browserContextId });
-    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
-    await cdp.send('Page.enable', {}, sessionId);
-    await cdp.send('Runtime.enable', {}, sessionId);
-    await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile }, sessionId);
-    await cdp.send(
-      'Emulation.setEmulatedMedia',
-      {
-        media: 'screen',
-        features: [
-          { name: 'prefers-color-scheme', value: 'light' },
-          { name: 'prefers-reduced-motion', value: 'reduce' },
-        ],
-      },
-      sessionId,
-    );
-    await cdp.send(
-      'Page.addScriptToEvaluateOnNewDocument',
-      { source: buildInitScript({ interceptNetWorth, interceptPhoneSettings }) },
-      sessionId,
-    );
-
-    await cdp.send('Page.navigate', { url }, sessionId);
-    await waitForPageReady(cdp, sessionId, { expectSvg, extraMs });
-
-    const { result, exceptionDetails } = await cdp.send(
-      'Runtime.evaluate',
-      { expression: `(${prepare.toString()})()`, awaitPromise: true, returnByValue: true },
-      sessionId,
-    );
-    if (exceptionDetails) {
-      throw new Error(`Prepare script failed for ${url}: ${JSON.stringify(exceptionDetails)}`);
+const BROWSER_HELPERS = `(() => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const texts = (minX = 248) => {
+    const out = [];
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = w.nextNode())) {
+      const raw = n.textContent || '';
+      const t = raw.trim();
+      if (!t || !n.parentElement) continue;
+      const r = n.parentElement.getBoundingClientRect();
+      if (minX === null || (r.width > 0 && r.height > 0 && r.left >= minX - 5)) {
+        out.push({ text: t, raw, el: n.parentElement, r });
+      }
     }
-    const clip = result.value;
-    if (!clip || clip.width <= 0 || clip.height <= 0) {
-      throw new Error(`Invalid screenshot clip for ${url}: ${JSON.stringify(clip)}`);
+    return out;
+  };
+  const findCard = (el, minWidth = 350, requireBorder = false) => {
+    let cur = el;
+    while (cur && cur.parentElement) {
+      const cs = getComputedStyle(cur);
+      if (
+        parseFloat(cs.borderRadius) >= 12 &&
+        (!requireBorder || parseFloat(cs.borderTopWidth) >= 1) &&
+        cur.getBoundingClientRect().width > minWidth
+      ) {
+        return cur;
+      }
+      cur = cur.parentElement;
     }
-
-    const { data } = await cdp.send(
-      'Page.captureScreenshot',
-      { format: 'png', clip: { ...clip, scale: 1 } },
-      sessionId,
-    );
-    return Buffer.from(data, 'base64');
-  } finally {
-    await cdp.send('Target.disposeBrowserContext', { browserContextId });
-  }
-}
-
-async function waitForPageReady(cdp, sessionId, { expectSvg, extraMs }) {
-  const deadline = Date.now() + 20000;
-  while (Date.now() < deadline) {
-    const { result } = await cdp.send(
-      'Runtime.evaluate',
-      {
-        expression: `(() => {
-          if (document.readyState !== 'complete') return false;
-          const text = document.body?.innerText || '';
-          if (!text.trim() || text.includes('Loading…') || text.includes('Checking your accounts') || text.includes('Checking Tailscale…')) return false;
-          if (${expectSvg}) {
-            const svgs = [...document.querySelectorAll('svg')];
-            if (!svgs.some((s) => s.getBoundingClientRect().width > 100)) return false;
-          }
-          return true;
-        })()`,
-        returnByValue: true,
-      },
-      sessionId,
-    );
-    if (result.value) break;
-    await new Promise((r) => setTimeout(r, 150));
-  }
-  await cdp.send(
-    'Runtime.evaluate',
-    {
-      expression: `(() => {
-        const style = document.createElement('style');
-        style.textContent = '::-webkit-scrollbar{display:none!important}*{scrollbar-width:none!important}';
-        document.head.appendChild(style);
-      })()`,
-    },
-    sessionId,
-  );
-  await new Promise((r) => setTimeout(r, extraMs));
-}
+    return el;
+  };
+  const clickTab = async (label, waitMs = 450) => {
+    const item = texts().find((i) => i.el.closest('[role="tab"]')?.textContent?.trim() === label);
+    if (item) {
+      (item.el.closest('[role="tab"]') || item.el).click();
+      await sleep(waitMs);
+    }
+  };
+  const waitRetirement = async () => {
+    for (let i = 0; i < 25; i++) {
+      const items = texts();
+      if (items.some((x) => x.text.startsWith('Projected at')) && items.some((x) => x.text === 'Plan inputs')) break;
+      await sleep(150);
+    }
+  };
+  const clipRetirement = async (tabLabel) => {
+    const items = texts();
+    const tab = items.find((i) => i.el.closest('[role="tab"]')?.textContent?.trim() === tabLabel);
+    const inputsHead = items.find((i) => i.text === 'Plan inputs');
+    const bar = findCard(tab.el, 800, true);
+    const tray = findCard(inputsHead.el, 350, true);
+    const leftCol = tray.previousElementSibling;
+    if (tray.getBoundingClientRect().bottom - leftCol.getBoundingClientRect().bottom > 180) {
+      const leversBtn = items.find((i) => i.text === 'Explore levers');
+      if (leversBtn) {
+        (leversBtn.el.closest('[role="button"]') || leversBtn.el).click();
+        await sleep(350);
+      }
+    }
+    const barRect = bar.getBoundingClientRect();
+    const yStart = Math.max(0, Math.round(barRect.top) - 12);
+    const yEnd = Math.round(Math.max(leftCol.getBoundingClientRect().bottom, tray.getBoundingClientRect().bottom)) + 24;
+    return { x: 248, y: yStart, width: 1272, height: yEnd - yStart };
+  };
+  return { sleep, texts, findCard, clickTab, waitRetirement, clipRetirement };
+})()`;
 
 async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
   const cdp = await launchCdp(profileDir);
@@ -596,39 +460,18 @@ async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
         expectSvg: true,
         extraMs: 600,
         interceptNetWorth: true,
-        prepare: async () => {
-          const texts = (minX = 248) => {
-            const out = [];
-            const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-            let n;
-            while ((n = w.nextNode())) {
-              const t = n.textContent?.trim();
-              if (!t || !n.parentElement) continue;
-              const r = n.parentElement.getBoundingClientRect();
-              if (r.width > 0 && r.height > 0 && r.left >= minX - 5) out.push({ text: t, el: n.parentElement, r });
-            }
-            return out;
-          };
-          const hideBtn = texts().find((i) => i.text === 'Hide');
+        prepare: async (h) => {
+          const hideBtn = h.texts().find((i) => i.text === 'Hide');
           if (hideBtn) {
             hideBtn.el.click();
-            await new Promise((r) => setTimeout(r, 350));
+            await h.sleep(350);
           }
-          const items = texts();
+          const items = h.texts();
           const greeting = items.find((i) => i.text.startsWith('Good'));
           const worthHead = items.find((i) => i.text === 'Worth your attention');
           const comingHead = items.find((i) => i.text === 'Coming up');
-          const findCard = (el) => {
-            let cur = el;
-            while (cur && cur.parentElement) {
-              const cs = getComputedStyle(cur);
-              if (parseFloat(cs.borderRadius) >= 12 && cur.getBoundingClientRect().width > 350) return cur;
-              cur = cur.parentElement;
-            }
-            return el;
-          };
-          const worthCard = findCard(worthHead.el);
-          const comingCard = findCard(comingHead.el);
+          const worthCard = h.findCard(worthHead.el);
+          const comingCard = h.findCard(comingHead.el);
           const taskBodies = [...worthCard.querySelectorAll('[role="link"]')];
           const taskRows = taskBodies.map((b) => b.parentElement.getBoundingClientRect());
           const billEls = [...comingCard.querySelectorAll('[tabindex="0"]')]
@@ -653,16 +496,8 @@ async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
         height: 1400,
         expectSvg: false,
         extraMs: 500,
-        prepare: () => {
-          const items = [];
-          const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-          let n;
-          while ((n = w.nextNode())) {
-            const t = n.textContent?.trim();
-            if (!t || !n.parentElement) continue;
-            const r = n.parentElement.getBoundingClientRect();
-            if (r.width > 0 && r.height > 0 && r.left >= 243) items.push({ text: t, el: n.parentElement, r });
-          }
+        prepare: (h) => {
+          const items = h.texts();
           const heading = items.find((i) => i.text === 'Recurring' && i.r.top > 130);
           const comingUp = items.find((i) => i.text === 'Coming up');
           const subsCard = items.find((i) => i.text === 'Subscriptions' && i.r.top > comingUp.r.top);
@@ -679,16 +514,8 @@ async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
         height: 1400,
         expectSvg: true,
         extraMs: 600,
-        prepare: () => {
-          const items = [];
-          const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-          let n;
-          while ((n = w.nextNode())) {
-            const t = n.textContent?.trim();
-            if (!t || !n.parentElement) continue;
-            const r = n.parentElement.getBoundingClientRect();
-            if (r.width > 0 && r.height > 0 && r.left >= 243) items.push({ text: t, r });
-          }
+        prepare: (h) => {
+          const items = h.texts();
           const totalSpending = items.find((i) => i.text.includes('Total Spending'));
           const footnote = items.find((i) => i.text.includes('Cash and credit card accounts only'));
           const yStart = Math.max(0, Math.round(totalSpending.r.top) - 42);
@@ -703,16 +530,8 @@ async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
         height: 1600,
         expectSvg: true,
         extraMs: 600,
-        prepare: () => {
-          const items = [];
-          const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-          let n;
-          while ((n = w.nextNode())) {
-            const t = n.textContent?.trim();
-            if (!t || !n.parentElement) continue;
-            const r = n.parentElement.getBoundingClientRect();
-            if (r.width > 0 && r.height > 0 && r.left >= 243) items.push({ text: t, r });
-          }
+        prepare: (h) => {
+          const items = h.texts();
           const title = items.find((i) => i.text === 'Accounts');
           const plaid401kSub = items.find((i) => i.text.includes('6666') && i.r.top > 900);
           const plaidIra = items.find((i) => i.text === 'Plaid IRA');
@@ -730,25 +549,8 @@ async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
         height: 1400,
         expectSvg: false,
         extraMs: 600,
-        prepare: async () => {
-          const items = [];
-          const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-          let n;
-          while ((n = w.nextNode())) {
-            const t = n.textContent?.trim();
-            if (!t || !n.parentElement) continue;
-            const r = n.parentElement.getBoundingClientRect();
-            if (r.width > 0 && r.height > 0 && r.left >= 243) items.push({ text: t, el: n.parentElement, r });
-          }
-          const findCard = (el) => {
-            let cur = el;
-            while (cur && cur.parentElement) {
-              const cs = getComputedStyle(cur);
-              if (parseFloat(cs.borderRadius) >= 12 && cur.getBoundingClientRect().width > 350) return cur;
-              cur = cur.parentElement;
-            }
-            return el;
-          };
+        prepare: async (h) => {
+          const items = h.texts();
           // Keep the 4 StatTiles, Runway meter, and the top "Where your cash is" card (hiding suggestions so height balances Investments).
           const emergencyTile = items.find((i) => i.text === 'Emergency cash');
           const waysHead = items.find((i) => i.text === 'Ways to put your cash to work');
@@ -757,17 +559,9 @@ async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
             while (sec && sec.children.length < 4) sec = sec.parentElement;
             if (sec) sec.style.display = 'none';
           }
-          await new Promise((r) => setTimeout(r, 80));
-          const itemsAfter = [];
-          const w2 = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-          while ((n = w2.nextNode())) {
-            const t = n.textContent?.trim();
-            if (!t || !n.parentElement) continue;
-            const r = n.parentElement.getBoundingClientRect();
-            if (r.width > 0 && r.height > 0 && r.left >= 243) itemsAfter.push({ text: t, el: n.parentElement, r });
-          }
-          const whereHead = itemsAfter.find((i) => i.text === 'Where your cash is');
-          const whereCard = whereHead ? findCard(whereHead.el) : null;
+          await h.sleep(80);
+          const whereHead = h.texts().find((i) => i.text === 'Where your cash is');
+          const whereCard = whereHead ? h.findCard(whereHead.el) : null;
           const yStart = Math.max(0, Math.round(emergencyTile.r.top) - 36);
           const yEnd = Math.round(whereCard ? Math.min(whereCard.getBoundingClientRect().top + 150, whereCard.getBoundingClientRect().bottom + 18) : yStart + 505);
           return { x: 248, y: yStart, width: 1192, height: Math.max(480, yEnd - yStart) };
@@ -780,30 +574,13 @@ async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
         height: 1400,
         expectSvg: true,
         extraMs: 600,
-        prepare: () => {
-          const items = [];
-          const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-          let n;
-          while ((n = w.nextNode())) {
-            const t = n.textContent?.trim();
-            if (!t || !n.parentElement) continue;
-            const r = n.parentElement.getBoundingClientRect();
-            if (r.width > 0 && r.height > 0 && r.left >= 243) items.push({ text: t, el: n.parentElement, r });
-          }
-          const findCard = (el) => {
-            let cur = el;
-            while (cur && cur.parentElement) {
-              const cs = getComputedStyle(cur);
-              if (parseFloat(cs.borderRadius) >= 12 && cur.getBoundingClientRect().width > 350) return cur;
-              cur = cur.parentElement;
-            }
-            return el;
-          };
+        prepare: (h) => {
+          const items = h.texts();
           const totalTile = items.find((i) => i.text === 'Total invested');
           const allocHead = items.find((i) => i.text === 'Asset allocation');
           const acctsHead = items.find((i) => i.text === 'Your accounts');
-          const allocCard = findCard(allocHead.el);
-          const acctsCard = findCard(acctsHead.el);
+          const allocCard = h.findCard(allocHead.el);
+          const acctsCard = h.findCard(acctsHead.el);
           const yStart = Math.max(0, Math.round(totalTile.r.top) - 36);
           const yEnd = Math.round(Math.max(allocCard.getBoundingClientRect().bottom, acctsCard.getBoundingClientRect().bottom)) + 24;
           return { x: 248, y: yStart, width: 1192, height: yEnd - yStart };
@@ -816,29 +593,8 @@ async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
         height: 3600,
         expectSvg: false,
         extraMs: 600,
-        prepare: async () => {
-          const texts = () => {
-            const out = [];
-            const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-            let n;
-            while ((n = w.nextNode())) {
-              const t = n.textContent?.trim();
-              if (!t || !n.parentElement) continue;
-              const r = n.parentElement.getBoundingClientRect();
-              if (r.width > 0 && r.height > 0 && r.left >= 243) out.push({ text: t, el: n.parentElement, r });
-            }
-            return out;
-          };
-          const findCard = (el) => {
-            let cur = el;
-            while (cur && cur.parentElement) {
-              const cs = getComputedStyle(cur);
-              if (parseFloat(cs.borderRadius) >= 12 && cur.getBoundingClientRect().width > 350) return cur;
-              cur = cur.parentElement;
-            }
-            return el;
-          };
-          const items = texts();
+        prepare: async (h) => {
+          const items = h.texts();
           const checklistHead = items.find((i) => i.text === 'Checklist');
           const accountsHead = items.filter((i) => i.text === 'Accounts and policies').at(-1);
           const docsHead = items.find((i) => i.text === 'Documents and trusts');
@@ -846,10 +602,10 @@ async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
           const packetHead = items.filter((i) => i.text === 'Family packet').at(-1);
 
           // Trim intermediate cards and lower target groups so Checklist, missing beneficiaries, and Family packet fit cleanly.
-          if (docsHead) findCard(docsHead.el).style.display = 'none';
-          if (contactsHead) findCard(contactsHead.el).style.display = 'none';
+          if (docsHead) h.findCard(docsHead.el).style.display = 'none';
+          if (contactsHead) h.findCard(contactsHead.el).style.display = 'none';
           if (accountsHead) {
-            const acCard = findCard(accountsHead.el);
+            const acCard = h.findCard(accountsHead.el);
             for (const ch of [...acCard.children]) {
               const t = ch.innerText || '';
               if (t.includes('Bank accounts') || t.includes('Property') || t.includes('Leave them to my will')) {
@@ -857,10 +613,10 @@ async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
               }
             }
           }
-          await new Promise((r) => setTimeout(r, 100));
+          await h.sleep(100);
 
-          const yStart = Math.max(0, Math.round(findCard(checklistHead.el).getBoundingClientRect().top) - 18);
-          const yEnd = Math.round(findCard(packetHead.el).getBoundingClientRect().bottom) + 18;
+          const yStart = Math.max(0, Math.round(h.findCard(checklistHead.el).getBoundingClientRect().top) - 18);
+          const yEnd = Math.round(h.findCard(packetHead.el).getBoundingClientRect().bottom) + 18;
           return { x: 248, y: yStart, width: 1192, height: yEnd - yStart };
         },
       },
@@ -871,58 +627,9 @@ async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
         height: 2400,
         expectSvg: true,
         extraMs: 900,
-        prepare: async () => {
-          const texts = () => {
-            const out = [];
-            const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-            let n;
-            while ((n = w.nextNode())) {
-              const t = n.textContent?.trim();
-              if (!t || !n.parentElement) continue;
-              const r = n.parentElement.getBoundingClientRect();
-              if (r.width > 0 && r.height > 0 && r.left >= 243) out.push({ text: t, el: n.parentElement, r });
-            }
-            return out;
-          };
-          const findCard = (el, minWidth = 350) => {
-            let cur = el;
-            while (cur && cur.parentElement) {
-              const cs = getComputedStyle(cur);
-              if (parseFloat(cs.borderRadius) >= 12 && parseFloat(cs.borderTopWidth) >= 1 && cur.getBoundingClientRect().width > minWidth) {
-                return cur;
-              }
-              cur = cur.parentElement;
-            }
-            return el;
-          };
-
-          for (let i = 0; i < 25; i++) {
-            const items = texts();
-            if (items.some((x) => x.text.startsWith('Projected at')) && items.some((x) => x.text === 'Plan inputs')) break;
-            await new Promise((r) => setTimeout(r, 150));
-          }
-
-          let items = texts();
-          const simpleTab = items.find((i) => i.el.closest('[role="tab"]')?.textContent?.trim() === 'Simple');
-          const inputsHead = items.find((i) => i.text === 'Plan inputs');
-          const bar = findCard(simpleTab.el, 800);
-          const tray = findCard(inputsHead.el, 350);
-          const leftCol = tray.previousElementSibling;
-
-          if (tray.getBoundingClientRect().bottom - leftCol.getBoundingClientRect().bottom > 180) {
-            const leversBtn = items.find((i) => i.text === 'Explore levers');
-            if (leversBtn) {
-              (leversBtn.el.closest('[role="button"]') || leversBtn.el).click();
-              await new Promise((r) => setTimeout(r, 350));
-            }
-          }
-
-          const barRect = bar.getBoundingClientRect();
-          const trayRect = tray.getBoundingClientRect();
-          const leftRect = leftCol.getBoundingClientRect();
-          const yStart = Math.max(0, Math.round(barRect.top) - 12);
-          const yEnd = Math.round(Math.max(leftRect.bottom, trayRect.bottom)) + 24;
-          return { x: 248, y: yStart, width: 1272, height: yEnd - yStart };
+        prepare: async (h) => {
+          await h.waitRetirement();
+          return h.clipRetirement('Simple');
         },
       },
       {
@@ -932,52 +639,11 @@ async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
         height: 2600,
         expectSvg: true,
         extraMs: 900,
-        prepare: async () => {
-          const texts = () => {
-            const out = [];
-            const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-            let n;
-            while ((n = w.nextNode())) {
-              const t = n.textContent?.trim();
-              if (!t || !n.parentElement) continue;
-              const r = n.parentElement.getBoundingClientRect();
-              if (r.width > 0 && r.height > 0 && r.left >= 243) out.push({ text: t, el: n.parentElement, r });
-            }
-            return out;
-          };
-          const findCard = (el, minWidth = 350) => {
-            let cur = el;
-            while (cur && cur.parentElement) {
-              const cs = getComputedStyle(cur);
-              if (parseFloat(cs.borderRadius) >= 12 && parseFloat(cs.borderTopWidth) >= 1 && cur.getBoundingClientRect().width > minWidth) {
-                return cur;
-              }
-              cur = cur.parentElement;
-            }
-            return el;
-          };
-
-          for (let i = 0; i < 25; i++) {
-            const items = texts();
-            if (items.some((x) => x.text.startsWith('Projected at')) && items.some((x) => x.text === 'Plan inputs')) break;
-            await new Promise((r) => setTimeout(r, 150));
-          }
-
-          let items = texts();
-          const detailedTab = items.find((i) => i.el.closest('[role="tab"]')?.textContent?.trim() === 'Detailed');
-          if (detailedTab) {
-            (detailedTab.el.closest('[role="tab"]') || detailedTab.el).click();
-            await new Promise((r) => setTimeout(r, 450));
-          }
-
-          items = texts();
-          const cashFlowTab = items.find((i) => i.el.closest('[role="tab"]')?.textContent?.trim() === 'Cash flow');
-          if (cashFlowTab) {
-            (cashFlowTab.el.closest('[role="tab"]') || cashFlowTab.el).click();
-            await new Promise((r) => setTimeout(r, 450));
-          }
-
-          items = texts();
+        prepare: async (h) => {
+          await h.waitRetirement();
+          await h.clickTab('Detailed');
+          await h.clickTab('Cash flow');
+          const items = h.texts();
           const unsaved = items.find((i) => i.text.includes('Unsaved changes'));
           if (unsaved) {
             let cur = unsaved.el;
@@ -989,34 +655,10 @@ async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
               cur = cur.parentElement;
             }
           }
-
           const extraCardHead = items.find((i) => i.text === 'Tax location & future contributions');
-          if (extraCardHead) {
-            findCard(extraCardHead.el, 350).style.display = 'none';
-          }
-          await new Promise((r) => setTimeout(r, 150));
-
-          items = texts();
-          const detailedBtn = items.find((i) => i.el.closest('[role="tab"]')?.textContent?.trim() === 'Detailed');
-          const inputsHead = items.find((i) => i.text === 'Plan inputs');
-          const bar = findCard(detailedBtn.el, 800);
-          const tray = findCard(inputsHead.el, 350);
-          const leftCol = tray.previousElementSibling;
-
-          if (tray.getBoundingClientRect().bottom - leftCol.getBoundingClientRect().bottom > 180) {
-            const leversBtn = items.find((i) => i.text === 'Explore levers');
-            if (leversBtn) {
-              (leversBtn.el.closest('[role="button"]') || leversBtn.el).click();
-              await new Promise((r) => setTimeout(r, 350));
-            }
-          }
-
-          const barRect = bar.getBoundingClientRect();
-          const trayRect = tray.getBoundingClientRect();
-          const leftRect = leftCol.getBoundingClientRect();
-          const yStart = Math.max(0, Math.round(barRect.top) - 12);
-          const yEnd = Math.round(Math.max(leftRect.bottom, trayRect.bottom)) + 24;
-          return { x: 248, y: yStart, width: 1272, height: yEnd - yStart };
+          if (extraCardHead) h.findCard(extraCardHead.el, 350, true).style.display = 'none';
+          await h.sleep(150);
+          return h.clipRetirement('Detailed');
         },
       },
       {
@@ -1080,15 +722,11 @@ async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
         height: 1800,
         expectSvg: false,
         extraMs: 600,
-        prepare: async () => {
-          const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-          let n, emNode = null, endNode = null, lookupNode = null;
-          while ((n = w.nextNode())) {
-            const t = n.textContent || '';
-            if (t.trim() === 'Emergency fund') emNode = n.parentElement;
-            if (t.includes('compare if you’d like') || t.includes("compare if you'd like")) endNode = n.parentElement;
-            if (t.includes('Checked recurring payments')) lookupNode = n.parentElement;
-          }
+        prepare: async (h) => {
+          const items = h.texts(null);
+          const emNode = items.filter((i) => i.text === 'Emergency fund').at(-1)?.el ?? null;
+          const endNode = items.filter((i) => i.raw.includes('compare if you’d like') || i.raw.includes("compare if you'd like")).at(-1)?.el ?? null;
+          const lookupNode = items.filter((i) => i.raw.includes('Checked recurring payments')).at(-1)?.el ?? null;
           if (lookupNode) lookupNode.style.display = 'none';
           let emBlock = emNode;
           while (emBlock.parentElement && emBlock.parentElement.children.length < 5) emBlock = emBlock.parentElement;
@@ -1099,7 +737,7 @@ async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
           }
           let endBlock = endNode || mdRoot.lastElementChild;
           while (endBlock.parentElement && endBlock.parentElement !== mdRoot) endBlock = endBlock.parentElement;
-          await new Promise((r) => setTimeout(r, 100));
+          await h.sleep(100);
           const topRect = emBlock.getBoundingClientRect();
           const botRect = endBlock.getBoundingClientRect();
           const yStart = Math.max(0, Math.round(topRect.top) - 22);
@@ -1115,22 +753,9 @@ async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
         expectSvg: true,
         extraMs: 600,
         interceptPhoneSettings: true,
-        prepare: () => {
-          const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-          let n, headEl = null;
-          while ((n = w.nextNode())) {
-            if (n.textContent?.trim() === 'Phone access' && n.parentElement) {
-              headEl = n.parentElement;
-              break;
-            }
-          }
-          let card = headEl;
-          while (card && card.parentElement) {
-            const cs = getComputedStyle(card);
-            if (parseFloat(cs.borderRadius) >= 12 && card.getBoundingClientRect().width > 350) break;
-            card = card.parentElement;
-          }
-          const r = card.getBoundingClientRect();
+        prepare: (h) => {
+          const headEl = h.texts(null).find((i) => i.text === 'Phone access')?.el ?? null;
+          const r = h.findCard(headEl).getBoundingClientRect();
           return { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) };
         },
       },
@@ -1143,18 +768,11 @@ async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
         expectSvg: true,
         extraMs: 600,
         interceptNetWorth: true,
-        prepare: async () => {
-          const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-          let n, hideBtn = null;
-          while ((n = w.nextNode())) {
-            if (n.textContent?.trim() === 'Hide' && n.parentElement) {
-              hideBtn = n.parentElement;
-              break;
-            }
-          }
+        prepare: async (h) => {
+          const hideBtn = h.texts(null).find((i) => i.text === 'Hide')?.el ?? null;
           if (hideBtn) {
             hideBtn.click();
-            await new Promise((r) => setTimeout(r, 350));
+            await h.sleep(350);
           }
           return { x: 0, y: 0, width: 390, height: 844 };
         },
@@ -1168,7 +786,12 @@ async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
 
     for (const spec of activeSpecs) {
       const url = `${DEMO_SHOTS.has(spec.name) ? urls.demo : urls.sandbox}${spec.path}`;
-      const buf = await captureShot(cdp, { ...spec, url });
+      const buf = await capturePage(cdp, {
+        ...spec,
+        url,
+        initScript: buildInitScript(spec),
+        prepareExpression: `(${spec.prepare.toString()})(${BROWSER_HELPERS})`,
+      });
       const outPath = join(imagesDir, spec.name);
       writeFileSync(outPath, buf);
       const docsPath = join(docsImagesDir, spec.name);

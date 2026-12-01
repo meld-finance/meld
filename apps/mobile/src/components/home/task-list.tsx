@@ -1,3 +1,4 @@
+import { daysBetween } from '@meld/shared';
 import { router, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
@@ -9,15 +10,13 @@ import { Spacing } from '@/constants/theme';
 import { useAccents } from '@/hooks/use-accents';
 import { useStartChat } from '@/hooks/use-start-chat';
 import { useTheme } from '@/hooks/use-theme';
-import { formatDate, formatWholeCurrency } from '@/lib/format';
-import { AREAS, daysBetween, type Task } from '@/lib/home';
+import { countdown, formatDate, formatWholeCurrency } from '@/lib/format';
+import { AREAS, type Task } from '@/lib/home';
 import { useDismissAlert, useSetChecklistDone } from '@/lib/queries';
 
 const COLLAPSED = 4;
 
 type Filter = 'all' | 'urgent' | 'moves' | 'tax';
-
-const countdown = (days: number) => (days < 0 ? 'past due' : days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`);
 
 /** Alerts and high-leverage financial moves across Meld, sorted by urgency and dollar impact. */
 export function TaskList({ tasks, today, loading, style }: { tasks: Task[]; today: string; loading: boolean; style?: ViewStyle }) {

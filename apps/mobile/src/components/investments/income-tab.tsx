@@ -1,12 +1,14 @@
 import { bondPositions, type InvestmentIncome, type InvestmentsSummary } from '@meld/shared';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { BondsCard } from '@/components/investments/bonds-card';
 import { Segmented } from '@/components/cashflow/segmented';
+import { niceMax } from '@/components/charts/scale';
+import { StackedColumnChart } from '@/components/charts/stacked-columns';
 import { InsightCallout, StatTile, TabHeading, TileRow } from '@/components/investments/common';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
@@ -19,14 +21,6 @@ type Range = '12m' | 'ytd' | '24m';
 
 const PLOT_HEIGHT = 200;
 const BAR_MAX = 28;
-const GAP = 2;
-
-/** A step of 1, 2, 2.5 or 5 × 10ⁿ so the half-way gridline lands on a round number. */
-function niceMax(max: number): number {
-  if (max <= 0) return 1;
-  const mag = 10 ** Math.floor(Math.log10(max));
-  return [1, 2, 2.5, 5, 10].find((s) => s * mag >= max)! * mag;
-}
 
 export function IncomeTab({ income, summary }: { income: InvestmentIncome; summary: InvestmentsSummary }) {
   const { ytd, previousYtd, trailing12 } = income;
@@ -232,62 +226,25 @@ function IncomeOverTime({ income, style }: { income: InvestmentIncome; style?: o
         )}
       </View>
 
-      <View style={styles.plotRow}>
-        <View style={[styles.yAxis, { height: PLOT_HEIGHT }]}>
-          {[scale, scale / 2, 0].map((t) => (
-            <ThemedText key={t} type="small" style={{ color: viz.muted }}>
-              {t ? formatCompactCurrency(t) : '$0'}
-            </ThemedText>
-          ))}
-        </View>
-        <View style={[styles.plot, { height: PLOT_HEIGHT }]}>
-          <View style={[styles.grid, { top: 0, backgroundColor: viz.grid }]} />
-          <View style={[styles.grid, { top: PLOT_HEIGHT / 2, backgroundColor: viz.grid }]} />
-          <View style={styles.columnsPlot}>
-            {bars.map((b, i) => (
-              <Pressable
-                key={b.month}
-                style={styles.column}
-                onHoverIn={() => setActive(i)}
-                onHoverOut={() => setActive(null)}
-                onPressIn={() => setActive(i)}
-                accessibilityLabel={`${formatMonth(b.month, true)}: ${formatCurrency(b.total)}, ${formatCurrency(b.reinvested)} reinvested`}>
-                <View style={[styles.stack, active !== null && active !== i && styles.dimmed]}>
-                  {b.paidOut > 0 && (
-                    <View
-                      style={[styles.top, { height: Math.max((b.paidOut / scale) * PLOT_HEIGHT - GAP, 1), backgroundColor: colors.paidOut }]}
-                    />
-                  )}
-                  {b.reinvested > 0 && (
-                    <View
-                      style={[
-                        b.paidOut > 0 ? undefined : styles.top,
-                        { height: Math.max((b.reinvested / scale) * PLOT_HEIGHT - GAP, 1), backgroundColor: colors.reinvested },
-                      ]}
-                    />
-                  )}
-                </View>
-              </Pressable>
-            ))}
-          </View>
-          <View style={[styles.baseline, { backgroundColor: viz.axis }]} />
-        </View>
-      </View>
-      <View style={styles.plotRow}>
-        <View style={styles.yAxis} />
-        <View style={styles.xLabels}>
-          {bars.map((b, i) => (
-            <View key={b.month} style={styles.xLabel}>
-              {/* Every other label when there are too many to fit. */}
-              {(bars.length <= 12 || i % 2 === bars.length % 2) && (
-                <ThemedText type="small" style={[styles.xText, { color: viz.muted }]}>
-                  {formatMonth(b.month)}
-                </ThemedText>
-              )}
-            </View>
-          ))}
-        </View>
-      </View>
+      <StackedColumnChart
+        plotHeight={PLOT_HEIGHT}
+        barMax={BAR_MAX}
+        stackPadHorizontal={Spacing.one}
+        ticks={[scale, scale / 2, 0].map((t) => (t ? formatCompactCurrency(t) : '$0'))}
+        active={active}
+        onActiveChange={setActive}
+        columns={bars.map((b, i) => ({
+          key: b.month,
+          denom: scale,
+          segments: [
+            { key: 'paidOut', value: b.paidOut, color: colors.paidOut },
+            { key: 'reinvested', value: b.reinvested, color: colors.reinvested },
+          ],
+          // Every other label when there are too many to fit.
+          labelTop: bars.length <= 12 || i % 2 === bars.length % 2 ? formatMonth(b.month) : '',
+          accessibilityLabel: `${formatMonth(b.month, true)}: ${formatCurrency(b.total)}, ${formatCurrency(b.reinvested)} reinvested`,
+        }))}
+      />
       {total === 0 && (
         <ThemedText type="small" themeColor="textSecondary">
           No dividends or interest in this period. Income appears when your institution reports investment transactions.
@@ -336,17 +293,4 @@ const styles = StyleSheet.create({
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
   swatch: { width: 10, height: 10, borderRadius: 2 },
   numeric: { fontVariant: ['tabular-nums'] },
-  plotRow: { flexDirection: 'row', gap: Spacing.two },
-  yAxis: { width: 44, justifyContent: 'space-between', alignItems: 'flex-end' },
-  plot: { flex: 1, justifyContent: 'flex-end' },
-  grid: { position: 'absolute', left: 0, right: 0, height: StyleSheet.hairlineWidth },
-  baseline: { height: 1 },
-  columnsPlot: { ...StyleSheet.absoluteFill, flexDirection: 'row' },
-  column: { flex: 1, alignItems: 'center', justifyContent: 'flex-end' },
-  stack: { width: '100%', maxWidth: BAR_MAX + Spacing.one * 2, paddingHorizontal: Spacing.one, gap: GAP },
-  dimmed: { opacity: 0.4 },
-  top: { borderTopLeftRadius: 4, borderTopRightRadius: 4 },
-  xLabels: { flex: 1, flexDirection: 'row' },
-  xLabel: { flex: 1, alignItems: 'center' },
-  xText: { fontSize: 12, lineHeight: 16 },
 });

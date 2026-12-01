@@ -6,8 +6,8 @@ import { InstitutionAvatar } from '@/components/accounts/institution-avatar';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Chip } from '@/components/chip';
+import { Field, Input, Row } from '@/components/form-fields';
 import { InsightCallout, StatTile, TabHeading, TileRow } from '@/components/investments/common';
-import { Field, Input, Row } from '@/components/plan/profile-tab';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
@@ -316,7 +316,7 @@ function SettingsCard({ plan }: { plan: CashPlan }) {
       {open && (
         <>
           <Row>
-            <Field label="Months of spending to keep" invalid={bad.emergencyMonths}>
+            <Field label="Months of spending to keep" invalid={bad.emergencyMonths} flex>
               <View style={styles.targetRow}>
                 {TARGETS.map((m) => (
                   <Chip
@@ -337,7 +337,7 @@ function SettingsCard({ plan }: { plan: CashPlan }) {
                 />
               </View>
             </Field>
-            <Field label="Monthly spending" invalid={bad.monthlySpending}>
+            <Field label="Monthly spending" invalid={bad.monthlySpending} flex>
               <Input
                 value={monthly}
                 onChangeText={setMonthly}
@@ -346,7 +346,7 @@ function SettingsCard({ plan }: { plan: CashPlan }) {
                 inputMode="decimal"
               />
             </Field>
-            <Field label="High-yield rate to compare against (%)" invalid={bad.benchmarkApyPercent}>
+            <Field label="High-yield rate to compare against (%)" invalid={bad.benchmarkApyPercent} flex>
               <Input
                 value={benchmarkText}
                 onChangeText={setBenchmarkText}

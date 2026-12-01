@@ -1,7 +1,6 @@
-import { isChatImageMimeType, type KeyTestResult, type PropertyEstimate, type SecurityProfile, type VehicleDetails, type VehicleEstimate } from '@meld/shared';
+import { isChatImageMimeType, type KeyTestResult } from '@meld/shared';
 import { z } from 'zod';
 import {
-  attachmentMeta,
   DEFAULT_ATTACHMENT_PROMPT,
   formatTextAttachment,
   omittedAttachmentNote,
@@ -9,23 +8,17 @@ import {
   type ResolvedAttachment,
 } from '../lib/chat-attachments';
 import { HttpError } from '../lib/http';
-import { localDate } from '../lib/networth';
-import { MAX_TOOL_ROUNDS, runTool, toolLabel, toToolJsonSchema, type ChatTool } from './chat-tools';
-import { EQUITY_EXTRACTION_PROMPT, EquityExtractionSchema, normalizeEquityExtraction } from './equity-extraction';
-import { EXTRACTION_PROMPT, ExtractionSchema, normalizeExtraction } from './insurance-extraction';
-import { normalizeValuation, valuationPrompt, ValuationSchema } from './property-valuation';
-import type {
-  AIProvider,
-  ChatModelInfo,
-  ChatTurnInput,
-  ChatTurnResult,
-  ExtractedEquityGrant,
-  ExtractedPolicy,
-  StoredChatMessage,
-} from './provider';
-import { normalizeProfiles, ProfilesSchema, profilesPrompt, type SecurityDescription } from './security-profiles';
+import { BaseAIProvider } from './base-provider';
+import {
+  initialStoredUserMessage,
+  parseToolArguments,
+  replayStoredMessage,
+  runChatToolLoop,
+  toOpenAiToolDefinition,
+} from './chat-runner';
+import { toolLabel } from './chat-tools';
+import type { ChatModelInfo, ChatTurnInput, ChatTurnResult, StoredChatMessage } from './provider';
 import { readEvents } from './sse';
-import { normalizeVehicleValuation, vehicleValuationPrompt, VehicleValuationSchema } from './vehicle-valuation';
 
 const PROVIDER = 'openrouter';
 export const OPENROUTER_API = 'https://openrouter.ai/api/v1';
@@ -137,10 +130,6 @@ export function extractJson(text: string): unknown {
   }
 }
 
-function toToolDefinition(t: ChatTool) {
-  return { type: 'function', function: { name: t.name, description: t.description, parameters: toToolJsonSchema(t.input) } };
-}
-
 function hasBinaryAttachment(m: StoredChatMessage): boolean {
   const isBinary = (mimeType: string) => isChatImageMimeType(mimeType) || mimeType === 'application/pdf';
   return (
@@ -189,31 +178,17 @@ function buildOpenRouterUserMessage(
 
 /** Earlier turns from another provider are replayed as plain text; user messages with attachments are hydrated. */
 function toMessages(m: StoredChatMessage, inputs?: string[]): { messages: Message[]; hasPdf: boolean } {
-  if (m.role === 'user' && m.content.display !== null) {
-    const hasAttachments = (m.content.display.attachments?.length ?? 0) > 0 || (m.attachments?.length ?? 0) > 0;
-    if (hasAttachments) {
-      const built = buildOpenRouterUserMessage(
-        m.content.display.text,
-        resolveTurnAttachments(m.content.display.attachments, m.attachments),
-        inputs,
-      );
-      return { messages: [built.message], hasPdf: built.hasPdf };
-    }
-  }
-  if (m.content.provider === PROVIDER) return { messages: m.content.native as Message[], hasPdf: false };
-  return {
-    messages: m.content.display?.text ? [{ role: m.role, content: m.content.display.text }] : [],
-    hasPdf: false,
-  };
-}
-
-function parseArguments(args: string): unknown {
-  if (!args) return {};
-  try {
-    return JSON.parse(args);
-  } catch {
-    return args;
-  }
+  let hasPdf = false;
+  const messages = replayStoredMessage(m, PROVIDER, {
+    onAttachments: (text, resolved) => {
+      const built = buildOpenRouterUserMessage(text, resolved, inputs);
+      hasPdf = built.hasPdf;
+      return [built.message];
+    },
+    onNative: (native) => native as Message[],
+    onOther: (role, display) => (display?.text ? [{ role, content: display.text }] : []),
+  });
+  return { messages, hasPdf };
 }
 
 /** Streamed reasoning arrives in pieces; pieces with the same index are one block, joined in order. */
@@ -247,7 +222,7 @@ export type OpenRouterTaskModels = {
  * Meld's AI features through OpenRouter: one API key for Gemini, GPT, Claude and many
  * other models. Ask Meld uses `models`; the other features use `tasks`.
  */
-export class OpenRouterProvider implements AIProvider {
+export class OpenRouterProvider extends BaseAIProvider {
   readonly name = PROVIDER;
   private catalog: { at: number; models: Map<string, CatalogModel> } | null = null;
   /** Models that rejected the reasoning setting, so it's left off for them. */
@@ -257,7 +232,9 @@ export class OpenRouterProvider implements AIProvider {
     private apiKey: string,
     private models: string[],
     private tasks: OpenRouterTaskModels = { model: models[0] ?? '', lookupModel: models[0] ?? '' },
-  ) {}
+  ) {
+    super();
+  }
 
   /** The chosen models that exist and can call tools, named as OpenRouter names them. */
   async listChatModels(): Promise<ChatModelInfo[]> {
@@ -285,55 +262,21 @@ export class OpenRouterProvider implements AIProvider {
     }
   }
 
-  async extractInsurancePolicy(pdf: Buffer): Promise<ExtractedPolicy> {
-    const raw = await this.readPdfStructured(
-      'policy.pdf',
-      pdf,
-      EXTRACTION_PROMPT,
-      ExtractionSchema,
-      'policy',
-      'Couldn’t read policy details from this document. Enter them by hand instead.',
-    );
-    return normalizeExtraction(raw);
-  }
-
-  async extractEquityGrantFromPdf(pdf: Buffer): Promise<ExtractedEquityGrant> {
-    const raw = await this.readPdfStructured(
-      'grant.pdf',
-      pdf,
-      EQUITY_EXTRACTION_PROMPT,
-      EquityExtractionSchema,
-      'equity_grant',
-      'Couldn’t read RSU grant details from this document. Enter them by hand instead.',
-    );
-    return normalizeEquityExtraction(raw);
-  }
-
-  async extractEquityGrantFromText(text: string): Promise<ExtractedEquityGrant> {
-    const content: ContentPart[] = [{ type: 'text', text: `${EQUITY_EXTRACTION_PROMPT}\n\n---\n\n${text}` }];
-    const raw = await this.structured(
-      this.tasks.lookupModel,
-      content,
-      EquityExtractionSchema,
-      'equity_grant',
-      'parse this vesting schedule',
-    ).catch((err) => {
-      if (err instanceof HttpError && err.statusCode === 422 && !/declined/.test(err.message)) {
-        throw new HttpError(422, 'Couldn’t read a vesting schedule from that text. Enter the grant by hand instead.');
-      }
-      throw err;
-    });
-    return normalizeEquityExtraction(raw);
-  }
-
-  private async readPdfStructured<T>(
-    filename: string,
-    pdf: Buffer,
-    prompt: string,
-    schema: z.ZodType<T>,
-    schemaName: string,
-    fallbackError: string,
-  ): Promise<T> {
+  protected async runPdfStructured<T>({
+    filename,
+    pdf,
+    prompt,
+    schema,
+    schemaName,
+    fallbackError,
+  }: {
+    filename: string;
+    pdf: Buffer;
+    prompt: string;
+    schema: z.ZodType<T>;
+    schemaName: string;
+    fallbackError: string;
+  }): Promise<T> {
     const model = this.tasks.model;
     const catalog = await this.loadCatalog();
     const inputs = catalog?.get(model)?.architecture?.input_modalities;
@@ -354,31 +297,26 @@ export class OpenRouterProvider implements AIProvider {
     });
   }
 
-  async estimatePropertyValue(address: string): Promise<PropertyEstimate> {
-    const raw = await this.searchAndParse(valuationPrompt(address, localDate()), ValuationSchema, 'valuation', 'look up this address');
-    const result = normalizeValuation(raw, address);
-    if (!('value' in result)) throw new HttpError(422, result.warnings.join(' '));
-    return result;
-  }
-
-  async estimateVehicleValue(vehicle: VehicleDetails): Promise<VehicleEstimate> {
-    const prompt = vehicleValuationPrompt(vehicle, localDate());
-    const raw = await this.searchAndParse(prompt, VehicleValuationSchema, 'vehicle_valuation', 'look up this vehicle');
-    const result = normalizeVehicleValuation(raw);
-    if (!('value' in result)) throw new HttpError(422, result.warnings.join(' '));
-    return result;
-  }
-
-  async profileSecurities(securities: SecurityDescription[]): Promise<(SecurityProfile | null)[]> {
-    // Fund make-up is reference knowledge; no search needed for approximate weights.
-    const content: ContentPart[] = [{ type: 'text', text: profilesPrompt(securities) }];
-    const raw = await this.structured(this.tasks.lookupModel, content, ProfilesSchema, 'profiles', 'look up these holdings').catch((err) => {
+  protected runTextStructured<T>({
+    prompt,
+    schema,
+    schemaName,
+    task,
+    fallbackError,
+  }: {
+    prompt: string;
+    schema: z.ZodType<T>;
+    schemaName: string;
+    task: string;
+    fallbackError: string;
+  }): Promise<T> {
+    const content: ContentPart[] = [{ type: 'text', text: prompt }];
+    return this.structured(this.tasks.lookupModel, content, schema, schemaName, task).catch((err) => {
       if (err instanceof HttpError && err.statusCode === 422 && !/declined/.test(err.message)) {
-        throw new HttpError(422, 'Couldn’t work out what these holdings contain. Try again later.');
+        throw new HttpError(422, fallbackError);
       }
       throw err;
     });
-    return normalizeProfiles(raw, securities.length);
   }
 
   /**
@@ -386,7 +324,7 @@ export class OpenRouterProvider implements AIProvider {
    * output (not every provider allows both), so the model writes JSON and Meld checks it; an
    * answer that doesn't parse is turned into structured output by a second, search-free request.
    */
-  private async searchAndParse<T>(prompt: string, schema: z.ZodType<T>, schemaName: string, task: string): Promise<T> {
+  protected async searchAndParse<T>(prompt: string, schema: z.ZodType<T>, schemaName: string, task: string): Promise<T> {
     const model = this.tasks.lookupModel;
     const text = `${prompt}\n\n${SEARCH_ADDENDUM}\n${JSON.stringify(strictJsonSchema(schema))}`;
     // `native` keeps searches with the model's provider (no third-party search engine), and
@@ -475,8 +413,7 @@ export class OpenRouterProvider implements AIProvider {
   }
 
   async chat({ model, system, snapshot, history, userText, attachments, tools, onEvent, signal }: ChatTurnInput): Promise<ChatTurnResult> {
-    const toolDefs = tools.map(toToolDefinition);
-    const toolsByName = new Map(tools.map((t) => [t.name, t]));
+    const toolDefs = tools.map(toOpenAiToolDefinition);
     const needsCatalog =
       (attachments ?? []).some((a) => isChatImageMimeType(a.mimeType) || a.mimeType === 'application/pdf') ||
       history.some(hasBinaryAttachment);
@@ -498,99 +435,95 @@ export class OpenRouterProvider implements AIProvider {
     }
     const current = buildOpenRouterUserMessage(userText, resolveTurnAttachments(undefined, attachments), inputs);
     usesPdf ||= current.hasPdf;
-    const storedUserMessage: Message = { role: 'user', content: userText };
-    const meta = attachmentMeta(attachments);
     const messages: Message[] = [{ role: 'system', content: `${system}\n\n${snapshot}` }, ...historyMessages, current.message];
-    const stored: StoredChatMessage[] = [
-      {
-        role: 'user',
-        content: {
-          provider: PROVIDER,
-          native: [storedUserMessage],
-          display: { text: userText, lookups: [], ...(meta.length ? { attachments: meta } : {}) },
-        },
+
+    return runChatToolLoop({
+      provider: PROVIDER,
+      tools,
+      initialUserMessage: initialStoredUserMessage(PROVIDER, [{ role: 'user', content: userText }], userText, attachments),
+      onEvent,
+      runStep: async ({ step, toolsByName, emitText }) => {
+        const baseBody = {
+          model,
+          messages,
+          tools: toolDefs,
+          stream: true,
+          provider: PRIVACY,
+          // `native` hands PDFs directly to the model rather than routing through a third-party OCR service.
+          ...(usesPdf ? { plugins: [{ id: 'file-parser', pdf: { engine: 'native' } }] } : {}),
+        };
+        const tuned = !this.noReasoning.has(model);
+        let res = await this.post(tuned ? { ...baseBody, reasoning: { effort: 'low' } } : baseBody, signal);
+        if (res.status === 400 && tuned) {
+          this.noReasoning.add(model);
+          res = await this.post(baseBody, signal);
+        }
+        if (!res.ok) {
+          const error = ((await res.json().catch(() => null)) as { error?: ApiError } | null)?.error;
+          throw apiError(res.status, error, model);
+        }
+
+        let text = '';
+        const calls: ToolCall[] = [];
+        const reasoning: ReasoningDetail[] = [];
+        let finish: string | null = null;
+        for await (const chunk of readEvents<Chunk>(res.body!)) {
+          if (chunk.error) throw apiError(typeof chunk.error.code === 'number' ? chunk.error.code : undefined, chunk.error, model);
+          const choice = chunk.choices?.[0];
+          if (!choice) continue;
+          const delta = choice.delta ?? {};
+          if (delta.content) {
+            text += delta.content;
+            emitText(delta.content);
+          }
+          if (delta.reasoning_details?.length) addReasoning(reasoning, delta.reasoning_details);
+          for (const piece of delta.tool_calls ?? []) {
+            const i = piece.index ?? calls.length;
+            const call = (calls[i] ??= { id: '', type: 'function', function: { name: '', arguments: '' } });
+            if (piece.id) call.id = piece.id;
+            if (piece.function?.name) call.function.name += piece.function.name;
+            if (piece.function?.arguments) call.function.arguments += piece.function.arguments;
+          }
+          if (choice.finish_reason) finish = choice.finish_reason;
+        }
+        if (!finish) throw new HttpError(502, 'OpenRouter’s answer was cut off. Try asking again.');
+
+        const toolCalls = calls.filter(Boolean).map((c, i) => ({ ...c, id: c.id || `call_${step}_${i}` }));
+        if (finish === 'length' && toolCalls.length) throw new HttpError(502, 'The answer was cut off. Try a narrower question.');
+
+        const resolvedCalls = toolCalls.map((c) => ({
+          id: c.id,
+          name: c.function.name,
+          input: parseToolArguments(c.function.arguments),
+        }));
+        const lookups = resolvedCalls.map((c) => toolLabel(toolsByName.get(c.name), c.name, c.input));
+        for (const label of lookups) onEvent({ type: 'lookup', label });
+        const assistant: Message = {
+          role: 'assistant',
+          content: text || null,
+          ...(toolCalls.length ? { tool_calls: toolCalls } : {}),
+          ...(reasoning.length ? { reasoning_details: reasoning } : {}),
+        };
+        messages.push(assistant);
+
+        return {
+          assistantNative: [assistant],
+          text,
+          lookups,
+          outcome: finish === 'content_filter' ? 'refused' : finish === 'length' ? 'truncated' : !toolCalls.length ? 'complete' : undefined,
+          calls: resolvedCalls,
+          recordToolResults: (results) => {
+            const toolResults: Message[] = resolvedCalls.map((c, i) => ({
+              role: 'tool',
+              tool_call_id: c.id,
+              content: results[i]!.isError ? `Error: ${results[i]!.content}` : results[i]!.content,
+            }));
+            messages.push(...toolResults);
+            return toolResults;
+          },
+        };
       },
-    ];
-    let streamedText = false;
-
-    for (let step = 0; step < MAX_TOOL_ROUNDS; step++) {
-      const baseBody = {
-        model,
-        messages,
-        tools: toolDefs,
-        stream: true,
-        provider: PRIVACY,
-        // `native` hands PDFs directly to the model rather than routing through a third-party OCR service.
-        ...(usesPdf ? { plugins: [{ id: 'file-parser', pdf: { engine: 'native' } }] } : {}),
-      };
-      const tuned = !this.noReasoning.has(model);
-      let res = await this.post(tuned ? { ...baseBody, reasoning: { effort: 'low' } } : baseBody, signal);
-      if (res.status === 400 && tuned) {
-        this.noReasoning.add(model);
-        res = await this.post(baseBody, signal);
-      }
-      if (!res.ok) {
-        const error = ((await res.json().catch(() => null)) as { error?: ApiError } | null)?.error;
-        throw apiError(res.status, error, model);
-      }
-
-      let text = '';
-      const calls: ToolCall[] = [];
-      const reasoning: ReasoningDetail[] = [];
-      let finish: string | null = null;
-      for await (const chunk of readEvents<Chunk>(res.body!)) {
-        if (chunk.error) throw apiError(typeof chunk.error.code === 'number' ? chunk.error.code : undefined, chunk.error, model);
-        const choice = chunk.choices?.[0];
-        if (!choice) continue;
-        const delta = choice.delta ?? {};
-        if (delta.content) {
-          // Separate answer text that resumes after a tool call.
-          if (streamedText && !text) onEvent({ type: 'text', text: '\n\n' });
-          text += delta.content;
-          streamedText = true;
-          onEvent({ type: 'text', text: delta.content });
-        }
-        if (delta.reasoning_details?.length) addReasoning(reasoning, delta.reasoning_details);
-        for (const piece of delta.tool_calls ?? []) {
-          const i = piece.index ?? calls.length;
-          const call = (calls[i] ??= { id: '', type: 'function', function: { name: '', arguments: '' } });
-          if (piece.id) call.id = piece.id;
-          if (piece.function?.name) call.function.name += piece.function.name;
-          if (piece.function?.arguments) call.function.arguments += piece.function.arguments;
-        }
-        if (choice.finish_reason) finish = choice.finish_reason;
-      }
-      if (!finish) throw new HttpError(502, 'OpenRouter’s answer was cut off. Try asking again.');
-
-      const toolCalls = calls.filter(Boolean).map((c, i) => ({ ...c, id: c.id || `call_${step}_${i}` }));
-      if (finish === 'length' && toolCalls.length) throw new HttpError(502, 'The answer was cut off. Try a narrower question.');
-
-      const inputs = toolCalls.map((c) => parseArguments(c.function.arguments));
-      const lookups = toolCalls.map((c, i) => toolLabel(toolsByName.get(c.function.name), c.function.name, inputs[i]));
-      for (const label of lookups) onEvent({ type: 'lookup', label });
-      const assistant: Message = {
-        role: 'assistant',
-        content: text || null,
-        ...(toolCalls.length ? { tool_calls: toolCalls } : {}),
-        ...(reasoning.length ? { reasoning_details: reasoning } : {}),
-      };
-      messages.push(assistant);
-      stored.push({ role: 'assistant', content: { provider: PROVIDER, native: [assistant], display: { text, lookups } } });
-
-      if (finish === 'content_filter') return { messages: stored, outcome: 'refused' };
-      if (finish === 'length') return { messages: stored, outcome: 'truncated' };
-      if (!toolCalls.length) return { messages: stored, outcome: 'complete' };
-
-      const results: Message[] = await Promise.all(
-        toolCalls.map(async (c, i) => {
-          const r = await runTool(toolsByName.get(c.function.name), inputs[i]);
-          return { role: 'tool' as const, tool_call_id: c.id, content: r.isError ? `Error: ${r.content}` : r.content };
-        }),
-      );
-      messages.push(...results);
-      stored.push({ role: 'user', content: { provider: PROVIDER, native: results, display: null } });
-    }
-    return { messages: stored, outcome: 'step_limit' };
+    });
   }
 }
 

@@ -1,4 +1,5 @@
 import {
+  daysBetween,
   type Alert,
   type AlertSettings,
   type AlertType,
@@ -16,6 +17,8 @@ import {
   type UpcomingItem,
   type UserProfile,
 } from '@meld/shared';
+
+import { addDays } from '@meld/shared';
 
 import type { IconName } from '@/components/icon';
 import type { Accent } from '@/constants/theme';
@@ -78,15 +81,6 @@ const ALERT_AREAS: Record<AlertType, Area> = {
   connection: 'accounts',
   estate: 'estate',
 };
-
-export const daysBetween = (from: string, to: string) =>
-  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
-
-export function addDays(date: string, days: number) {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
 
 const task = (
   t: Omit<Task, 'due' | 'dueLabel' | 'impact' | 'question' | 'checklist' | 'alertId' | 'general'> & Partial<Task>,

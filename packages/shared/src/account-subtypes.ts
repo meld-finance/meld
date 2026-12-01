@@ -35,81 +35,25 @@ export function is457bSubtype(subtype: string | null): boolean {
   return s === '457b' || s === 'roth 457b';
 }
 
-export const INVESTMENT_SUBTYPE_LABELS: Record<string, string> = {
-  '401a': '401(a)',
-  '401k': '401(k)',
-  '403b': '403(b)',
-  '457b': '457(b)',
-  ira: 'Traditional IRA',
-  roth: 'Roth IRA',
-  'roth 401k': 'Roth 401(k)',
-  'roth 403b': 'Roth 403(b)',
-  'roth 457b': 'Roth 457(b)',
-  'roth solo 401k': 'Roth Solo 401(k)',
-  'roth tsp': 'Roth TSP',
-  'solo 401k': 'Solo 401(k)',
-  'thrift savings plan': 'TSP',
-  'cash balance plan': 'Cash Balance Plan',
-  pension: 'Pension',
-  'profit sharing plan': 'Profit Sharing Plan',
-  sep: 'SEP IRA',
-  'sep ira': 'SEP IRA',
-  simple: 'SIMPLE IRA',
-  'simple ira': 'SIMPLE IRA',
-  hsa: 'HSA',
-  brokerage: 'Brokerage',
-  'stock plan': 'Stock Plan',
-  trust: 'Trust',
-  'mutual fund': 'Mutual Fund',
-  '529': '529 Plan',
-  'education savings account': 'Coverdell ESA',
-  ugma: 'UGMA',
-  utma: 'UTMA',
-  retirement: 'Retirement (unspecified)',
-  other: 'Other',
-};
-
-/** Formats an account subtype code into a human-friendly label when known. */
-export function formatInvestmentSubtype(subtype: string | null): string | null {
-  if (!subtype) return null;
-  return INVESTMENT_SUBTYPE_LABELS[subtype.toLowerCase()] ?? subtype;
-}
-
-export const InvestmentSubtypeOverride = z.enum([
-  '401k',
-  '403b',
+const K401_PRETAX_SUBTYPES = new Set(['401k', '401a', '403b', 'thrift savings plan', 'solo 401k']);
+const K401_ROTH_SUBTYPES = new Set(['roth 401k', 'roth 403b', 'roth tsp', 'roth solo 401k']);
+const TRADITIONAL_IRA_SUBTYPES = new Set(['ira', 'sep ira', 'simple ira', 'sarsep', 'keogh']);
+const PRETAX_RETIREMENT_SUBTYPES = new Set([
+  ...K401_PRETAX_SUBTYPES,
+  ...TRADITIONAL_IRA_SUBTYPES,
   '457b',
-  '401a',
-  'thrift savings plan',
-  'solo 401k',
-  'ira',
-  'sep ira',
-  'simple ira',
   'cash balance plan',
-  'pension',
-  'roth',
-  'roth 401k',
-  'roth 403b',
-  'roth 457b',
-  'roth tsp',
-  'roth solo 401k',
-  'hsa',
-  'brokerage',
-  'stock plan',
-  'trust',
-  '529',
-  'ugma',
-  'utma',
-  'other',
+  'profit sharing plan',
+  'retirement',
 ]);
-export type InvestmentSubtypeOverride = z.infer<typeof InvestmentSubtypeOverride>;
 
-export const INVESTMENT_SUBTYPE_OPTIONS: {
-  value: InvestmentSubtypeOverride;
-  label: string;
-  bucketLabel: string;
-  hint: string;
-}[] = [
+export const isK401PretaxSubtype = (subtype: string | null): boolean => !!subtype && K401_PRETAX_SUBTYPES.has(subtype.toLowerCase());
+export const isK401RothSubtype = (subtype: string | null): boolean => !!subtype && K401_ROTH_SUBTYPES.has(subtype.toLowerCase());
+export const isTraditionalIraSubtype = (subtype: string | null): boolean => !!subtype && TRADITIONAL_IRA_SUBTYPES.has(subtype.toLowerCase());
+export const isPretaxRetirementSubtype = (subtype: string | null): boolean =>
+  !!subtype && PRETAX_RETIREMENT_SUBTYPES.has(subtype.toLowerCase());
+
+export const INVESTMENT_SUBTYPE_OPTIONS = [
   {
     value: '401k',
     label: '401(k)',
@@ -260,7 +204,29 @@ export const INVESTMENT_SUBTYPE_OPTIONS: {
     bucketLabel: 'Other',
     hint: 'Detailed retirement models this like a taxable account',
   },
-];
+] as const;
+
+type OverrideValue = (typeof INVESTMENT_SUBTYPE_OPTIONS)[number]['value'];
+export const InvestmentSubtypeOverride = z.enum(
+  INVESTMENT_SUBTYPE_OPTIONS.map((o) => o.value) as [OverrideValue, ...OverrideValue[]],
+);
+export type InvestmentSubtypeOverride = z.infer<typeof InvestmentSubtypeOverride>;
+
+export const INVESTMENT_SUBTYPE_LABELS: Record<string, string> = {
+  ...Object.fromEntries(INVESTMENT_SUBTYPE_OPTIONS.map((o) => [o.value, o.label])),
+  'profit sharing plan': 'Profit Sharing Plan',
+  sep: 'SEP IRA',
+  simple: 'SIMPLE IRA',
+  'mutual fund': 'Mutual Fund',
+  'education savings account': 'Coverdell ESA',
+  retirement: 'Retirement (unspecified)',
+};
+
+/** Formats an account subtype code into a human-friendly label when known. */
+export function formatInvestmentSubtype(subtype: string | null): string | null {
+  if (!subtype) return null;
+  return INVESTMENT_SUBTYPE_LABELS[subtype.toLowerCase()] ?? subtype;
+}
 
 /** True when Plaid's investment subtype is missing, unrecognized, or generic ('retirement'). */
 export function isUnclearInvestmentSubtype(subtype: string | null): boolean {

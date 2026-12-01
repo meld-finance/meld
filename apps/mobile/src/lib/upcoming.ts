@@ -1,4 +1,5 @@
 import {
+  addMonths,
   isDisabilityPolicy,
   isLapsed,
   isLifePolicy,
@@ -36,13 +37,6 @@ const iso = (d: Date) => d.toLocaleDateString('en-CA');
 
 /** A due date this far in the past is stale data (e.g. a closed loan), not an overdue bill. */
 const STALE_AFTER_DAYS = 31;
-
-/** `start` + n×`months`, clamping the day to the target month's length (Jan 31 + 1 → Feb 28). */
-function addMonths(start: string, months: number): string {
-  const [y, m, d] = start.split('-').map(Number) as [number, number, number];
-  const lastDay = new Date(y, m - 1 + months + 1, 0).getDate();
-  return iso(new Date(y, m - 1 + months, Math.min(d, lastDay)));
-}
 
 /** The first premium date on or after `today`, stepping from the policy's effective date. */
 export function nextPremiumDate(effectiveDate: string, paymentsPerYear: number, today: string): string {

@@ -8,28 +8,26 @@ import {
   type EstateRole,
 } from '@meld/shared';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Chip } from '@/components/chip';
+import { DocumentAttachmentCard, useDocumentAttachment, type AttachedDoc } from '@/components/document-attachment';
 import { Field, formStyles, Input, parseDate, Row } from '@/components/form-fields';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { confirm } from '@/lib/confirm';
-import { openDocument } from '@/lib/documents';
-import { pickPdf } from '@/lib/pick-pdf';
-import { discardDocument, useDeleteEstateDocument, useEstateDocument, useSaveEstateDocument, useUploadDocument } from '@/lib/queries';
+import { today } from '@/lib/format';
+import { useDeleteEstateDocument, useEstateDocument, useSaveEstateDocument } from '@/lib/queries';
 
 const goBack = () => (router.canGoBack() ? router.back() : router.replace('/plan?tab=estate'));
-const today = () => new Date().toLocaleDateString('en-CA');
 const text = (s: string) => s.trim() || null;
 
 type PersonDraft = { role: EstateRole; name: string; relationship: string; phone: string; email: string };
-type Doc = { id: string; filename: string };
 
 export default function EstateDocumentScreen() {
   const { id, kind } = useLocalSearchParams<{ id: string; kind?: string }>();
@@ -61,7 +59,6 @@ function DocumentForm({ initial, initialKind }: { initial: EstateDocument | null
   const theme = useTheme();
   const save = useSaveEstateDocument();
   const remove = useDeleteEstateDocument();
-  const attach = useUploadDocument();
   const [kind, setKind] = useState<EstateDocumentKind>(initial?.kind ?? initialKind);
   const [name, setName] = useState(initial?.name ?? '');
   const [signedDate, setSignedDate] = useState(initial?.signedDate ?? '');
@@ -77,11 +74,10 @@ function DocumentForm({ initial, initialKind }: { initial: EstateDocument | null
     email: initial?.attorney?.email ?? '',
   });
   const [notes, setNotes] = useState(initial?.notes ?? '');
-  const savedDoc: Doc | null = initial?.documentId ? { id: initial.documentId, filename: initial.documentFilename ?? 'Document' } : null;
-  const [document, setDocument] = useState<Doc | null>(savedDoc);
-  // Uploads made on this screen; any not saved with the document are discarded.
-  const uploads = useRef<string[]>([]);
-  const [docError, setDocError] = useState<string | null>(null);
+  const savedDoc: AttachedDoc | null = initial?.documentId
+    ? { id: initial.documentId, filename: initial.documentFilename ?? 'Document' }
+    : null;
+  const attachment = useDocumentAttachment(savedDoc);
 
   const roles = [...DOCUMENT_ROLES[kind], ...(DOCUMENT_ROLES[kind].includes('other') ? [] : (['other'] as const))];
   const dates = { signedDate: parseDate(signedDate), reviewedAt: parseDate(reviewedAt) };
@@ -92,26 +88,9 @@ function DocumentForm({ initial, initialKind }: { initial: EstateDocument | null
 
   const updatePerson = (i: number, patch: Partial<PersonDraft>) => setPeople((list) => list.map((p, j) => (j === i ? { ...p, ...patch } : p)));
 
-  function discardUploads(keep?: string | null) {
-    const drop = uploads.current.filter((u) => u !== keep);
-    uploads.current = uploads.current.filter((u) => u === keep);
-    return Promise.all(drop.map(discardDocument));
-  }
-
   async function cancel() {
-    await discardUploads();
+    await attachment.discardUploads();
     goBack();
-  }
-
-  async function attachPdf() {
-    const picked = await pickPdf();
-    if (!picked) return;
-    attach.mutate(picked.form, {
-      onSuccess: (d) => {
-        uploads.current.push(d.documentId);
-        setDocument({ id: d.documentId, filename: d.filename });
-      },
-    });
   }
 
   function submit() {
@@ -125,14 +104,14 @@ function DocumentForm({ initial, initialKind }: { initial: EstateDocument | null
       originalLocation: text(location),
       people: people.map((p) => ({ role: p.role, name: p.name.trim(), relationship: text(p.relationship), phone: text(p.phone), email: text(p.email) })),
       attorney: attorney.name.trim() ? { name: attorney.name.trim(), relationship: null, phone: text(attorney.phone), email: text(attorney.email) } : null,
-      documentId: document?.id ?? null,
+      documentId: attachment.document?.id ?? null,
       notes: text(notes),
     };
     save.mutate(
       { id: initial?.id, input },
       {
         onSuccess: () => {
-          void discardUploads(input.documentId);
+          void attachment.discardUploads(input.documentId);
           goBack();
         },
       },
@@ -242,30 +221,14 @@ function DocumentForm({ initial, initialKind }: { initial: EstateDocument | null
         </Row>
       </Card>
 
-      <Card
+      <DocumentAttachmentCard
         title="Scanned copy"
         subtitle="Kept encrypted on this computer, for reference. It isn’t sent anywhere, and isn’t a substitute for the signed original."
-        action={
-          <View style={formStyles.buttons}>
-            {document && <Button label="Remove" variant="secondary" size="small" onPress={() => setDocument(null)} />}
-            <Button label={document ? 'Replace PDF' : 'Attach PDF'} variant="secondary" size="small" loading={attach.isPending} onPress={() => void attachPdf()} />
-          </View>
-        }>
-        {document ? (
-          <Pressable onPress={() => openDocument(document.id, document.filename).catch((err: Error) => setDocError(err.message))}>
-            <ThemedText type="linkPrimary">View {document.filename} ↗</ThemedText>
-          </Pressable>
-        ) : (
-          <ThemedText type="small" themeColor="textSecondary">
-            {savedDoc ? `${savedDoc.filename} will be removed when you save.` : 'No copy attached.'}
-          </ThemedText>
-        )}
-        {(attach.error || docError) && (
-          <ThemedText type="small" themeColor="negative">
-            {attach.error?.message ?? docError}
-          </ThemedText>
-        )}
-      </Card>
+        emptyText="No copy attached."
+        savedDoc={savedDoc}
+        attachment={attachment}
+        showPendingHint={false}
+      />
 
       <Card title="Notes">
         <Input value={notes} onChangeText={setNotes} placeholder="Amendments, what it covers, anything your family should know…" multiline />

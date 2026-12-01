@@ -16,7 +16,7 @@ import {
   type LotTransaction,
   type SuggestionContext,
   type TaxInputs,
-} from './tax';
+} from '../lib/tax';
 
 function inputs(over: Partial<TaxInputs>): TaxInputs {
   return {

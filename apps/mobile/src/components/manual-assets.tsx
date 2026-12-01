@@ -18,7 +18,7 @@ import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { confirm } from '@/lib/confirm';
-import { formatWholeCurrency } from '@/lib/format';
+import { formatWholeCurrency, today } from '@/lib/format';
 import {
   useDeleteManualAsset,
   useEstimatePropertyValue,
@@ -151,7 +151,7 @@ export function AssetForm({ asset, onDone }: { asset?: ManualAsset; onDone: () =
           kind,
           name: name.trim() || defaultName || (vehicle ? vehicleLabel(vehicle) : streetOf(trimmedAddress)),
           value: v,
-          valueAsOf: new Date().toLocaleDateString('en-CA'),
+          valueAsOf: today(),
           address: trimmedAddress || null,
           ownershipPercent: sharePercent === 100 ? null : sharePercent,
           valuationSources: home || isVehicle ? valuationSources : null,
@@ -410,7 +410,6 @@ export function AssetForm({ asset, onDone }: { asset?: ManualAsset; onDone: () =
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.three },
-  shrink: { flexShrink: 1 },
   form: { gap: Spacing.two },
   chips: { flexDirection: 'row', gap: Spacing.two },
   inline: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },

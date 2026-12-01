@@ -24,6 +24,8 @@ import {
 import { asc, eq, inArray, type SQL } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { decrypt, encrypt } from '../lib/crypto';
+import { assertDocumentExists } from './documents';
+import { getSingletonSettings, saveSingletonSettings } from './settings';
 import { accounts, documents, estateDesignations, estateDocuments, estateSettings, insurancePolicies, manualAssets } from '../db/schema';
 import { policyMethod, summarizeEstate, type TargetDraft } from '../lib/estate';
 import { HttpError } from '../lib/http';
@@ -92,21 +94,15 @@ export async function getEstateDocument(db: Db, id: string): Promise<EstateDocum
   return doc;
 }
 
-async function checkAttachment(db: Db, documentId: string | null) {
-  if (!documentId) return;
-  const doc = await db.query.documents.findFirst({ where: eq(documents.id, documentId) });
-  if (!doc) throw new HttpError(400, 'Attached document not found');
-}
-
 export async function createEstateDocument(db: Db, input: EstateDocumentInput): Promise<EstateDocument> {
-  await checkAttachment(db, input.documentId);
+  await assertDocumentExists(db, input.documentId);
   const [row] = await db.insert(estateDocuments).values(input).returning({ id: estateDocuments.id });
   return getEstateDocument(db, row!.id);
 }
 
 /** Saves the document and returns the attachment it replaced, if any, for the caller to clean up. */
 export async function updateEstateDocument(db: Db, id: string, input: EstateDocumentInput) {
-  await checkAttachment(db, input.documentId);
+  await assertDocumentExists(db, input.documentId);
   const before = await getEstateDocument(db, id);
   if (isTrust(before.kind) && !isTrust(input.kind)) {
     // Accounts titled to it no longer point at a trust.
@@ -199,19 +195,16 @@ export async function loadAccountNumbers(db: Db, encryptionKey: string): Promise
 
 async function getSettingsRow(db: Db) {
   const row = await db.query.estateSettings.findFirst({ where: eq(estateSettings.id, 1) });
-  const parsed = EstateSettings.safeParse({ ...EMPTY_ESTATE_SETTINGS, ...(row?.settings ?? {}) });
+  const settings = await getSingletonSettings(estateSettings, EstateSettings, EMPTY_ESTATE_SETTINGS, async () => row, true);
   return {
-    settings: parsed.success ? parsed.data : EMPTY_ESTATE_SETTINGS,
+    settings,
     lastExportedAt: row?.lastExportedAt?.toISOString() ?? null,
     exportFingerprint: row?.exportFingerprint ?? null,
   };
 }
 
 export async function saveEstateSettings(db: Db, settings: EstateSettings): Promise<EstateSettings> {
-  await db
-    .insert(estateSettings)
-    .values({ id: 1, settings })
-    .onConflictDoUpdate({ target: estateSettings.id, set: { settings } });
+  await saveSingletonSettings(db, estateSettings, settings);
   return (await getSettingsRow(db)).settings;
 }
 
