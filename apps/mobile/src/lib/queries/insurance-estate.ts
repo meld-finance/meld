@@ -14,7 +14,7 @@ import type {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '../api';
-import { keys } from './keys';
+import { keys, useInvalidate } from './keys';
 
 export function useInsurancePolicies() {
   return useQuery({ queryKey: keys.insurance, queryFn: () => api<InsurancePolicy[]>('/insurance') });
@@ -29,23 +29,23 @@ export function useInsurancePolicy(id: string | undefined) {
 }
 
 export function useSavePolicy() {
-  const qc = useQueryClient();
+  // Life policies' beneficiaries show on the Estate tab too.
+  const invalidate = useInvalidate([keys.insurance, keys.estate]);
   return useMutation({
     mutationFn: ({ id, input }: { id?: string; input: InsurancePolicyInput }) =>
       api<InsurancePolicy>(id ? `/insurance/${id}` : '/insurance', {
         method: id ? 'PUT' : 'POST',
         body: JSON.stringify(input),
       }),
-    // Life policies' beneficiaries show on the Estate tab too.
-    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: keys.insurance }), qc.invalidateQueries({ queryKey: keys.estate })]),
+    onSuccess: invalidate,
   });
 }
 
 export function useDeletePolicy() {
-  const qc = useQueryClient();
+  const invalidate = useInvalidate([keys.insurance, keys.estate]);
   return useMutation({
     mutationFn: (id: string) => api(`/insurance/${id}`, { method: 'DELETE' }),
-    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: keys.insurance }), qc.invalidateQueries({ queryKey: keys.estate })]),
+    onSuccess: invalidate,
   });
 }
 

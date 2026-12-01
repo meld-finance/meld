@@ -13,12 +13,13 @@
  *   get_estate_plan, get_income_summary, get_meld_docs.
  */
 import {
-  buildRetirementNudges,
+  addDays,
+  buildPlanNudges,
   CashflowPeriodQuery,
   currentValue,
+  daysBetween,
   estimatePayoff,
   firstRetireAge,
-  formatFullRetirementAge,
   fullRetireAge,
   insuranceTotals,
   lookThrough,
@@ -26,13 +27,13 @@ import {
   needsAccountSubtypeReview,
   netCashValue,
   projectRetirement,
-  resolveCoupleSocialSecurity,
   resolvePlan,
+  resolvePlanSocialSecurity,
   RetirementPlan,
   retirementLevers,
+  shiftYears,
   SIMULATION_DEFAULTS,
   simulateRetirement,
-  socialSecurityAtFullAge,
   socialSecurityResolver,
   TransactionQuery,
 } from '@meld/shared';
@@ -40,7 +41,8 @@ import { and, asc, count, desc, eq, gte, ilike, isNull, lte } from 'drizzle-orm'
 import { z } from 'zod';
 import type { Db } from '../db/client';
 import { accounts, alerts, investmentTransactions, manualAssets, securities } from '../db/schema';
-import { computeNetWorth, localDate } from '../lib/networth';
+import { round2 } from '../lib/format';
+import { computeNetWorth, insuranceCashValues, localDate } from '../lib/networth';
 import { listAccounts, listLiabilities } from '../services/accounts';
 import { listAlerts } from '../services/alerts';
 import { getCashPlan } from '../services/cash';
@@ -56,9 +58,8 @@ import {
   getNetWorthHistory,
   getSnapshotAsOf,
   getSpendingByCategory,
-  shiftYears,
 } from '../services/overview';
-import { addDays, daysBetween, getInvestmentPerformance } from '../services/performance';
+import { getInvestmentPerformance } from '../services/performance';
 import { getProfile } from '../services/profile';
 import { getRecurringSummary } from '../services/recurring';
 import { getRetirement } from '../services/retirement';
@@ -90,7 +91,6 @@ const dateRange = {
 };
 
 const round = (n: number | null) => (n === null ? null : Math.round(n));
-const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /**
  * Converts a Zod input schema to compact JSON Schema for LLM/MCP tool advertising.
@@ -171,11 +171,7 @@ export async function buildOverview(db: Db, today = localDate()) {
     db.select({ n: count() }).from(alerts).where(and(isNull(alerts.dismissedAt), isNull(alerts.resolvedAt))),
     getEquitySummary(db, undefined, today, { refresh: 'background' }),
   ]);
-  const cashValues = policies.flatMap((p) => {
-    const v = netCashValue(p);
-    return v === null ? [] : [v];
-  });
-  const netWorth = computeNetWorth(accountList, manual, cashValues);
+  const netWorth = computeNetWorth(accountList, manual, insuranceCashValues(policies));
   return {
     asOf: today,
     profile,
@@ -650,57 +646,29 @@ export function createChatTools(db: Db): ChatTool[] {
         const { excludedAccountIds: _e, ...saved } = summary.plan;
         const d = summary.defaults;
         const partner = resolved.inputs.partner;
+        const ss = resolvePlanSocialSecurity(
+          plan,
+          { ...d, birthYear: d.birthYear! },
+          resolved.inputs.retirementAge,
+          resolved.inputs.socialSecurityAge,
+        );
         const socialSecurity =
-          partner && d.partner && d.partner.birthYear !== null
-            ? (() => {
-                const couple = resolveCoupleSocialSecurity({
-                  married: d.married,
-                  yourBirthYear: d.birthYear!,
-                  yourIncome: d.yourIncome,
-                  yourRetireAge: resolved.inputs.retirementAge,
-                  yourOverrideAnnual: plan.socialSecurityAnnual,
-                  yourClaimAge: resolved.inputs.socialSecurityAge,
-                  partnerBirthYear: d.partner.birthYear,
-                  partnerIncome: d.partner.annualIncome,
-                  partnerRetireAge: partner.retirementAge,
-                  partnerOverrideAnnual: plan.partnerSocialSecurityAnnual,
-                  partnerClaimAge: partner.socialSecurityAge,
-                });
-                return {
-                  yours: {
-                    ...couple.yours,
-                    claimAge: resolved.inputs.socialSecurityAge,
-                    fullRetirementAge: formatFullRetirementAge(d.birthYear!),
-                  },
-                  partner: {
-                    name: partner.name,
-                    ...couple.partner,
-                    claimAge: partner.socialSecurityAge,
-                    fullRetirementAge: formatFullRetirementAge(partner.birthYear),
-                  },
-                };
-              })()
-            : {
-                ...socialSecurityAtFullAge(plan, d, resolved.inputs.retirementAge),
-                fullRetirementAge: formatFullRetirementAge(d.birthYear!),
-              };
-        const nudges = buildRetirementNudges({
-          planningMode: plan.planningMode,
-          currentAge: resolved.inputs.currentAge,
-          birthYear: d.birthYear!,
-          retirementAge: resolved.inputs.retirementAge,
-          firstRetireAge: firstRetireAge(resolved.inputs),
-          filingStatus: d.filingStatus,
-          state: d.state,
-          retirementState: plan.retirementState,
-          accounts: summary.accounts,
-          otherSavings: plan.otherSavings ?? 0,
-          projectedAtRetirement: projection.atRetirement,
-          withdrawalOrder: plan.withdrawalOrder,
-          rothConversionBracket: plan.rothConversionBracket,
-          penaltyFreeEarlyAccess: plan.penaltyFreeEarlyAccess,
-          rothContributionBasis: plan.rothContributionBasis,
-        });
+          partner && ss.couple
+            ? {
+                yours: {
+                  ...ss.couple.yours,
+                  claimAge: resolved.inputs.socialSecurityAge,
+                  fullRetirementAge: ss.yourFullRetirementAge,
+                },
+                partner: {
+                  name: partner.name,
+                  ...ss.couple.partner,
+                  claimAge: partner.socialSecurityAge,
+                  fullRetirementAge: ss.partnerFullRetirementAge!,
+                },
+              }
+            : { ...ss.full!, fullRetirementAge: ss.yourFullRetirementAge };
+        const nudges = buildPlanNudges(plan, d, summary.accounts, resolved.inputs, projection.atRetirement);
         return {
           scenario: summary.scenario.name,
           otherScenarios: summary.scenarios.filter((s) => !s.active).map((s) => s.name),
@@ -736,7 +704,7 @@ export function createChatTools(db: Db): ChatTool[] {
           projection: {
             ...projection,
             // Every five years keeps the result short; the last point shows what's left at the end.
-            points: projection.points.filter((p, i, all) => i % 5 === 0 || i === all.length - 1),
+            points: projection.points.filter((_p, i, all) => i % 5 === 0 || i === all.length - 1),
           },
         };
       },

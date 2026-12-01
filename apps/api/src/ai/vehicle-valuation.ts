@@ -1,16 +1,11 @@
-import { ValuationSource, vehicleLabel, type VehicleDetails, type VehicleEstimate } from '@meld/shared';
+import { vehicleLabel, type VehicleDetails, type VehicleEstimate } from '@meld/shared';
 import { z } from 'zod';
-import { median, safeUrl } from './property-valuation';
+import { median } from '../lib/format';
+import { EstimateItemSchema, normalizeDirectEstimates } from './valuation-shared';
 
 /** What the model returns after searching. Loose, like property valuation; normalizeVehicleValuation() validates. */
 export const VehicleValuationSchema = z.object({
-  estimates: z.array(
-    z.object({
-      source: z.string(),
-      value: z.number(),
-      url: z.string().nullable(),
-    }),
-  ),
+  estimates: z.array(EstimateItemSchema),
   warnings: z.array(z.string()),
 });
 export type RawVehicleValuation = z.infer<typeof VehicleValuationSchema>;
@@ -41,14 +36,7 @@ const plausible = (value: number) => Number.isFinite(value) && value >= 500;
 
 export function normalizeVehicleValuation(raw: RawVehicleValuation): VehicleEstimate | { warnings: string[] } {
   const warnings = [...raw.warnings];
-  const seen = new Set<string>();
-  const sources = raw.estimates.flatMap((e) => {
-    const name = e.source.trim();
-    if (!name || !plausible(e.value) || seen.has(name.toLowerCase())) return [];
-    seen.add(name.toLowerCase());
-    const source = ValuationSource.safeParse({ name, value: Math.round(e.value), url: safeUrl(e.url) });
-    return source.success ? [source.data] : [];
-  });
+  const sources = normalizeDirectEstimates(raw.estimates, plausible);
   if (!sources.length) {
     return { warnings: warnings.length ? warnings : ['Couldn’t find a value for this vehicle.'] };
   }

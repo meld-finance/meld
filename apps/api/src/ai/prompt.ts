@@ -1,8 +1,9 @@
-import { householdGrossIncome, insuranceTotals, netCashValue } from '@meld/shared';
-import { and, count, eq, isNull } from 'drizzle-orm';
+import { householdGrossIncome, insuranceTotals } from '@meld/shared';
+import { and, count, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { accounts, alerts, equityGrants, insurancePolicies, manualAssets } from '../db/schema';
-import { computeNetWorth, localDate } from '../lib/networth';
+import { alerts, equityGrants } from '../db/schema';
+import { localDate } from '../lib/networth';
+import { loadNetWorth } from '../services/overview';
 import { getProfile } from '../services/profile';
 import { maskNumbers } from './chat-tools';
 
@@ -40,45 +41,12 @@ const round = (n: number) => Math.round(n);
  * Kept compact and fixed for the session so prompts stay fast and cacheable; tools supply detail.
  */
 export async function buildSnapshot(db: Db, today = localDate(), page?: string): Promise<string> {
-  const [profile, accountRows, manualRows, policyRows, [openAlertsRow], [equityGrantsRow]] = await Promise.all([
+  const [profile, { summary: netWorth, accountRows, manualRows, policyRows }, [openAlertsRow], [equityGrantsRow]] = await Promise.all([
     getProfile(db),
-    db
-      .select({
-        type: accounts.type,
-        currentBalance: accounts.currentBalance,
-        ownershipPercent: accounts.ownershipPercent,
-      })
-      .from(accounts)
-      .where(eq(accounts.hidden, false)),
-    db
-      .select({
-        value: manualAssets.value,
-        valueAsOf: manualAssets.valueAsOf,
-        depreciationPercent: manualAssets.depreciationPercent,
-        ownershipPercent: manualAssets.ownershipPercent,
-      })
-      .from(manualAssets),
-    db
-      .select({
-        type: insurancePolicies.type,
-        termEndDate: insurancePolicies.termEndDate,
-        coverageAmount: insurancePolicies.coverageAmount,
-        premiumAmount: insurancePolicies.premiumAmount,
-        premiumFrequency: insurancePolicies.premiumFrequency,
-        cashValue: insurancePolicies.cashValue,
-        cashSurrenderValue: insurancePolicies.cashSurrenderValue,
-        loanBalance: insurancePolicies.loanBalance,
-      })
-      .from(insurancePolicies),
+    loadNetWorth(db, { subtractUnvested: false }),
     db.select({ n: count() }).from(alerts).where(and(isNull(alerts.dismissedAt), isNull(alerts.resolvedAt))),
     db.select({ n: count() }).from(equityGrants),
   ]);
-
-  const cashValues = policyRows.flatMap((p) => {
-    const v = netCashValue(p);
-    return v === null ? [] : [v];
-  });
-  const netWorth = computeNetWorth(accountRows, manualRows, cashValues);
 
   const compactProfile: Record<string, unknown> = {};
   if (profile.birthYear !== null) compactProfile.birthYear = profile.birthYear;

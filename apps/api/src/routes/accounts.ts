@@ -6,15 +6,13 @@ import { requireAI } from '../ai/provider';
 import { accounts, holdings } from '../db/schema';
 import { HttpError, IdParams, parse } from '../lib/http';
 import { getLiability, listAccounts, listLiabilities, listHoldings } from '../services/accounts';
-import { evaluateAlerts } from '../services/alerts';
 import { getInvestmentIncome, getInvestmentsSummary, profileSecurities } from '../services/investments';
 import { recordSnapshot } from '../services/overview';
 import { getInvestmentPerformance } from '../services/performance';
-import type { AppDeps } from '../server';
+import type { RouteDeps } from '../server';
 
-export async function registerAccountRoutes(app: FastifyInstance, { db: initialDb, env, ai, runtime }: AppDeps) {
-  const getDb = () => runtime?.getDb() ?? initialDb;
-  const isDemo = () => runtime?.isDemo() ?? env.MELD_DEMO;
+export async function registerAccountRoutes(app: FastifyInstance, { ai, runtime, recheckAlerts }: RouteDeps) {
+  const { getDb } = runtime;
 
   app.get('/accounts', (req) => {
     const { includeHidden } = parse(z.object({ includeHidden: z.stringbool().default(false) }), req.query);
@@ -52,7 +50,7 @@ export async function registerAccountRoutes(app: FastifyInstance, { db: initialD
       await recordSnapshot(db);
     }
     if (update.hidden !== undefined || update.subtypeOverride !== undefined) {
-      void evaluateAlerts(db, isDemo() ? async () => {} : undefined).catch((err) => app.log.error({ err }, 'Alert check failed'));
+      recheckAlerts(db);
     }
     return { ok: true };
   });

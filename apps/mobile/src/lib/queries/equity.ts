@@ -5,10 +5,10 @@ import type {
   EquitySummary,
   EquityVestConfirmInput,
 } from '@meld/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 
 import { api } from '../api';
-import { keys } from './keys';
+import { keys, useInvalidate } from './keys';
 
 export function useEquity() {
   return useQuery({ queryKey: keys.equity, queryFn: () => api<EquitySummary>('/equity') });
@@ -23,13 +23,7 @@ export function useEquityGrant(id: string | undefined) {
 }
 
 function useInvalidateEquity() {
-  const qc = useQueryClient();
-  return () =>
-    Promise.all([
-      qc.invalidateQueries({ queryKey: keys.equity }),
-      qc.invalidateQueries({ queryKey: keys.tax }),
-      qc.invalidateQueries({ queryKey: ['investments'] }),
-    ]);
+  return useInvalidate([keys.equity, keys.tax, ['investments']]);
 }
 
 export function useSaveEquityGrant() {

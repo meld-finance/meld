@@ -4,12 +4,12 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { transactions } from '../db/schema';
 import { HttpError, IdParams, parse } from '../lib/http';
-import type { AppDeps } from '../server';
+import type { RouteDeps } from '../server';
 import { deleteRule, listRules, saveRule, updateRule } from '../services/category-rules';
 import { listCategories, listSubcategories, queryTransactions } from '../services/transactions';
 
-export async function registerTransactionRoutes(app: FastifyInstance, { db: initialDb, runtime }: AppDeps) {
-  const getDb = () => runtime?.getDb() ?? initialDb;
+export async function registerTransactionRoutes(app: FastifyInstance, { runtime }: RouteDeps) {
+  const { getDb } = runtime;
 
   app.get('/transactions', (req) => queryTransactions(getDb(), parse(TransactionQuery, req.query)));
 

@@ -28,3 +28,28 @@ export function isAllowedHost(hostHeader: string | undefined, extra: readonly st
   if (bare.endsWith('.local') || bare.endsWith('.ts.net')) return true;
   return extra.some((h) => h.toLowerCase().replace(/\.$/, '') === bare);
 }
+
+/** Whether a parsed hostname names the local machine. */
+export function isLoopbackHost(host: string | null): boolean {
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+}
+
+/** Whether a URL string points at a loopback host. */
+export function isLoopbackUrl(url: string): boolean {
+  return isLoopbackHost(new URL(url).hostname.toLowerCase());
+}
+
+/** Whether a socket IP address is loopback (including IPv4-mapped IPv6). */
+export function isLoopbackIp(ip: string): boolean {
+  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+}
+
+/** Whether an IPv4 (or IPv4-mapped IPv6) address belongs to an RFC 1918 private LAN range. */
+export function isPrivateIp(ip: string): boolean {
+  const v4 = ip.startsWith('::ffff:') ? ip.slice(7) : ip;
+  if (isIP(v4) !== 4) return false;
+  const parts = v4.split('.').map(Number);
+  if (parts.length !== 4) return false;
+  const [a, b] = parts as [number, number, number, number];
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}

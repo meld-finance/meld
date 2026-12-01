@@ -8,14 +8,13 @@ import { decrypt, encrypt } from '../lib/crypto';
 import { HttpError, IdParams, parse } from '../lib/http';
 import { getPlaidError } from '../plaid/client';
 import { syncItem, syncUntilReady } from '../plaid/sync';
-import type { AppDeps } from '../server';
+import type { RouteDeps } from '../server';
 
 /** Shown when something needs Plaid while Meld is showing demo data. */
 export const DEMO_PLAID_MESSAGE = 'This is demo data. Connect your banks to link your own accounts.';
 
-export async function registerPlaidRoutes(app: FastifyInstance, { db: initialDb, plaid, env, sync, runtime }: AppDeps) {
-  const getDb = () => runtime?.getDb() ?? initialDb;
-  const isDemo = () => runtime?.isDemo() ?? env.MELD_DEMO;
+export async function registerPlaidRoutes(app: FastifyInstance, { plaid, env, sync, runtime }: RouteDeps) {
+  const { getDb, isDemo } = runtime;
   const countryCodes = env.PLAID_COUNTRY_CODES as CountryCode[];
   const requireRealData = () => {
     if (isDemo()) throw new HttpError(409, DEMO_PLAID_MESSAGE);

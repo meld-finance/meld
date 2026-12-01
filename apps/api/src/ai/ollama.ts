@@ -1,15 +1,23 @@
 import { isChatImageMimeType } from '@meld/shared';
 import {
-  attachmentMeta,
   DEFAULT_ATTACHMENT_PROMPT,
   formatTextAttachment,
   omittedAttachmentNote,
   resolveTurnAttachments,
   type ResolvedAttachment,
 } from '../lib/chat-attachments';
+import { isLoopbackUrl } from '../lib/hosts';
 import { HttpError } from '../lib/http';
-import { MAX_TOOL_ROUNDS, runTool, toolLabel, toToolJsonSchema, type ChatTool } from './chat-tools';
+import {
+  initialStoredUserMessage,
+  parseToolArguments,
+  replayStoredMessage,
+  runChatToolLoop,
+  toOpenAiToolDefinition,
+} from './chat-runner';
+import { toolLabel } from './chat-tools';
 import type { ChatModelInfo, ChatProvider, ChatTurnInput, ChatTurnResult, StoredChatMessage } from './provider';
+import { readLines } from './sse';
 
 const PROVIDER = 'ollama';
 /** How long the installed-model list is reused before asking Ollama again. */
@@ -32,13 +40,6 @@ type ChatChunk = {
   done_reason?: string;
   error?: string;
 };
-
-function toToolDefinition(t: ChatTool) {
-  return {
-    type: 'function',
-    function: { name: t.name, description: t.description, parameters: toToolJsonSchema(t.input) },
-  };
-}
 
 function buildOllamaUserMessage(text: string, resolved: ResolvedAttachment[], canSee: boolean): Message {
   if (!resolved.length) return { role: 'user', content: text };
@@ -65,48 +66,11 @@ function buildOllamaUserMessage(text: string, resolved: ResolvedAttachment[], ca
 
 /** Earlier turns from another provider are replayed as plain text; user messages with attachments are hydrated. */
 function toMessages(m: StoredChatMessage, canSee: boolean): Message[] {
-  if (m.role === 'user' && m.content.display !== null) {
-    const hasAttachments = (m.content.display.attachments?.length ?? 0) > 0 || (m.attachments?.length ?? 0) > 0;
-    if (hasAttachments) {
-      return [
-        buildOllamaUserMessage(
-          m.content.display.text,
-          resolveTurnAttachments(m.content.display.attachments, m.attachments),
-          canSee,
-        ),
-      ];
-    }
-  }
-  if (m.content.provider === PROVIDER) return m.content.native as Message[];
-  return m.content.display?.text ? [{ role: m.role, content: m.content.display.text }] : [];
-}
-
-/** Some models send arguments as a JSON string rather than an object. */
-function parseArguments(args: unknown): unknown {
-  if (typeof args !== 'string') return args;
-  try {
-    return JSON.parse(args);
-  } catch {
-    return args;
-  }
-}
-
-/** Reads a newline-delimited JSON stream. */
-async function* readLines<T>(body: ReadableStream<Uint8Array>): AsyncGenerator<T> {
-  const decoder = new TextDecoder();
-  let buffer = '';
-  for await (const bytes of body) {
-    buffer += decoder.decode(bytes, { stream: true });
-    const lines = buffer.split('\n');
-    buffer = lines.pop() ?? '';
-    for (const line of lines) if (line.trim()) yield JSON.parse(line) as T;
-  }
-  buffer += decoder.decode();
-  if (buffer.trim()) yield JSON.parse(buffer) as T;
-}
-
-function isLoopback(url: string) {
-  return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname);
+  return replayStoredMessage(m, PROVIDER, {
+    onAttachments: (text, resolved) => [buildOllamaUserMessage(text, resolved, canSee)],
+    onNative: (native) => native as Message[],
+    onOther: (role, display) => (display?.text ? [{ role, content: display.text }] : []),
+  });
 }
 
 /** Chat through a local (or self-hosted) Ollama server. Only models that support tool calling can answer. */
@@ -124,7 +88,7 @@ export class OllamaProvider implements ChatProvider {
     private contextLength: number,
     private think = false,
   ) {
-    this.local = isLoopback(baseUrl);
+    this.local = isLoopbackUrl(baseUrl);
   }
 
   /** Empty when Ollama isn't running, so the picker just leaves it out. */
@@ -215,92 +179,80 @@ export class OllamaProvider implements ChatProvider {
       throw new HttpError(422, `${model} doesn’t support images. Pick a vision-capable Ollama model or a cloud model.`);
     }
 
-    const toolDefs = tools.map(toToolDefinition);
-    const toolsByName = new Map(tools.map((t) => [t.name, t]));
+    const toolDefs = tools.map(toOpenAiToolDefinition);
     const userMessage = buildOllamaUserMessage(userText, resolveTurnAttachments(undefined, attachments), canSee);
-    const storedUserMessage: Message = { role: 'user', content: userText };
-    const meta = attachmentMeta(attachments);
     const messages: Message[] = [
       { role: 'system', content: `${system}\n\n${snapshot}` },
       ...history.flatMap((m) => toMessages(m, canSee)),
       userMessage,
     ];
-    const stored: StoredChatMessage[] = [
-      {
-        role: 'user',
-        content: {
-          provider: PROVIDER,
-          native: [storedUserMessage],
-          display: { text: userText, lookups: [], ...(meta.length ? { attachments: meta } : {}) },
-        },
-      },
-    ];
-    let streamedText = false;
 
-    for (let step = 0; step < MAX_TOOL_ROUNDS; step++) {
-      const baseBody = { model, messages, tools: toolDefs, stream: true, options: { num_ctx: this.contextLength } };
-      const omitThink = !this.think && !this.noThinkOption.has(model);
-      let res: Response;
-      try {
-        res = await this.request('/api/chat', omitThink ? { ...baseBody, think: false } : baseBody, signal);
-      } catch (err) {
-        if (omitThink && err instanceof HttpError && err.statusCode === 502 && /think/i.test(err.message)) {
-          this.noThinkOption.add(model);
-          res = await this.request('/api/chat', baseBody, signal);
-        } else {
-          throw err;
-        }
-      }
-      let text = '';
-      const toolCalls: ToolCall[] = [];
-      let doneReason: string | undefined;
-      for await (const chunk of readLines<ChatChunk>(res.body!)) {
-        if (chunk.error) throw new HttpError(502, `Ollama: ${chunk.error}`);
-        const piece = chunk.message?.content;
-        if (piece) {
-          // Separate answer text that resumes after a tool call.
-          if (streamedText && !text) onEvent({ type: 'text', text: '\n\n' });
-          text += piece;
-          streamedText = true;
-          onEvent({ type: 'text', text: piece });
-        }
-        if (chunk.message?.tool_calls) {
-          for (const tc of chunk.message.tool_calls) {
-            toolCalls.push(tc);
-            onEvent({
-              type: 'lookup',
-              label: toolLabel(toolsByName.get(tc.function.name), tc.function.name, parseArguments(tc.function.arguments)),
-            });
+    return runChatToolLoop({
+      provider: PROVIDER,
+      tools,
+      initialUserMessage: initialStoredUserMessage(PROVIDER, [{ role: 'user', content: userText }], userText, attachments),
+      onEvent,
+      runStep: async ({ toolsByName, emitText }) => {
+        const baseBody = { model, messages, tools: toolDefs, stream: true, options: { num_ctx: this.contextLength } };
+        const omitThink = !this.think && !this.noThinkOption.has(model);
+        let res: Response;
+        try {
+          res = await this.request('/api/chat', omitThink ? { ...baseBody, think: false } : baseBody, signal);
+        } catch (err) {
+          if (omitThink && err instanceof HttpError && err.statusCode === 502 && /think/i.test(err.message)) {
+            this.noThinkOption.add(model);
+            res = await this.request('/api/chat', baseBody, signal);
+          } else {
+            throw err;
           }
         }
-        if (chunk.done) doneReason = chunk.done_reason;
-      }
+        let text = '';
+        const toolCalls: ToolCall[] = [];
+        let doneReason: string | undefined;
+        for await (const chunk of readLines<ChatChunk>(res.body!)) {
+          if (chunk.error) throw new HttpError(502, `Ollama: ${chunk.error}`);
+          const piece = chunk.message?.content;
+          if (piece) {
+            text += piece;
+            emitText(piece);
+          }
+          if (chunk.message?.tool_calls) {
+            for (const tc of chunk.message.tool_calls) {
+              toolCalls.push(tc);
+              onEvent({
+                type: 'lookup',
+                label: toolLabel(toolsByName.get(tc.function.name), tc.function.name, parseToolArguments(tc.function.arguments)),
+              });
+            }
+          }
+          if (chunk.done) doneReason = chunk.done_reason;
+        }
 
-      if (doneReason === 'length' && toolCalls.length) throw new HttpError(502, 'The answer was cut off. Try a narrower question.');
+        if (doneReason === 'length' && toolCalls.length) throw new HttpError(502, 'The answer was cut off. Try a narrower question.');
 
-      const calls = toolCalls.map((c) => ({ ...c, input: parseArguments(c.function.arguments) }));
-      const lookups = calls.map((c) => toolLabel(toolsByName.get(c.function.name), c.function.name, c.input));
-      const assistant: Message = { role: 'assistant', content: text, ...(toolCalls.length ? { tool_calls: toolCalls } : {}) };
-      messages.push(assistant);
-      stored.push({ role: 'assistant', content: { provider: PROVIDER, native: [assistant], display: { text, lookups } } });
+        const calls = toolCalls.map((c) => ({ id: c.id, name: c.function.name, input: parseToolArguments(c.function.arguments) }));
+        const lookups = calls.map((c) => toolLabel(toolsByName.get(c.name), c.name, c.input));
+        const assistant: Message = { role: 'assistant', content: text, ...(toolCalls.length ? { tool_calls: toolCalls } : {}) };
+        messages.push(assistant);
 
-      if (doneReason === 'length') return { messages: stored, outcome: 'truncated' };
-      if (!calls.length) return { messages: stored, outcome: 'complete' };
-
-      const results: Message[] = await Promise.all(
-        calls.map(async (c) => {
-          const r = await runTool(toolsByName.get(c.function.name), c.input);
-          return {
-            role: 'tool' as const,
-            tool_name: c.function.name,
-            ...(c.id ? { tool_call_id: c.id } : {}),
-            content: r.isError ? `Error: ${r.content}` : r.content,
-          };
-        }),
-      );
-      messages.push(...results);
-      stored.push({ role: 'user', content: { provider: PROVIDER, native: results, display: null } });
-    }
-    return { messages: stored, outcome: 'step_limit' };
+        return {
+          assistantNative: [assistant],
+          text,
+          lookups,
+          outcome: doneReason === 'length' ? 'truncated' : !calls.length ? 'complete' : undefined,
+          calls,
+          recordToolResults: (results) => {
+            const toolResults: Message[] = calls.map((c, i) => ({
+              role: 'tool',
+              tool_name: c.name,
+              ...(c.id ? { tool_call_id: c.id } : {}),
+              content: results[i]!.isError ? `Error: ${results[i]!.content}` : results[i]!.content,
+            }));
+            messages.push(...toolResults);
+            return toolResults;
+          },
+        };
+      },
+    });
   }
 }

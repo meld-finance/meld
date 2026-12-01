@@ -1,9 +1,16 @@
 import {
+  daysBetween,
   EMPTY_TAX_SETTINGS,
   federalTables,
   householdSelfEmploymentIncome,
   householdW2Income,
+  is457bSubtype,
+  isK401PretaxSubtype,
+  isK401RothSubtype,
+  isPretaxRetirementSubtype,
+  isTraditionalIraSubtype,
   needsInvestmentSubtypeReview,
+  shiftYears,
   stateName,
   stateTables,
   taxTreatment,
@@ -16,6 +23,7 @@ import {
 import { and, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { accounts, holdings, investmentTransactions, securities, taxSettings, transactions } from '../db/schema';
+import { round2 } from '../lib/format';
 import { localDate } from '../lib/networth';
 import {
   annualizeYtd,
@@ -34,27 +42,15 @@ import {
 } from '../lib/tax';
 import { getRsuVestEventsForWashSale, getTaxYearEquity } from './equity';
 import { effectiveAccountSubtype } from './accounts';
-import { shiftYears } from './overview';
-import { daysBetween, EARNINGS, isCash } from './performance';
+import { EARNINGS, isCash, loadInvestmentTransactions } from './performance';
 import { getProfile } from './profile';
 import { effectiveSubcategory } from './transactions';
 
-export * from '../lib/tax';
-
-const round2 = (n: number) => Math.round(n * 100) / 100;
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 const EPS = 1e-6;
 const money = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
 // --- Loading -----------------------------------------------------------------------
 
-const K401_PRETAX_SUBTYPES = new Set(['401k', '401a', '403b', 'thrift savings plan', 'solo 401k']);
-const K401_ROTH_SUBTYPES = new Set(['roth 401k', 'roth 403b', 'roth tsp', 'roth solo 401k']);
-const K457B_SUBTYPES = new Set(['457b', 'roth 457b']);
-const IRA_SUBTYPES = new Set(['ira', 'sep ira', 'simple ira', 'sarsep', 'keogh']);
-const PRETAX_RETIREMENT_SUBTYPES = new Set([
-  'ira', 'sep ira', 'simple ira', 'sarsep', 'keogh',
-  '401k', '401a', '403b', '457b', 'thrift savings plan', 'solo 401k', 'cash balance plan', 'profit sharing plan', 'retirement',
-]);
 const INVESTMENT_INCOME = ['dividend', 'qualified dividend', 'non-qualified dividend', 'short-term capital gain', 'long-term capital gain', 'interest'];
 const PAYCHECK = ['INCOME_WAGES', 'INCOME_SALARY'];
 const CONTRACTOR = ['INCOME_CONTRACTOR'];
@@ -142,22 +138,7 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
   const isTaxable = (id: string) => taxTreatment(accountById.get(id)?.subtype ?? null) === 'taxable';
 
   const [txnRows, holdingRows, bankRows, equity, rsuWashEvents] = await Promise.all([
-    investmentIds.length
-      ? db
-          .select({
-            accountId: investmentTransactions.accountId,
-            securityId: investmentTransactions.securityId,
-            date: investmentTransactions.date,
-            name: investmentTransactions.name,
-            type: investmentTransactions.type,
-            subtype: investmentTransactions.subtype,
-            quantity: sql<number>`coalesce(${investmentTransactions.quantity}, 0)::float8`,
-            price: sql<number>`coalesce(${investmentTransactions.price}, 0)::float8`,
-            amount: sql<number>`coalesce(${investmentTransactions.amount}, 0)::float8`,
-          })
-          .from(investmentTransactions)
-          .where(and(inArray(investmentTransactions.accountId, investmentIds), lte(investmentTransactions.date, today)))
-      : [],
+    investmentIds.length ? loadInvestmentTransactions(db, investmentIds, lte(investmentTransactions.date, today)) : [],
     investmentIds.length
       ? db
           .select({
@@ -283,11 +264,11 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
     if (!contribution) continue;
     const amount = -t.amount * share(t.accountId);
     const subtype = accountById.get(t.accountId)?.subtype?.toLowerCase() ?? '';
-    if (K401_PRETAX_SUBTYPES.has(subtype)) k401Contributions += amount;
-    else if (K401_ROTH_SUBTYPES.has(subtype)) roth401kContributions += amount;
-    else if (K457B_SUBTYPES.has(subtype)) k457bContributions += amount;
+    if (isK401PretaxSubtype(subtype)) k401Contributions += amount;
+    else if (isK401RothSubtype(subtype)) roth401kContributions += amount;
+    else if (is457bSubtype(subtype)) k457bContributions += amount;
     else if (subtype === 'hsa') hsaContributions += amount;
-    else if (amount <= ROLLOVER_OVER && IRA_SUBTYPES.has(subtype)) iraContributions += amount;
+    else if (amount <= ROLLOVER_OVER && isTraditionalIraSubtype(subtype)) iraContributions += amount;
     else if (amount <= ROLLOVER_OVER && subtype === 'roth') rothContributions += amount;
   }
   const subtypes = accountRows.map((a) => ({ ...a, subtype: a.subtype?.toLowerCase() ?? '' }));
@@ -295,7 +276,7 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
     .filter((a) => a.subtype === 'ira' || a.subtype === 'sep ira' || a.subtype === 'simple ira')
     .reduce((s, a) => s + (a.balance ?? 0) * a.share, 0);
   const pretaxRetirementBalance = subtypes
-    .filter((a) => PRETAX_RETIREMENT_SUBTYPES.has(a.subtype))
+    .filter((a) => isPretaxRetirementSubtype(a.subtype))
     .reduce((s, a) => s + (a.balance ?? 0) * a.share, 0);
 
   // Taxable holdings worth less than they cost.
@@ -357,8 +338,8 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
     .sort((a, b) => a.gain - b.gain);
 
   const fed = federalTables(year);
-  const k401Accounts = subtypes.filter((a) => K401_PRETAX_SUBTYPES.has(a.subtype) || K401_ROTH_SUBTYPES.has(a.subtype)).length;
-  const k457bAccounts = subtypes.filter((a) => K457B_SUBTYPES.has(a.subtype)).length;
+  const k401Accounts = subtypes.filter((a) => isK401PretaxSubtype(a.subtype) || isK401RothSubtype(a.subtype)).length;
+  const k457bAccounts = subtypes.filter((a) => is457bSubtype(a.subtype)).length;
   const pace = elapsed >= 1 ? 1 : Math.max(elapsed, 1 / 12);
   const k401Cap = fed.limits.k401 * Math.max(1, k401Accounts) + fed.limits.k401CatchUp60to63;
   const k401Projected = Math.min(k401Contributions / pace, k401Cap);

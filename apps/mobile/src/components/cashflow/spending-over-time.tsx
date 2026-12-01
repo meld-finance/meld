@@ -1,9 +1,11 @@
 import type { CategoryMonth } from '@meld/shared';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { Card } from '@/components/card';
 import { Segmented } from '@/components/cashflow/segmented';
+import { niceMax } from '@/components/charts/scale';
+import { StackedColumnChart } from '@/components/charts/stacked-columns';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useVizColors } from '@/hooks/use-viz-colors';
@@ -12,17 +14,8 @@ import { formatCompactCurrency, formatCurrency, formatMonth, formatWholeCurrency
 
 const PLOT_HEIGHT = 240;
 const BAR_MAX = 36;
-const GAP = 2;
 
 type Mode = 'amount' | 'percent';
-
-/** A step of 1, 2, 2.5 or 5 × 10ⁿ so the half-way gridline lands on a round number. */
-function niceMax(max: number): number {
-  if (max <= 0) return 1;
-  const mag = 10 ** Math.floor(Math.log10(max));
-  const step = [1, 2, 2.5, 5, 10].find((s) => s * mag >= max)!;
-  return step * mag;
-}
 
 /** Monthly spending stacked by category; hover a month to read its values in the legend. */
 export function SpendingOverTime({
@@ -70,70 +63,32 @@ export function SpendingOverTime({
         </ThemedText>
       )}
 
-      <View style={styles.plotRow}>
-        <View style={[styles.yAxis, { height: PLOT_HEIGHT }]}>
-          {ticks.map((t) => (
-            <ThemedText key={t} type="small" style={{ color: viz.muted }}>
-              {t}
-            </ThemedText>
-          ))}
-        </View>
-        <View style={[styles.plot, { height: PLOT_HEIGHT }]}>
-          <View style={[styles.grid, { top: 0, backgroundColor: viz.grid }]} />
-          <View style={[styles.grid, { top: PLOT_HEIGHT / 2, backgroundColor: viz.grid }]} />
-          <View style={styles.columns}>
-            {stacks.map((s, i) => {
-              // Percent mode fills every bar to 100%.
-              const denom = mode === 'percent' ? s.total || 1 : scale;
-              const visible = s.parts.filter((p) => p.amount > 0);
-              return (
-                <Pressable
-                  key={s.month}
-                  style={styles.column}
-                  onHoverIn={() => setActive(i)}
-                  onHoverOut={() => setActive(null)}
-                  onPressIn={() => setActive(i)}
-                  accessibilityLabel={`${formatMonth(s.month, true)}: ${formatCurrency(s.total)}; ${visible
-                    .map((p) => `${categoryLabel(p.category)} ${formatCurrency(p.amount)}`)
-                    .join(', ')}`}>
-                  <View style={[styles.stack, active !== null && active !== i && styles.dimmed]}>
-                    {/* First child renders on top, so the largest category sits on the baseline. */}
-                    {[...visible].reverse().map((p, j) => (
-                      <View
-                        key={p.category}
-                        style={[
-                          styles.segment,
-                          j === 0 && styles.top,
-                          {
-                            height: Math.max((p.amount / denom) * PLOT_HEIGHT - GAP, 1),
-                            backgroundColor: color(p.category),
-                          },
-                        ]}
-                      />
-                    ))}
-                  </View>
-                </Pressable>
-              );
-            })}
-          </View>
-          <View style={[styles.baseline, { backgroundColor: viz.axis }]} />
-        </View>
-      </View>
-      <View style={styles.plotRow}>
-        <View style={styles.yAxis} />
-        <View style={styles.xLabels}>
-          {stacks.map((s) => (
-            <View key={s.month} style={styles.xLabel}>
-              <ThemedText type="small" style={[styles.xText, { color: viz.muted }]}>
-                {formatMonth(s.month)}
-              </ThemedText>
-              <ThemedText type="small" style={[styles.xText, { color: viz.muted }]}>
-                {s.month.slice(0, 4)}
-              </ThemedText>
-            </View>
-          ))}
-        </View>
-      </View>
+      <StackedColumnChart
+        plotHeight={PLOT_HEIGHT}
+        barMax={BAR_MAX}
+        ticks={ticks}
+        active={active}
+        onActiveChange={setActive}
+        columns={stacks.map((s) => {
+          // Percent mode fills every bar to 100%; reverse so largest category sits on the baseline.
+          const denom = mode === 'percent' ? s.total || 1 : scale;
+          const visible = s.parts.filter((p) => p.amount > 0);
+          return {
+            key: s.month,
+            denom,
+            segments: [...visible].reverse().map((p) => ({
+              key: p.category,
+              value: p.amount,
+              color: color(p.category),
+            })),
+            labelTop: formatMonth(s.month),
+            labelBottom: s.month.slice(0, 4),
+            accessibilityLabel: `${formatMonth(s.month, true)}: ${formatCurrency(s.total)}; ${visible
+              .map((p) => `${categoryLabel(p.category)} ${formatCurrency(p.amount)}`)
+              .join(', ')}`,
+          };
+        })}
+      />
 
       <View style={styles.legend}>
         {legend.map((p) => (
@@ -155,20 +110,6 @@ export function SpendingOverTime({
 }
 
 const styles = StyleSheet.create({
-  plotRow: { flexDirection: 'row', gap: Spacing.two },
-  yAxis: { width: 44, justifyContent: 'space-between', alignItems: 'flex-end' },
-  plot: { flex: 1, justifyContent: 'flex-end' },
-  grid: { position: 'absolute', left: 0, right: 0, height: StyleSheet.hairlineWidth },
-  baseline: { height: 1 },
-  columns: { ...StyleSheet.absoluteFill, flexDirection: 'row' },
-  column: { flex: 1, alignItems: 'center', justifyContent: 'flex-end' },
-  stack: { width: '100%', maxWidth: BAR_MAX + Spacing.two * 2, paddingHorizontal: Spacing.two, gap: GAP },
-  dimmed: { opacity: 0.4 },
-  segment: { width: '100%' },
-  top: { borderTopLeftRadius: 4, borderTopRightRadius: 4 },
-  xLabels: { flex: 1, flexDirection: 'row' },
-  xLabel: { flex: 1, alignItems: 'center' },
-  xText: { fontSize: 12, lineHeight: 16 },
   legend: { flexDirection: 'row', flexWrap: 'wrap', columnGap: Spacing.three, rowGap: Spacing.one },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
   swatch: { width: 10, height: 10, borderRadius: 2 },

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Beneficiary, Child, EstatePerson, NetWorthSummary, SecurityProfile } from '@meld/shared';
+import { addDays, addMonths, daysBetween, type Beneficiary, type Child, type EstatePerson, type NetWorthSummary, type SecurityProfile } from '@meld/shared';
 import type {
   accounts,
   autopayLinks,
@@ -18,7 +18,8 @@ import type {
   transactions,
   userProfile,
 } from '../db/schema';
-import { addDays, addMonths, detectRecurring, type RecurringTxn } from '../lib/recurring';
+import { round2 } from '../lib/format';
+import { detectRecurring, type RecurringTxn } from '../lib/recurring';
 
 /**
  * A made-up household for trying Meld before linking banks: two years of history dated up to
@@ -82,9 +83,6 @@ function rng(seed: number) {
   };
 }
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
-const daysBetween = (from: string, to: string) =>
-  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 const dayOfMonth = (date: string) => Number(date.slice(8, 10));
 /** `date` moved to day `day` of its month (clamped to the month's length). */
 function onDay(date: string, day: number): string {

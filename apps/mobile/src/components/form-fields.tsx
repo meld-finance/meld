@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 
 import { Chip } from '@/components/chip';
+import { WithTip, type Tip } from '@/components/info-tip';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -23,13 +24,27 @@ export function parseDate(value: string): string | null | undefined {
   return ISO_DATE.test(t) && !Number.isNaN(Date.parse(t)) ? t : undefined;
 }
 
-export function Field({ label, invalid, flex, children }: { label: string; invalid?: boolean; flex?: boolean; children: ReactNode }) {
+export function Field({
+  label,
+  invalid,
+  flex,
+  tip,
+  children,
+}: {
+  label: string;
+  invalid?: boolean;
+  flex?: boolean;
+  tip?: Tip;
+  children: ReactNode;
+}) {
   return (
     <View style={[styles.field, flex && styles.flex]}>
-      <ThemedText type="small" themeColor={invalid ? 'negative' : 'textSecondary'}>
-        {label}
-        {invalid ? ' · check this' : ''}
-      </ThemedText>
+      <WithTip tip={tip}>
+        <ThemedText type="small" themeColor={invalid ? 'negative' : 'textSecondary'} style={styles.label}>
+          {label}
+          {invalid ? ' · check this' : ''}
+        </ThemedText>
+      </WithTip>
       {children}
     </View>
   );
@@ -70,6 +85,7 @@ const styles = StyleSheet.create({
   ...formStyles,
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.three },
   field: { gap: Spacing.one, minWidth: 140 },
+  label: { flexShrink: 1 },
   flex: { flex: 1 },
   input: { borderRadius: Spacing.two, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two },
   multiline: { minHeight: 72, textAlignVertical: 'top' },

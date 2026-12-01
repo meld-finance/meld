@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import { NO_INCOME_TAX_STATES, stateTables } from './tax-tables';
+import { addMonthsUtc } from './dates';
+import { NO_INCOME_TAX_STATES } from './tax-tables';
+
+export { addMonthsUtc };
 
 export const EquityGrantKind = z.enum(['rsu']);
 export type EquityGrantKind = z.infer<typeof EquityGrantKind>;
@@ -80,15 +83,7 @@ export function defaultSupplementalStateRate(state: string | null): number {
   if (!state) return 0;
   const upper = state.trim().toUpperCase();
   if (NO_INCOME_TAX_STATES.has(upper)) return 0;
-  const known = SUPPLEMENTAL_STATE_RATES[upper];
-  if (known !== undefined) return known;
-  const tbl = stateTables(upper, 2026);
-  if (tbl) {
-    const single = tbl.brackets.single;
-    const rate = single[Math.floor(single.length / 2)]?.rate ?? single.at(-1)?.rate ?? 0.05;
-    return Math.round(rate * 10_000) / 100;
-  }
-  return 5;
+  return SUPPLEMENTAL_STATE_RATES[upper] ?? 5;
 }
 
 export const EquityVestInput = z.object({
@@ -248,13 +243,6 @@ export type EquityGrantExtraction = {
   warnings: string[];
 };
 
-/** Same day `months` later in UTC, clamping end-of-month dates (Jan 31 + 1m -> Feb 28/29). */
-export function addMonthsUtc(date: string, months: number): string {
-  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
-  const target = new Date(Date.UTC(y, m - 1 + months, 1));
-  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
-  return new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth(), Math.min(d, lastDay))).toISOString().slice(0, 10);
-}
 
 type ScheduleStep = { months: number; weight: number };
 

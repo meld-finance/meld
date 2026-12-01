@@ -63,9 +63,7 @@ export class Updater {
     }
     // Failures arrive as the 'error' event too, handled there; catch covers rejections before that.
     await autoUpdater.checkForUpdates().catch(() => {
-      if (this.state.status !== 'checking') return;
-      if (this.userCheck) this.set({ status: 'error', message: 'Couldn’t check for updates. Check your connection and try again.' });
-      else this.set({ status: 'idle' });
+      if (this.state.status === 'checking') this.handleError();
     });
   }
 
@@ -86,9 +84,7 @@ export class Updater {
       return;
     }
     await autoUpdater.downloadUpdate().catch(() => {
-      if (this.state.status === 'downloading') {
-        this.set({ status: 'error', version, message: 'The download didn’t finish. Try again.' });
-      }
+      if (this.state.status === 'downloading') this.handleError(version);
     });
   }
 
@@ -144,12 +140,20 @@ export class Updater {
     autoUpdater.on('update-downloaded', (info) => this.set({ status: 'ready', version: info.version }));
     autoUpdater.on('error', (err) => {
       log('updater', `Error: ${err.message}`);
-      const s = this.state;
-      if (s.status === 'downloading') this.set({ status: 'error', version: s.version, message: 'The download didn’t finish. Try again.' });
-      else if (this.userCheck) this.set({ status: 'error', message: 'Couldn’t check for updates. Check your connection and try again.' });
-      // A background check that failed (offline, say) leaves things as they were.
-      else if (s.status === 'checking') this.set({ status: 'idle' });
+      this.handleError();
     });
+  }
+
+  private handleError(version?: string) {
+    const s = this.state;
+    if (s.status === 'downloading') {
+      this.set({ status: 'error', version: version ?? s.version, message: 'The download didn’t finish. Try again.' });
+    } else if (this.userCheck) {
+      this.set({ status: 'error', message: 'Couldn’t check for updates. Check your connection and try again.' });
+    } else if (s.status === 'checking') {
+      // A background check that failed (offline, say) leaves things as they were.
+      this.set({ status: 'idle' });
+    }
   }
 
   private found(version: string) {

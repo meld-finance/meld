@@ -9,7 +9,7 @@ import { isDev, paths } from './paths';
 import { freePort } from './ports';
 import { startPostgres, type RunningPostgres } from './postgres';
 import { loadSecrets } from './secrets';
-import { transfer, type Direction } from './transfer';
+import type { Direction } from './transfer';
 import { createTray } from './tray';
 import { Updater } from './updater';
 
@@ -59,25 +59,25 @@ const updater = new Updater({
   },
 });
 
-if (transferDirection) runTransfer(transferDirection);
+if (transferDirection) void runTransfer(transferDirection);
 else runApp();
 
-function runTransfer(direction: Direction) {
+async function runTransfer(direction: Direction) {
   if (!app.requestSingleInstanceLock()) {
     console.error('Meld is running. Quit it from the menu bar and try again.');
     app.exit(1);
     return;
   }
   app.dock?.hide();
-  void app.whenReady().then(() =>
-    transfer(direction).then(
-      () => app.exit(0),
-      (err: unknown) => {
-        console.error(err instanceof Error ? err.message : err);
-        app.exit(1);
-      },
-    ),
-  );
+  await app.whenReady();
+  try {
+    const { transfer } = await import('./transfer.js');
+    await transfer(direction);
+    app.exit(0);
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : err);
+    app.exit(1);
+  }
 }
 
 function page(title: string, body: string) {

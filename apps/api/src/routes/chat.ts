@@ -26,8 +26,8 @@ import {
   validateChatAttachmentSize,
 } from '../lib/chat-attachments';
 import { HttpError, IdParams, parse } from '../lib/http';
-import type { AppDeps } from '../server';
-import { deleteDocumentIfUnused } from './insurance';
+import type { RouteDeps } from '../server';
+import { deleteDocumentIfUnused } from '../services/documents';
 
 const MAX_HISTORY_ATTACHMENT_BYTES = 18 * 1024 * 1024;
 
@@ -86,8 +86,8 @@ function titleFrom(text: string, attachments: { filename: string }[] = []) {
   return title.length > 60 ? `${title.slice(0, 57).trimEnd()}…` : title;
 }
 
-export async function registerChatRoutes(app: FastifyInstance, { env, db: initialDb, ai, chatgpt, storage, runtime }: AppDeps) {
-  const getDb = () => runtime?.getDb() ?? initialDb;
+export async function registerChatRoutes(app: FastifyInstance, { env, ai, chatgpt, storage, runtime }: RouteDeps) {
+  const { getDb } = runtime;
   const chatModels = createChatModels(env, ai, chatgpt);
 
   async function loadSession(db: Db, id: string) {

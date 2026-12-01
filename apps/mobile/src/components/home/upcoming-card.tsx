@@ -1,4 +1,4 @@
-import type { AutopayHealth } from '@meld/shared';
+import { daysBetween, type AutopayHealth } from '@meld/shared';
 import { Link, router, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
@@ -11,7 +11,7 @@ import { useAccents } from '@/hooks/use-accents';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 import { formatCurrency, formatDate, formatWholeCurrency } from '@/lib/format';
-import { daysBetween, type Upcoming } from '@/lib/home';
+import { type Upcoming } from '@/lib/home';
 
 const COLLAPSED = 6;
 

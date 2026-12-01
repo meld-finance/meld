@@ -7,9 +7,9 @@ import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Segmented } from '@/components/cashflow/segmented';
 import { Chip } from '@/components/chip';
+import { Field, Input, Row } from '@/components/form-fields';
 import { Icon } from '@/components/icon';
 import { InsightCallout, StatTile, TabHeading, TileRow } from '@/components/investments/common';
-import { Field, Input, Row } from '@/components/plan/profile-tab';
 import { TaxBracketExplorer } from '@/components/plan/tax-brackets';
 import { checklistMeta, showsChecklist, TaxChecklist } from '@/components/plan/tax-checklist';
 import { ThemedText } from '@/components/themed-text';
@@ -873,7 +873,7 @@ function TaxInputs({
   const fields = (group: 'earned' | 'pretax' | 'paid' | 'deductions') => (
     <Row>
       {MONEY_FIELDS.filter((f) => f.group === group).map((f) => (
-        <Field key={f.key} label={f.label} invalid={invalid[f.key]}>
+        <Field key={f.key} label={f.label} invalid={invalid[f.key]} flex>
           <Input
             value={text[f.key]}
             onChangeText={(v) => {
@@ -914,13 +914,13 @@ function TaxInputs({
           {fields('earned')}
           {fields('pretax')}
           <Row>
-            <Field label="HSA coverage">
+            <Field label="HSA coverage" flex>
               <View style={styles.chips}>
                 <Chip label="Self-only" selected={hsaCoverage === 'self'} onPress={() => setHsaCoverage(hsaCoverage === 'self' ? null : 'self')} />
                 <Chip label="Family" selected={hsaCoverage === 'family'} onPress={() => setHsaCoverage(hsaCoverage === 'family' ? null : 'family')} />
               </View>
             </Field>
-            <Field label="Workplace retirement plan">
+            <Field label="Workplace retirement plan" flex>
               <View style={styles.chips}>
                 <Chip label="Covered" selected={covered === true} onPress={() => setCovered(covered === true ? null : true)} />
                 <Chip label="Not covered" selected={covered === false} onPress={() => setCovered(covered === false ? null : false)} />
@@ -936,10 +936,10 @@ function TaxInputs({
             Replaces Meld’s estimate of {signed(d.realizedShortTerm)} short-term and {signed(d.realizedLongTerm)} long-term. Losses are negative.
           </ThemedText>
           <Row>
-            <Field label="Short-term" invalid={gains.shortTerm !== null && !Number.isFinite(gains.shortTerm)}>
+            <Field label="Short-term" invalid={gains.shortTerm !== null && !Number.isFinite(gains.shortTerm)} flex>
               <Input value={shortTerm} onChangeText={setShortTerm} placeholder="$" keyboardType="numbers-and-punctuation" inputMode="decimal" />
             </Field>
-            <Field label="Long-term" invalid={gains.longTerm !== null && !Number.isFinite(gains.longTerm)}>
+            <Field label="Long-term" invalid={gains.longTerm !== null && !Number.isFinite(gains.longTerm)} flex>
               <Input value={longTerm} onChangeText={setLongTerm} placeholder="$" keyboardType="numbers-and-punctuation" inputMode="decimal" />
             </Field>
           </Row>

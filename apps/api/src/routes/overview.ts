@@ -17,29 +17,27 @@ import {
   getSpendingByCategory,
   getSpendingByMonth,
 } from '../services/overview';
-import type { AppDeps } from '../server';
+import type { RouteDeps } from '../server';
 
 const currentMonth = () => localDate().slice(0, 7);
 const MonthQuery = z.object({ month: Month.default(currentMonth) });
+const DaysQuery = (fallback: number) => z.object({ days: z.coerce.number().int().min(1).max(3650).default(fallback) });
 
-export async function registerOverviewRoutes(app: FastifyInstance, { db: initialDb, runtime }: AppDeps) {
-  const getDb = () => runtime?.getDb() ?? initialDb;
+function sinceDays(query: unknown, defaultDays: number): string {
+  const { days } = parse(DaysQuery(defaultDays), query);
+  const since = new Date();
+  since.setDate(since.getDate() - days);
+  return localDate(since);
+}
+
+export async function registerOverviewRoutes(app: FastifyInstance, { runtime }: RouteDeps) {
+  const { getDb } = runtime;
 
   app.get('/networth', () => getNetWorth(getDb()));
 
-  app.get('/networth/history', (req) => {
-    const { days } = parse(z.object({ days: z.coerce.number().int().min(1).max(3650).default(365) }), req.query);
-    const since = new Date();
-    since.setDate(since.getDate() - days);
-    return getNetWorthHistory(getDb(), localDate(since));
-  });
+  app.get('/networth/history', (req) => getNetWorthHistory(getDb(), sinceDays(req.query, 365)));
 
-  app.get('/networth/compare', (req) => {
-    const { days } = parse(z.object({ days: z.coerce.number().int().min(1).max(3650).default(30) }), req.query);
-    const since = new Date();
-    since.setDate(since.getDate() - days);
-    return getSnapshotAsOf(getDb(), localDate(since));
-  });
+  app.get('/networth/compare', (req) => getSnapshotAsOf(getDb(), sinceDays(req.query, 30)));
 
   app.get('/cashflow', (req) => {
     const { months } = parse(z.object({ months: z.coerce.number().int().min(1).max(36).default(6) }), req.query);

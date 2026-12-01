@@ -1,11 +1,8 @@
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, rename, writeFile } from 'node:fs/promises';
-import path from 'node:path';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import type { McpConfigUpdate, McpStatus, McpTokenResponse, McpUpdateResponse } from '@meld/shared';
 import type { Env } from '../env';
-import { decrypt, encrypt } from '../lib/crypto';
+import { readEncryptedJson, resolveDataFile, writeEncryptedJson } from '../lib/files';
 import { HttpError } from '../lib/http';
 
 type StoredMcpConfig = {
@@ -52,7 +49,7 @@ export type McpConfigOptions = {
 export function createMcpConfig(
   env: Pick<Env, 'MCP_CONFIG_FILE' | 'MELD_CONFIG_FILE' | 'ENCRYPTION_KEY' | 'API_PORT' | 'WEB_DIR' | 'MCP_ENABLED' | 'MCP_TOKEN' | 'MCP_ALLOW_REMOTE'>,
 ): McpConfig {
-  const file = env.MCP_CONFIG_FILE || (env.MELD_CONFIG_FILE ? path.join(path.dirname(env.MELD_CONFIG_FILE), 'mcp.json') : DEFAULT_FILE);
+  const file = resolveDataFile(env.MCP_CONFIG_FILE, env.MELD_CONFIG_FILE, 'mcp.json', DEFAULT_FILE);
   return new McpConfig({
     file,
     encryptionKey: env.ENCRYPTION_KEY,
@@ -75,28 +72,19 @@ export class McpConfig {
   }
 
   private load(): StoredMcpConfig {
-    if (existsSync(this.opts.file)) {
-      try {
-        const parsed = JSON.parse(decrypt(readFileSync(this.opts.file, 'utf8').trim(), this.opts.encryptionKey)) as Partial<StoredMcpConfig>;
-        return {
-          enabled: Boolean(parsed.enabled),
-          tokenHash: typeof parsed.tokenHash === 'string' ? parsed.tokenHash : null,
-          tokenMask: typeof parsed.tokenMask === 'string' ? parsed.tokenMask : null,
-          tokenCreatedAt: typeof parsed.tokenCreatedAt === 'string' ? parsed.tokenCreatedAt : null,
-          allowRemote: Boolean(parsed.allowRemote),
-        };
-      } catch {
-        // Unreadable (e.g. another ENCRYPTION_KEY): fall back to disabled.
-      }
-    }
-    return { ...EMPTY_STORED };
+    const parsed = readEncryptedJson<Partial<StoredMcpConfig>>(this.opts.file, this.opts.encryptionKey);
+    if (!parsed) return { ...EMPTY_STORED };
+    return {
+      enabled: Boolean(parsed.enabled),
+      tokenHash: typeof parsed.tokenHash === 'string' ? parsed.tokenHash : null,
+      tokenMask: typeof parsed.tokenMask === 'string' ? parsed.tokenMask : null,
+      tokenCreatedAt: typeof parsed.tokenCreatedAt === 'string' ? parsed.tokenCreatedAt : null,
+      allowRemote: Boolean(parsed.allowRemote),
+    };
   }
 
   private async save() {
-    await mkdir(path.dirname(this.opts.file), { recursive: true, mode: 0o700 });
-    const tmp = `${this.opts.file}.${randomUUID()}.tmp`;
-    await writeFile(tmp, `${encrypt(JSON.stringify(this.stored), this.opts.encryptionKey)}\n`, { mode: 0o600 });
-    await rename(tmp, this.opts.file);
+    await writeEncryptedJson(this.opts.file, this.opts.encryptionKey, this.stored);
   }
 
   private assertEditable() {

@@ -1,74 +1,22 @@
-import { randomUUID } from 'node:crypto';
-import {
-  InsurancePolicyInput,
-  maskPolicyNumber,
-  type PolicyExtraction,
-  type UploadedDocument,
-} from '@meld/shared';
-import { and, eq, lt, notExists } from 'drizzle-orm';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { InsurancePolicyInput, maskPolicyNumber, type PolicyExtraction, type UploadedDocument } from '@meld/shared';
+import { eq } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
 import { requireAI } from '../ai/provider';
 import type { Db } from '../db/client';
-import { chatAttachments, documents, equityGrants, estateDocuments, insurancePolicies } from '../db/schema';
+import { documents, insurancePolicies } from '../db/schema';
 import { encrypt } from '../lib/crypto';
 import { HttpError, IdParams, parse } from '../lib/http';
-import type { AppDeps } from '../server';
+import type { RouteDeps } from '../server';
+import {
+  assertDocumentExists,
+  deleteDocumentIfUnused,
+  extractFromUploadedPdf,
+  storeUploadedPdf,
+} from '../services/documents';
 import { listPolicies } from '../services/insurance';
-import type { DocumentStorage } from '../storage';
 
-/** A document no policy, estate document, equity grant, or chat message references. */
-const unreferenced = (db: Db) =>
-  and(
-    notExists(db.select().from(insurancePolicies).where(eq(insurancePolicies.documentId, documents.id))),
-    notExists(db.select().from(estateDocuments).where(eq(estateDocuments.documentId, documents.id))),
-    notExists(db.select().from(equityGrants).where(eq(equityGrants.documentId, documents.id))),
-    notExists(db.select().from(chatAttachments).where(eq(chatAttachments.documentId, documents.id))),
-  );
-
-/** Removes a document once nothing references it. */
-export async function deleteDocumentIfUnused(db: Db, storage: DocumentStorage, documentId: string | null) {
-  if (!documentId) return;
-  const [doc] = await db
-    .delete(documents)
-    .where(and(eq(documents.id, documentId), unreferenced(db)))
-    .returning({ storageKey: documents.storageKey });
-  if (doc) await storage.delete(doc.storageKey);
-}
-
-/** Deletes uploads that never became a policy (abandoned drafts), after a grace period. */
-export async function pruneOrphanDocuments(db: Db, storage: DocumentStorage, olderThanMs = 24 * 60 * 60 * 1000) {
-  const cutoff = new Date(Date.now() - olderThanMs);
-  const removed = await db
-    .delete(documents)
-    .where(and(lt(documents.createdAt, cutoff), unreferenced(db)))
-    .returning({ storageKey: documents.storageKey });
-  await Promise.all(removed.map((d) => storage.delete(d.storageKey)));
-  return removed.length;
-}
-
-/** Checks and stores the request's PDF (encrypted by the storage layer). Unattached until saved on a record. */
-export async function storeUploadedPdf(req: FastifyRequest, db: Db, storage: DocumentStorage, prefix = 'insurance') {
-  const file = await req.file();
-  if (!file) throw new HttpError(400, 'Attach a PDF file');
-  const data = await file.toBuffer().catch((err: { code?: string }) => {
-    if (err.code === 'FST_REQ_FILE_TOO_LARGE') throw new HttpError(413, 'PDFs must be 20 MB or smaller');
-    throw err;
-  });
-  // Check the bytes, not just the client-supplied type.
-  if (data.subarray(0, 5).toString('latin1') !== '%PDF-') throw new HttpError(400, 'Only PDF files are supported');
-
-  const filename = file.filename || (prefix === 'insurance' ? 'policy.pdf' : 'document.pdf');
-  const storageKey = `${prefix}/${randomUUID()}.pdf`;
-  await storage.put(storageKey, data);
-  const [doc] = await db
-    .insert(documents)
-    .values({ filename, mimeType: 'application/pdf', sizeBytes: data.length, storageKey })
-    .returning({ id: documents.id });
-  return { documentId: doc!.id, filename, data };
-}
-
-export async function registerInsuranceRoutes(app: FastifyInstance, { db: initialDb, ai, env, storage, runtime }: AppDeps) {
-  const getDb = () => runtime?.getDb() ?? initialDb;
+export async function registerInsuranceRoutes(app: FastifyInstance, { ai, env, storage, runtime }: RouteDeps) {
+  const { getDb } = runtime;
 
   async function getPolicy(db: Db, id: string) {
     const [policy] = await listPolicies(db, eq(insurancePolicies.id, id));
@@ -78,10 +26,7 @@ export async function registerInsuranceRoutes(app: FastifyInstance, { db: initia
 
   async function parsePolicyInput(db: Db, body: unknown) {
     const input = parse(InsurancePolicyInput, body);
-    if (input.documentId) {
-      const doc = await db.query.documents.findFirst({ where: eq(documents.id, input.documentId) });
-      if (!doc) throw new HttpError(400, 'Attached document not found');
-    }
+    await assertDocumentExists(db, input.documentId);
     const { policyNumber, ...rest } = input;
     return {
       ...rest,
@@ -135,16 +80,8 @@ export async function registerInsuranceRoutes(app: FastifyInstance, { db: initia
 
   /** Upload a policy PDF and get a draft back. Nothing is saved as a policy until the user confirms. */
   app.post('/insurance/extract', async (req): Promise<PolicyExtraction> => {
-    const db = getDb();
     const provider = requireAI(ai);
-    const { documentId, filename, data } = await storeUploadedPdf(req, db, storage, 'insurance');
-    try {
-      const { draft, warnings } = await provider.extractInsurancePolicy(data);
-      return { documentId, filename, draft: { ...draft, documentId }, warnings };
-    } catch (err) {
-      await deleteIfUnused(db, documentId);
-      throw err;
-    }
+    return extractFromUploadedPdf(req, getDb(), storage, 'insurance', (data) => provider.extractInsurancePolicy(data));
   });
 
   app.get('/documents/:id', async (req, reply) => {

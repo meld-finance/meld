@@ -21,7 +21,7 @@ import { Spacing, type Accent } from '@/constants/theme';
 import { useAccents } from '@/hooks/use-accents';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useTheme } from '@/hooks/use-theme';
-import { formatCompactCurrency, formatWholeCurrency } from '@/lib/format';
+import { formatCompactCurrency, formatWholeCurrency, plural } from '@/lib/format';
 
 export type LeverPatch = Partial<
   Pick<
@@ -69,8 +69,6 @@ type LeverItem = {
   patch?: LeverPatch;
   tryLabel?: string;
 };
-
-const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`;
 
 function buildLeverItems(
   levers: LeversResult,

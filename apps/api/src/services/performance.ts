@@ -1,10 +1,19 @@
-import type { InvestmentPerformance, PerformancePeriod, PerformancePoint, PerformanceTotals } from '@meld/shared';
-import { and, asc, eq, gte, inArray, lt, or, sql } from 'drizzle-orm';
+import {
+  addDays,
+  addMonths,
+  daysBetween,
+  shiftYears,
+  type InvestmentPerformance,
+  type PerformancePeriod,
+  type PerformancePoint,
+  type PerformanceTotals,
+} from '@meld/shared';
+import { and, asc, eq, gte, inArray, lt, or, sql, type SQL } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { accounts, balanceSnapshots, holdings, investmentTransactions, priceHistory, securities } from '../db/schema';
+import { pushMap, round2 } from '../lib/format';
 import { localDate } from '../lib/networth';
-import { fetchYahooCloses, type FetchCloses } from '../lib/prices';
-import { shiftYears } from './overview';
+import { fetchYahooCloses, type FetchCloses, type PriceRefreshMode } from '../lib/prices';
 
 /** Plaid keeps about two years of investment transactions. */
 const HISTORY_YEARS = 2;
@@ -19,7 +28,6 @@ const LATE_HISTORY_DAYS = 60;
 /** Below this, a day's starting balance is too small for a meaningful return (leftover pennies in an emptied account). */
 const MIN_BASE = 100;
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
 const CASH = 'cash';
 
 export type PerfSecurity = { id: string; ticker: string | null; name: string | null; type: string | null };
@@ -56,23 +64,6 @@ export type PerformanceInput = {
   snapshots: { date: string; balances: Record<string, number> }[];
 };
 
-export function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
-
-export function daysBetween(from: string, to: string): number {
-  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
-}
-
-function shiftMonths(date: string, months: number): string {
-  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
-  const target = new Date(Date.UTC(y, m - 1 + months, 1));
-  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
-  return `${target.toISOString().slice(0, 7)}-${String(Math.min(d, lastDay)).padStart(2, '0')}`;
-}
-
 /** Money market funds and currency are cash: worth their quantity, and moving between them isn't a flow. */
 export function isCash(s: PerfSecurity | undefined): boolean {
   // Fidelity's core cash position is FCASH, typed as an equity.
@@ -92,8 +83,7 @@ function internalTransfers(txns: PerfTransaction[]): Set<PerfTransaction> {
   const groups = new Map<string, PerfTransaction[]>();
   for (const t of txns) {
     if (t.type !== 'transfer' || !t.amount) continue;
-    const key = `${t.accountId}|${t.date}`;
-    groups.set(key, [...(groups.get(key) ?? []), t]);
+    pushMap(groups, `${t.accountId}|${t.date}`, t);
   }
   for (const group of groups.values()) {
     for (const t of group) {
@@ -204,12 +194,12 @@ export function computePerformance(input: PerformanceInput): InvestmentPerforman
   const known = new Map<string, [string, number][]>();
   for (const h of input.holdings) {
     const price = h.price ?? (h.value !== null && h.quantity ? h.value / h.quantity : null);
-    if (price) known.set(h.securityId, [...(known.get(h.securityId) ?? []), [today, price]]);
+    if (price) pushMap(known, h.securityId, [today, price]);
   }
   for (const t of txns) {
     if (!t.securityId) continue;
     const price = t.price > 0 ? t.price : t.quantity && t.amount ? Math.abs(t.amount / t.quantity) : 0;
-    if (price) known.set(t.securityId, [...(known.get(t.securityId) ?? []), [t.date, price]]);
+    if (price) pushMap(known, t.securityId, [t.date, price]);
   }
   const prices = new Map<string, Float64Array>();
   const approximated = new Set<string>();
@@ -225,7 +215,7 @@ export function computePerformance(input: PerformanceInput): InvestmentPerforman
   };
 
   const byAccount = new Map<string, PerfTransaction[]>();
-  for (const t of txns) byAccount.set(t.accountId, [...(byAccount.get(t.accountId) ?? []), t]);
+  for (const t of txns) pushMap(byAccount, t.accountId, t);
 
   const accountSeries = input.accounts.map((account) => {
     const series: Series = { value: new Float64Array(n), inflow: new Float64Array(n), outflow: new Float64Array(n) };
@@ -247,8 +237,7 @@ export function computePerformance(input: PerformanceInput): InvestmentPerforman
 
     const txByDay = new Map<number, PerfTransaction[]>();
     for (const t of byAccount.get(account.id) ?? []) {
-      const i = dayIndex.get(t.date)!;
-      txByDay.set(i, [...(txByDay.get(i) ?? []), t]);
+      pushMap(txByDay, dayIndex.get(t.date)!, t);
     }
 
     for (let i = n - 1; i >= 0; i--) {
@@ -339,8 +328,8 @@ export function computePerformance(input: PerformanceInput): InvestmentPerforman
   };
   const year = Number(today.slice(0, 4));
   const periods = [
-    period('1m', '1 month', shiftMonths(today, -1)),
-    period('3m', '3 months', shiftMonths(today, -3)),
+    period('1m', '1 month', addMonths(today, -1)),
+    period('3m', '3 months', addMonths(today, -3)),
     period('ytd', 'Year to date', `${year - 1}-12-31`),
     period('1y', '1 year', shiftYears(today, -1)),
     period('all', 'All', from),
@@ -383,10 +372,22 @@ export function computePerformance(input: PerformanceInput): InvestmentPerforman
 let refreshing: Promise<void> | null = null;
 
 /** Fetches closes for tickers that have none yet or whose closes are stale. */
-export function refreshPrices(db: Db, tickers: string[], from: string, to: string, fetchCloses: FetchCloses): Promise<void> {
+export function refreshPrices(
+  db: Db,
+  tickers: string[],
+  from: string,
+  to: string,
+  fetchCloses: FetchCloses,
+  mode: PriceRefreshMode = 'blocking',
+): Promise<void> {
+  if (!tickers.length || mode === 'none') return Promise.resolve();
   refreshing ??= runRefresh(db, tickers, from, to, fetchCloses).finally(() => {
     refreshing = null;
   });
+  if (mode === 'background') {
+    void refreshing.catch(() => {});
+    return Promise.resolve();
+  }
   return refreshing;
 }
 
@@ -427,8 +428,26 @@ async function runRefresh(db: Db, tickers: string[], from: string, to: string, f
 
 export type PerformanceOptions = {
   /** 'blocking' awaits Yahoo closes; 'background' uses cached closes and refreshes asynchronously; 'none' skips fetching. */
-  refresh?: 'blocking' | 'background' | 'none';
+  refresh?: PriceRefreshMode;
 };
+
+/** Loads normalized investment transactions for the given accounts matching `dateFilter`. */
+export function loadInvestmentTransactions(db: Db, accountIds: string[], dateFilter: SQL) {
+  return db
+    .select({
+      accountId: investmentTransactions.accountId,
+      securityId: investmentTransactions.securityId,
+      date: investmentTransactions.date,
+      name: investmentTransactions.name,
+      type: investmentTransactions.type,
+      subtype: investmentTransactions.subtype,
+      quantity: sql<number>`coalesce(${investmentTransactions.quantity}, 0)::float8`,
+      price: sql<number>`coalesce(${investmentTransactions.price}, 0)::float8`,
+      amount: sql<number>`coalesce(${investmentTransactions.amount}, 0)::float8`,
+    })
+    .from(investmentTransactions)
+    .where(and(inArray(investmentTransactions.accountId, accountIds), dateFilter));
+}
 
 export async function getInvestmentPerformance(
   db: Db,
@@ -462,20 +481,7 @@ export async function getInvestmentPerformance(
       })
       .from(holdings)
       .where(inArray(holdings.accountId, ids)),
-    db
-      .select({
-        accountId: investmentTransactions.accountId,
-        securityId: investmentTransactions.securityId,
-        date: investmentTransactions.date,
-        name: investmentTransactions.name,
-        type: investmentTransactions.type,
-        subtype: investmentTransactions.subtype,
-        quantity: sql<number>`coalesce(${investmentTransactions.quantity}, 0)::float8`,
-        price: sql<number>`coalesce(${investmentTransactions.price}, 0)::float8`,
-        amount: sql<number>`coalesce(${investmentTransactions.amount}, 0)::float8`,
-      })
-      .from(investmentTransactions)
-      .where(and(inArray(investmentTransactions.accountId, ids), gte(investmentTransactions.date, from))),
+    loadInvestmentTransactions(db, ids, gte(investmentTransactions.date, from)),
     db
       .select({ date: balanceSnapshots.date, balances: balanceSnapshots.balances })
       .from(balanceSnapshots)
@@ -491,12 +497,7 @@ export async function getInvestmentPerformance(
         .where(inArray(securities.id, securityIds))
     : [];
   const tickers = [...new Set(securityRows.filter((s) => !isCash(s) && s.ticker).map((s) => s.ticker!))];
-  const refreshMode = options.refresh ?? 'blocking';
-  if (refreshMode === 'blocking') {
-    await refreshPrices(db, tickers, from, today, fetchCloses);
-  } else if (refreshMode === 'background' && tickers.length) {
-    void refreshPrices(db, tickers, from, today, fetchCloses).catch(() => {});
-  }
+  await refreshPrices(db, tickers, from, today, fetchCloses, options.refresh);
   const priceRows = tickers.length
     ? await db.select().from(priceHistory).where(inArray(priceHistory.ticker, tickers))
     : [];

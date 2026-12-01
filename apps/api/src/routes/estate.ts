@@ -8,15 +8,13 @@ import {
 } from '@meld/shared';
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import type { Db } from '../db/client';
 import { accounts, plaidItems } from '../db/schema';
 import { decrypt } from '../lib/crypto';
 import { HttpError, IdParams, parse } from '../lib/http';
 import { localDate } from '../lib/networth';
 import { getPlaidError } from '../plaid/client';
-import type { AppDeps } from '../server';
+import type { RouteDeps } from '../server';
 import { getAlertSettings } from '../services/alert-settings';
-import { evaluateAlerts } from '../services/alerts';
 import {
   createEstateDocument,
   deleteEstateDocument,
@@ -32,14 +30,10 @@ import {
 import { renderPacket } from '../services/estate-packet';
 import { getProfile } from '../services/profile';
 import { getAutopayStatuses, getRecurringSeries } from '../services/recurring';
-import { deleteDocumentIfUnused } from './insurance';
+import { deleteDocumentIfUnused } from '../services/documents';
 
-export async function registerEstateRoutes(app: FastifyInstance, { db: initialDb, env, plaid, storage, runtime }: AppDeps) {
-  const getDb = () => runtime?.getDb() ?? initialDb;
-  const isDemo = () => runtime?.isDemo() ?? env.MELD_DEMO;
-  // Beneficiaries and the packet's freshness raise and clear estate alerts.
-  const recheck = (db: Db, demo: boolean) =>
-    void evaluateAlerts(db, demo ? async () => {} : undefined).catch((err) => app.log.error({ err }, 'Alert check failed'));
+export async function registerEstateRoutes(app: FastifyInstance, { env, plaid, storage, runtime, recheckAlerts }: RouteDeps) {
+  const { getDb, isDemo } = runtime;
 
   app.get('/estate', async () => {
     const { fingerprint: _f, ...summary } = await getEstateSummary(getDb());
@@ -49,14 +43,14 @@ export async function registerEstateRoutes(app: FastifyInstance, { db: initialDb
   app.put('/estate/designations', async (req) => {
     const db = getDb();
     await saveDesignation(db, parse(EstateDesignationInput, req.body), env.ENCRYPTION_KEY);
-    recheck(db, isDemo());
+    recheckAlerts(db);
     return { ok: true };
   });
 
   app.post('/estate/designations/will', async (req) => {
     const db = getDb();
     const updated = await leaveToWill(db, parse(LeaveToWillInput, req.body));
-    recheck(db, isDemo());
+    recheckAlerts(db);
     return { updated };
   });
 
@@ -102,7 +96,7 @@ export async function registerEstateRoutes(app: FastifyInstance, { db: initialDb
   app.post('/estate/documents', async (req) => {
     const db = getDb();
     const doc = await createEstateDocument(db, parse(EstateDocumentInput, req.body));
-    recheck(db, isDemo());
+    recheckAlerts(db);
     return doc;
   });
 
@@ -111,7 +105,7 @@ export async function registerEstateRoutes(app: FastifyInstance, { db: initialDb
     const { id } = parse(IdParams, req.params);
     const { doc, replaced } = await updateEstateDocument(db, id, parse(EstateDocumentInput, req.body));
     await deleteDocumentIfUnused(db, storage, replaced);
-    recheck(db, isDemo());
+    recheckAlerts(db);
     return doc;
   });
 
@@ -119,21 +113,20 @@ export async function registerEstateRoutes(app: FastifyInstance, { db: initialDb
     const db = getDb();
     const documentId = await deleteEstateDocument(db, parse(IdParams, req.params).id);
     await deleteDocumentIfUnused(db, storage, documentId);
-    recheck(db, isDemo());
+    recheckAlerts(db);
     return { ok: true };
   });
 
   app.put('/estate/settings', async (req) => {
     const db = getDb();
     const saved = await saveEstateSettings(db, parse(EstateSettings, req.body));
-    recheck(db, isDemo());
+    recheckAlerts(db);
     return saved;
   });
 
   /** The family packet as a PDF, built from today's data; encrypted when a password is given. */
   app.post('/estate/packet', async (req, reply) => {
     const db = getDb();
-    const demo = isDemo();
     const { password } = parse(PacketRequest, req.body ?? {});
     const today = localDate();
     const [{ fingerprint, ...summary }, accountNumbers, profile, series, alertSettings] = await Promise.all([
@@ -155,7 +148,7 @@ export async function registerEstateRoutes(app: FastifyInstance, { db: initialDb
       password,
     );
     await recordPacketExport(db, fingerprint);
-    recheck(db, demo);
+    recheckAlerts(db);
     return reply
       .type('application/pdf')
       .header('Content-Disposition', `attachment; filename="family-packet-${today}.pdf"`)

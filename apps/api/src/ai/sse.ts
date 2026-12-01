@@ -22,3 +22,17 @@ export async function* readEvents<T>(body: ReadableStream<Uint8Array>): AsyncGen
   buffer += decoder.decode();
   if (buffer.trim()) yield* parse(buffer);
 }
+
+/** Reads a newline-delimited JSON stream. */
+export async function* readLines<T>(body: ReadableStream<Uint8Array>): AsyncGenerator<T> {
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for await (const bytes of body) {
+    buffer += decoder.decode(bytes, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop() ?? '';
+    for (const line of lines) if (line.trim()) yield JSON.parse(line) as T;
+  }
+  buffer += decoder.decode();
+  if (buffer.trim()) yield JSON.parse(buffer) as T;
+}

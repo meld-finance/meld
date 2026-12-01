@@ -11,7 +11,7 @@ import { setupTestDb, testDatabaseUrl } from '../test/db';
 import { confirmVest, createGrant, getEquitySummary } from './equity';
 import { getInvestmentsSummary } from './investments';
 import { getNetWorth } from './overview';
-import { pruneOrphanDocuments } from '../routes/insurance';
+import { pruneOrphanDocuments } from './documents';
 import { getTaxPlan, saveTaxSettings } from './tax';
 
 class MemoryStorage implements DocumentStorage {

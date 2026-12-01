@@ -2,7 +2,6 @@ import type {
   BalanceSnapshot,
   BudgetStatus,
   BudgetUpsert,
-  CashflowMonth,
   CashflowPeriod,
   CategoryDetail,
   CategoryMonth,
@@ -19,7 +18,7 @@ import type {
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '../api';
-import { keys } from './keys';
+import { keys, useInvalidate } from './keys';
 
 export function useNetWorth() {
   return useQuery({ queryKey: keys.netWorth, queryFn: () => api<NetWorthSummary>('/networth') });
@@ -39,10 +38,6 @@ export function useBalanceComparison(days = 30) {
     queryKey: keys.netWorthCompare(days),
     queryFn: () => api<BalanceSnapshot | null>(`/networth/compare?days=${days}`),
   });
-}
-
-export function useCashflow(months = 6) {
-  return useQuery({ queryKey: keys.cashflow(months), queryFn: () => api<CashflowMonth[]>(`/cashflow?months=${months}`) });
 }
 
 /** Cash flow for [from, to] alongside the same dates a year earlier. */
@@ -110,12 +105,7 @@ export function useManualAssets() {
 }
 
 function useInvalidateManualAssets() {
-  const qc = useQueryClient();
-  return () =>
-    Promise.all([
-      qc.invalidateQueries({ queryKey: keys.manualAssets }),
-      qc.invalidateQueries({ queryKey: ['networth'] }),
-    ]);
+  return useInvalidate([keys.manualAssets, ['networth']]);
 }
 
 export function useSaveManualAsset() {

@@ -1,3 +1,5 @@
+import { federalTables } from './tax-tables';
+
 /**
  * Social Security estimates in today's dollars. Benefits are wage-indexed, so holding today's pay steady
  * and using today's formula gives a benefit in roughly today's dollars.
@@ -6,7 +8,7 @@
 /** 2026 figures: the PIA formula's bend points (monthly) and the most earnings taxed in a year. */
 export const SOCIAL_SECURITY_2026 = {
   bendPoints: [1286, 7749],
-  wageBase: 184_500,
+  wageBase: federalTables(2026).socialSecurityWageBase,
 } as const;
 
 /** Years of earnings the benefit averages over. */

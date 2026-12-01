@@ -1,4 +1,5 @@
 import {
+  daysBetween,
   ESTATE_DOCUMENT_LABELS,
   EstateCategory,
   isTrust,
@@ -46,7 +47,6 @@ const NAMES_HEIRS = new Set<EstateDocumentKind>(['will', 'revocable_trust', 'irr
 /** Documents drafted under one state's law. */
 const STATE_LAW = new Set<EstateDocumentKind>(['will', 'revocable_trust', 'irrevocable_trust', 'financial_poa', 'healthcare_directive']);
 
-const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 const yearsAgo = (today: string, years: number) => `${Number(today.slice(0, 4)) - years}${today.slice(4)}`;
 const list = (names: string[], max = 4) =>
   names.length <= max ? names.join(', ') : `${names.slice(0, max).join(', ')} and ${names.length - max} more`;

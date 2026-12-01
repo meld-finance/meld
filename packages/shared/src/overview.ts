@@ -60,12 +60,16 @@ export const CategoryChange = z.object({
 });
 export type CategoryChange = z.infer<typeof CategoryChange>;
 
-/** Cash flow over a date range, compared with the same dates a year earlier. */
-export const CashflowPeriod = z.object({
+export const ComparisonPeriodFields = {
   from: z.iso.date(),
   to: z.iso.date(),
   previousFrom: z.iso.date(),
   previousTo: z.iso.date(),
+};
+
+/** Cash flow over a date range, compared with the same dates a year earlier. */
+export const CashflowPeriod = z.object({
+  ...ComparisonPeriodFields,
   income: z.number(),
   spending: z.number(),
   previousIncome: z.number(),
@@ -80,10 +84,7 @@ const Change = { amount: z.number(), previous: z.number() };
 /** One category over a period and the same dates a year earlier, split by subcategory and merchant. */
 export const CategoryDetail = z.object({
   category: z.string(),
-  from: z.iso.date(),
-  to: z.iso.date(),
-  previousFrom: z.iso.date(),
-  previousTo: z.iso.date(),
+  ...ComparisonPeriodFields,
   ...Change,
   /** Largest current amount first; null groups transactions without a subcategory. */
   subcategories: z.array(z.object({ subcategory: z.string().nullable(), ...Change })),
@@ -91,9 +92,10 @@ export const CategoryDetail = z.object({
 });
 export type CategoryDetail = z.infer<typeof CategoryDetail>;
 
-export const CashflowPeriodQuery = z
-  .object({ from: z.iso.date(), to: z.iso.date() })
-  .refine((q) => q.from <= q.to, 'from must not be after to');
+const DateRange = { from: z.iso.date(), to: z.iso.date() };
+const validDateRange = (q: { from: string; to: string }) => q.from <= q.to;
+
+export const CashflowPeriodQuery = z.object(DateRange).refine(validDateRange, 'from must not be after to');
 export type CashflowPeriodQuery = z.infer<typeof CashflowPeriodQuery>;
 
 export const BudgetStatus = z.object({
@@ -216,6 +218,6 @@ export const VehicleEstimate = z.object({
 export type VehicleEstimate = z.infer<typeof VehicleEstimate>;
 
 export const CategoryDetailQuery = z
-  .object({ category: z.string().min(1), from: z.iso.date(), to: z.iso.date() })
-  .refine((q) => q.from <= q.to, 'from must not be after to');
+  .object({ category: z.string().min(1), ...DateRange })
+  .refine(validDateRange, 'from must not be after to');
 export type CategoryDetailQuery = z.infer<typeof CategoryDetailQuery>;

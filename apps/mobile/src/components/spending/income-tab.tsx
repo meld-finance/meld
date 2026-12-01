@@ -9,25 +9,28 @@ import {
   type UserProfile,
 } from '@meld/shared';
 import { router } from 'expo-router';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
+import {
+  CategoryTransactionsCard,
+  ChangeIndicator,
+  SourceBreakdownCard,
+  SubcategoryBreakdownCard,
+} from '@/components/cashflow/category-detail-cards';
 import { PeriodControls } from '@/components/cashflow/period-controls';
 import { CategoryEditor } from '@/components/category-editor';
-import { Icon } from '@/components/icon';
+import { Field, Input, Row } from '@/components/form-fields';
 import { StatTile, TabHeading, TileRow } from '@/components/investments/common';
-import { Field, Input, Row } from '@/components/plan/profile-tab';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
-import { VerifiedMark } from '@/components/verified-mark';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { useVizColors } from '@/hooks/use-viz-colors';
-import { formatPercent, percentChange, periodFor, today, type PeriodMode } from '@/lib/cashflow';
-import { currentMonth, formatCurrency, formatDate, formatSubcategory, formatWholeCurrency } from '@/lib/format';
-import { useEquity, useIncomeSummary, useProfile, useSaveProfile, useTaxPlan, useTransactions } from '@/lib/queries';
+import { periodFor, today, type PeriodMode } from '@/lib/cashflow';
+import { currentMonth, formatWholeCurrency } from '@/lib/format';
+import { useEquity, useIncomeSummary, useProfile, useSaveProfile, useTaxPlan } from '@/lib/queries';
 
 const TOP_SOURCES = 10;
 const INCOME = 'INCOME';
@@ -178,18 +181,36 @@ export function IncomeTab({ header }: { header: ReactNode }) {
           <PassiveIncomeSection summary={data!} comparison={p.comparison} periodLabel={p.label} />
 
           <View style={styles.columns}>
-            <DepositTypesCard
-              summary={data!}
+            <SubcategoryBreakdownCard
+              title="Cash flow deposits by type"
+              emptyMessage="No cash flow income deposits in this period."
+              category={INCOME}
+              subcategories={data!.deposits.subcategories}
+              income
               selected={subcategory}
               onSelect={(s) => setSubcategory(s === subcategory ? undefined : s)}
               style={styles.half}
             />
-            <DepositSourcesCard summary={data!} style={styles.half} />
+            <SourceBreakdownCard
+              title="By source"
+              subtitle={
+                data!.deposits.sources.length > 0
+                  ? `${Math.min(data!.deposits.sources.length, TOP_SOURCES)} of ${data!.deposits.sources.length} by amount`
+                  : 'Cash and checking deposits'
+              }
+              emptyMessage="No deposit sources in this period."
+              rows={data!.deposits.sources.slice(0, TOP_SOURCES).map((m) => ({ ...m, name: m.source }))}
+              income
+              style={styles.half}
+            />
           </View>
         </>
       )}
 
-      <DepositTransactionsCard
+      <CategoryTransactionsCard
+        title="Deposit transactions"
+        emptyMessage="No deposit transactions in this period."
+        category={INCOME}
         subcategory={subcategory}
         from={p.from}
         to={p.to}
@@ -380,28 +401,35 @@ function EarnedIncomeBaselineCard({
         </View>
 
         <View style={styles.baselineForm}>
-          {profile.partner ? (
-            <>
-              <ThemedText type="smallBold">You</ThemedText>
+          {(() => {
+            const earnerRow = (
+              w2Val: string,
+              onW2: (v: string) => void,
+              badW2: boolean,
+              w2Placeholder: string,
+              seVal: string,
+              onSe: (v: string) => void,
+              badSe: boolean,
+            ) => (
               <Row>
-                <Field label="W-2 cash pay / yr (gross)" invalid={invalid.w2}>
+                <Field label="W-2 cash pay / yr (gross)" invalid={badW2} flex>
                   <Input
-                    value={w2}
+                    value={w2Val}
                     onChangeText={(v) => {
                       onDirty();
-                      setW2(v);
+                      onW2(v);
                     }}
-                    placeholder="$"
+                    placeholder={w2Placeholder}
                     keyboardType="decimal-pad"
                     inputMode="decimal"
                   />
                 </Field>
-                <Field label="Self-employment profit / yr" invalid={invalid.se}>
+                <Field label="Self-employment profit / yr" invalid={badSe} flex>
                   <Input
-                    value={se}
+                    value={seVal}
                     onChangeText={(v) => {
                       onDirty();
-                      setSe(v);
+                      onSe(v);
                     }}
                     placeholder="$0"
                     keyboardType="decimal-pad"
@@ -409,69 +437,33 @@ function EarnedIncomeBaselineCard({
                   />
                 </Field>
               </Row>
-              <ThemedText type="smallBold">{profile.partner.name?.trim() || 'Partner'}</ThemedText>
-              <Row>
-                <Field label="W-2 cash pay / yr (gross)" invalid={invalid.partnerW2}>
-                  <Input
-                    value={partnerW2}
-                    onChangeText={(v) => {
-                      onDirty();
-                      setPartnerW2(v);
-                    }}
-                    placeholder="$"
-                    keyboardType="decimal-pad"
-                    inputMode="decimal"
-                  />
-                </Field>
-                <Field label="Self-employment profit / yr" invalid={invalid.partnerSe}>
-                  <Input
-                    value={partnerSe}
-                    onChangeText={(v) => {
-                      onDirty();
-                      setPartnerSe(v);
-                    }}
-                    placeholder="$0"
-                    keyboardType="decimal-pad"
-                    inputMode="decimal"
-                  />
-                </Field>
-              </Row>
-            </>
-          ) : (
-            <>
-              <Row>
-                <Field label="W-2 cash pay / yr (gross)" invalid={invalid.w2}>
-                  <Input
-                    value={w2}
-                    onChangeText={(v) => {
-                      onDirty();
-                      setW2(v);
-                    }}
-                    placeholder={impliedGross > 0 ? `~${formatWholeCurrency(impliedGross)} auto` : '$'}
-                    keyboardType="decimal-pad"
-                    inputMode="decimal"
-                  />
-                </Field>
-                <Field label="Self-employment profit / yr" invalid={invalid.se}>
-                  <Input
-                    value={se}
-                    onChangeText={(v) => {
-                      onDirty();
-                      setSe(v);
-                    }}
-                    placeholder="$0"
-                    keyboardType="decimal-pad"
-                    inputMode="decimal"
-                  />
-                </Field>
-              </Row>
-              <Pressable accessibilityRole="link" onPress={() => router.push({ pathname: '/plan', params: { tab: 'profile' } })}>
-                <ThemedText type="small" themeColor="tint">
-                  Add a partner in Plan → Profile →
-                </ThemedText>
-              </Pressable>
-            </>
-          )}
+            );
+            return profile.partner ? (
+              <>
+                <ThemedText type="smallBold">You</ThemedText>
+                {earnerRow(w2, setW2, invalid.w2, '$', se, setSe, invalid.se)}
+                <ThemedText type="smallBold">{profile.partner.name?.trim() || 'Partner'}</ThemedText>
+                {earnerRow(partnerW2, setPartnerW2, invalid.partnerW2, '$', partnerSe, setPartnerSe, invalid.partnerSe)}
+              </>
+            ) : (
+              <>
+                {earnerRow(
+                  w2,
+                  setW2,
+                  invalid.w2,
+                  impliedGross > 0 ? `~${formatWholeCurrency(impliedGross)} auto` : '$',
+                  se,
+                  setSe,
+                  invalid.se,
+                )}
+                <Pressable accessibilityRole="link" onPress={() => router.push({ pathname: '/plan', params: { tab: 'profile' } })}>
+                  <ThemedText type="small" themeColor="tint">
+                    Add a partner in Plan → Profile →
+                  </ThemedText>
+                </Pressable>
+              </>
+            );
+          })()}
 
           {householdTotal !== null && (
             <ThemedText type="small" themeColor="textSecondary">
@@ -606,7 +598,7 @@ function BucketCard({
     <Card title={title} subtitle={subtitle} style={style}>
       <View style={styles.summaryRow}>
         <ThemedText type="title">{formatWholeCurrency(bucket.total)}</ThemedText>
-        <Change amount={bucket.total} previous={bucket.previousTotal} income />
+        <ChangeIndicator amount={bucket.total} previous={bucket.previousTotal} income />
       </View>
       <ThemedText type="small" themeColor="textSecondary">
         Paid out: {formatWholeCurrency(bucket.paidOut)} · Reinvested: {formatWholeCurrency(bucket.reinvested)}
@@ -621,7 +613,7 @@ function BucketCard({
               <ThemedText type="small" style={styles.grow}>
                 {b.label}
               </ThemedText>
-              <Change amount={b.amount} previous={b.previous} income />
+              <ChangeIndicator amount={b.amount} previous={b.previous} income />
               <ThemedText type="smallBold" style={styles.numeric}>
                 {formatWholeCurrency(b.amount)}
               </ThemedText>
@@ -679,196 +671,6 @@ function BucketCard({
   );
 }
 
-function Change({ amount, previous, income }: { amount: number; previous: number; income: boolean }) {
-  if (amount === previous) return null;
-  const pct = percentChange(amount, previous);
-  const up = amount > previous;
-  const good = income ? up : !up;
-  return (
-    <View style={styles.change}>
-      <Icon name={up ? 'arrowUp' : 'arrowDown'} size={12} themeColor={good ? 'positive' : 'negative'} strokeWidth={2.25} />
-      <ThemedText type="small" themeColor={good ? 'positive' : 'negative'}>
-        {pct === null ? 'New' : formatPercent(pct)}
-      </ThemedText>
-    </View>
-  );
-}
-
-function DepositTypesCard({
-  summary,
-  selected,
-  onSelect,
-  style,
-}: {
-  summary: IncomeSummary;
-  selected?: string;
-  onSelect: (subcategory: string) => void;
-  style?: object;
-}) {
-  const theme = useTheme();
-  const viz = useVizColors();
-  const subcategories = summary.deposits.subcategories;
-  const max = Math.max(...subcategories.map((s) => s.amount), 1);
-
-  return (
-    <Card title="Cash flow deposits by type" subtitle="Tap one to filter the transactions below" style={style}>
-      {subcategories.length === 0 ? (
-        <ThemedText type="small" themeColor="textSecondary">
-          No cash flow income deposits in this period.
-        </ThemedText>
-      ) : (
-        subcategories.map((s) => {
-          const key = s.subcategory;
-          const active = key !== null && key === selected;
-          const row = (
-            <View style={styles.subRow}>
-              <View style={styles.labels}>
-                <ThemedText type={active ? 'smallBold' : 'small'} style={styles.grow} numberOfLines={1}>
-                  {formatSubcategory(key, INCOME)}
-                </ThemedText>
-                <Change amount={s.amount} previous={s.previous} income />
-                <ThemedText type="smallBold" style={styles.numeric}>
-                  {formatWholeCurrency(s.amount)}
-                </ThemedText>
-              </View>
-              <View style={[styles.track, { backgroundColor: viz.grid }]}>
-                <View
-                  style={[
-                    styles.fill,
-                    { width: `${(Math.max(s.amount, 0) / max) * 100}%`, backgroundColor: active ? theme.tint : viz.series1 },
-                  ]}
-                />
-              </View>
-            </View>
-          );
-          return key === null ? (
-            <View key="none">{row}</View>
-          ) : (
-            <Pressable
-              key={key}
-              accessibilityRole="button"
-              accessibilityState={{ selected: active }}
-              onPress={() => onSelect(key)}
-              style={({ pressed }) => pressed && styles.pressed}>
-              {row}
-            </Pressable>
-          );
-        })
-      )}
-    </Card>
-  );
-}
-
-function DepositSourcesCard({ summary, style }: { summary: IncomeSummary; style?: object }) {
-  const theme = useTheme();
-  const sources = summary.deposits.sources;
-  const top = sources.slice(0, TOP_SOURCES);
-  return (
-    <Card
-      title="By source"
-      subtitle={sources.length > 0 ? `${top.length} of ${sources.length} by amount` : 'Cash and checking deposits'}
-      style={style}>
-      {top.length === 0 ? (
-        <ThemedText type="small" themeColor="textSecondary">
-          No deposit sources in this period.
-        </ThemedText>
-      ) : (
-        <View>
-          {top.map((m) => (
-            <View key={m.source} style={[styles.merchantRow, { borderColor: theme.border }]}>
-              <View style={styles.grow}>
-                <ThemedText type="small" numberOfLines={1}>
-                  {m.source}
-                </ThemedText>
-                <ThemedText type="small" themeColor="textSecondary">
-                  {m.count === 1 ? '1 transaction' : `${m.count} transactions`} · {formatWholeCurrency(m.previous)} before
-                </ThemedText>
-              </View>
-              <Change amount={m.amount} previous={m.previous} income />
-              <ThemedText type="smallBold" style={styles.numeric}>
-                {formatWholeCurrency(m.amount)}
-              </ThemedText>
-            </View>
-          ))}
-        </View>
-      )}
-    </Card>
-  );
-}
-
-function DepositTransactionsCard({
-  subcategory,
-  from,
-  to,
-  onClearSubcategory,
-  onEdit,
-}: {
-  subcategory?: string;
-  from: string;
-  to: string;
-  onClearSubcategory: () => void;
-  onEdit: (t: Transaction) => void;
-}) {
-  const theme = useTheme();
-  const query = useTransactions({ category: INCOME, subcategory, from, to, cashflow: 'true' });
-  const rows = useMemo(() => query.data?.pages.flatMap((p) => p.transactions) ?? [], [query.data]);
-  const total = query.data?.pages[0]?.total ?? 0;
-
-  return (
-    <Card
-      title="Deposit transactions"
-      subtitle={`${subcategory ? `${formatSubcategory(subcategory, INCOME)} · ` : ''}${total.toLocaleString()} · tap one to recategorize`}
-      action={subcategory && <Button label="Show all" variant="secondary" size="small" onPress={onClearSubcategory} />}>
-      {query.isPending ? (
-        <ActivityIndicator />
-      ) : query.isError ? (
-        <ThemedText themeColor="negative">{query.error.message}</ThemedText>
-      ) : rows.length === 0 ? (
-        <ThemedText type="small" themeColor="textSecondary">
-          No deposit transactions in this period.
-        </ThemedText>
-      ) : (
-        <View>
-          {rows.map((t) => {
-            const inflow = t.amount < 0;
-            return (
-              <Pressable
-                key={t.id}
-                onPress={() => onEdit(t)}
-                style={({ pressed }) => [styles.txRow, { borderColor: theme.border }, pressed && styles.pressed]}>
-                <VerifiedMark verified={t.categoryVerified} size={16} />
-                <View style={styles.grow}>
-                  <ThemedText type="small" numberOfLines={1}>
-                    {t.merchantName ?? t.name}
-                  </ThemedText>
-                  <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-                    {formatDate(t.date)} · {formatSubcategory(t.subcategory, t.category)}
-                    {t.categoryRuleId ? ' · by rule' : ''} · {t.accountName}
-                  </ThemedText>
-                </View>
-                <ThemedText type="small" themeColor={inflow ? 'positive' : 'text'} style={styles.numeric}>
-                  {inflow ? '+' : '−'}
-                  {formatCurrency(Math.abs(t.amount), t.currency)}
-                </ThemedText>
-              </Pressable>
-            );
-          })}
-          {query.hasNextPage && (
-            <Button
-              label="Load more"
-              variant="secondary"
-              size="small"
-              loading={query.isFetchingNextPage}
-              onPress={() => void query.fetchNextPage()}
-              style={styles.more}
-            />
-          )}
-        </View>
-      )}
-    </Card>
-  );
-}
-
 const styles = StyleSheet.create({
   loading: { marginVertical: Spacing.four },
   section: { gap: Spacing.three },
@@ -883,7 +685,6 @@ const styles = StyleSheet.create({
   explainer: { gap: Spacing.half },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.three },
   summaryRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
-  change: { flexDirection: 'row', alignItems: 'center', gap: Spacing.half },
   breakdownList: { borderTopWidth: StyleSheet.hairlineWidth },
   breakdownRow: {
     flexDirection: 'row',
@@ -914,27 +715,7 @@ const styles = StyleSheet.create({
     borderRadius: Spacing.three,
     padding: Spacing.three,
   },
-  subRow: { gap: Spacing.two },
-  labels: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
   grow: { flex: 1, minWidth: 0 },
   numeric: { minWidth: 72, textAlign: 'right', fontVariant: ['tabular-nums'] },
   numericInline: { fontVariant: ['tabular-nums'] },
-  track: { height: 8, borderRadius: 4, overflow: 'hidden' },
-  fill: { height: 8, minWidth: 2, borderRadius: 4 },
-  merchantRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingVertical: Spacing.two,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  txRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingVertical: Spacing.two + Spacing.half,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  pressed: { opacity: 0.6 },
-  more: { alignSelf: 'center', marginTop: Spacing.three },
 });

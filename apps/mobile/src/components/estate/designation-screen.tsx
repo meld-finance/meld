@@ -19,11 +19,10 @@ import { ESTATE_TIPS } from '@/components/plan/estate-tips';
 import { PlaidLinkButton } from '@/components/plaid-link-button';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
-import { formatWholeCurrency } from '@/lib/format';
+import { formatWholeCurrency, today } from '@/lib/format';
 import { useBankNumber, useEstate, useSaveDesignation } from '@/lib/queries';
 
 const goBack = () => (router.canGoBack() ? router.back() : router.replace('/plan?tab=estate'));
-const today = () => new Date().toLocaleDateString('en-CA');
 
 const METHODS: Record<EstateCategory, EstateMethod[]> = {
   retirement: ['beneficiary', 'trust', 'none'],

@@ -45,8 +45,26 @@ export function shiftMonth(month: string, delta: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
+/** Today's local calendar date as YYYY-MM-DD. */
+export function today(): string {
+  return new Date().toLocaleDateString('en-CA');
+}
+
 export function currentMonth(): string {
-  return new Date().toLocaleDateString('en-CA').slice(0, 7);
+  return today().slice(0, 7);
+}
+
+/** Formats an integer count with singular/plural noun, e.g. `1 year` or `3 years`. */
+export function plural(n: number, singular: string, pluralForm = `${singular}s`): string {
+  return `${n} ${n === 1 ? singular : pluralForm}`;
+}
+
+/** Human-readable countdown for a day offset from today. */
+export function countdown(days: number): string {
+  if (days < 0) return 'past due';
+  if (days === 0) return 'today';
+  if (days === 1) return 'tomorrow';
+  return `in ${days} days`;
 }
 
 /** "FOOD_AND_DRINK" → "Food and drink"; user-entered categories pass through. */

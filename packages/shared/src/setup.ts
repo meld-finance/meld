@@ -1,13 +1,8 @@
 import { z } from 'zod';
 
-/** Before login: whether first-run setup is still needed and what this install can change. */
-export type SetupStatus = {
-  /** First-run setup is done (a way to sign in, and Plaid keys or demo data); false means the app shows the setup wizard. */
-  configured: boolean;
+type SettingsFlags = {
   /** Settings can be changed from the app (they live in Meld's settings file, not only in .env). */
   editable: boolean;
-  /** The desktop app can turn on phone access over Tailscale. */
-  phoneAccess: boolean;
   /** Unlocking takes a passphrase; false means it was turned off and the app opens straight in. */
   passphrase: boolean;
   /** There's a passphrase to unlock with from a browser or phone. */
@@ -20,6 +15,14 @@ export type SetupStatus = {
   plaidReady: boolean;
   /** A separate demo database is configured, so runtime switching to demo mode is available. */
   demoAvailable: boolean;
+};
+
+/** Before login: whether first-run setup is still needed and what this install can change. */
+export type SetupStatus = SettingsFlags & {
+  /** First-run setup is done (a way to sign in, and Plaid keys or demo data); false means the app shows the setup wizard. */
+  configured: boolean;
+  /** The desktop app can turn on phone access over Tailscale. */
+  phoneAccess: boolean;
 };
 
 export const DemoModeRequest = z.object({
@@ -111,20 +114,7 @@ export const SettingsUpdate = z.object({
 export type SettingsUpdate = z.input<typeof SettingsUpdate>;
 
 /** Current settings, with secrets masked to their last 4 characters. */
-export type SettingsView = {
-  editable: boolean;
-  /** Unlocking takes a passphrase. */
-  passphrase: boolean;
-  /** There's a passphrase to unlock with from a browser or phone. */
-  passphraseSet: boolean;
-  /** The desktop app, whose own window signs itself in. */
-  desktop: boolean;
-  /** Showing demo data instead of linked banks. */
-  demo: boolean;
-  /** Plaid keys are saved, so demo data can be switched off. */
-  plaidReady: boolean;
-  /** A separate demo database is configured, so demo mode can be switched on at runtime. */
-  demoAvailable: boolean;
+export type SettingsView = SettingsFlags & {
   plaid: { clientId: string; sandboxSecret: string; productionSecret: string; env: PlaidEnvironment };
   ai: { anthropicApiKey: string; openrouterApiKey: string; openrouterModels: string[]; ollamaUrl: string; ollamaModels: string[] };
   /** Settings fixed by the environment (.env), which the app can't change. */

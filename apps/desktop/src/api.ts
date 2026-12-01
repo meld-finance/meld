@@ -61,43 +61,39 @@ export class ApiProcess {
       }
     };
 
-    let handle: SpawnedProcess;
     // Electron's utilityProcess ignores `--import tsx`, so dev mode runs Electron in Node mode with tsx;
     // packaged builds run the single bundled JS file inside a utility process.
-    if (isDev) {
-      const proc = spawn(process.execPath, ['--import', 'tsx', paths.apiEntry()], {
-        cwd: paths.apiDir(),
-        env: { ...this.options.env, ELECTRON_RUN_AS_NODE: '1' },
-        stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-      });
-      handle = {
-        kill: () => void proc.kill(),
-        onceExit: (cb) => void proc.once('exit', cb),
-        send: (msg) => {
-          if (proc.connected) proc.send(msg);
-        },
-      };
-      logStream(proc.stdout);
-      logStream(proc.stderr);
-      proc.on('message', (msg) => this.options.onMessage?.(msg));
-      proc.on('exit', onExit);
-    } else {
-      const proc = utilityProcess.fork(paths.apiEntry(), [], {
-        cwd: paths.apiDir(),
-        env: this.options.env,
-        stdio: 'pipe',
-        serviceName: 'Meld API',
-      });
-      handle = {
-        kill: () => void proc.kill(),
-        onceExit: (cb) => void proc.once('exit', cb),
-        send: (msg) => proc.postMessage(msg),
-      };
-      logStream(proc.stdout);
-      logStream(proc.stderr);
-      proc.on('message', (msg) => this.options.onMessage?.(msg));
-      proc.on('exit', onExit);
-    }
+    const proc = isDev
+      ? spawn(process.execPath, ['--import', 'tsx', paths.apiEntry()], {
+          cwd: paths.apiDir(),
+          env: { ...this.options.env, ELECTRON_RUN_AS_NODE: '1' },
+          stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+        })
+      : utilityProcess.fork(paths.apiEntry(), [], {
+          cwd: paths.apiDir(),
+          env: this.options.env,
+          stdio: 'pipe',
+          serviceName: 'Meld API',
+        });
+    const emitter: {
+      on(event: 'message', cb: (msg: unknown) => void): unknown;
+      on(event: 'exit', cb: (code: number | null) => void): unknown;
+      once(event: 'exit', cb: () => void): unknown;
+    } = proc;
+    logStream(proc.stdout);
+    logStream(proc.stderr);
+    emitter.on('message', (msg) => this.options.onMessage?.(msg));
+    emitter.on('exit', onExit);
+    const handle: SpawnedProcess = {
+      kill: () => void proc.kill(),
+      onceExit: (cb) => void emitter.once('exit', cb),
+      send:
+        'postMessage' in proc
+          ? (msg) => proc.postMessage(msg)
+          : (msg) => {
+              if (proc.connected) proc.send(msg);
+            },
+    };
     this.child = handle;
   }
 

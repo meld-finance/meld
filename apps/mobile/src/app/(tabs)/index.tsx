@@ -19,7 +19,7 @@ import { useAccents } from '@/hooks/use-accents';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useAuth } from '@/lib/auth';
 import { useContentWidth } from '@/lib/chat-panel';
-import { currentMonth, formatWholeCurrency } from '@/lib/format';
+import { currentMonth, formatWholeCurrency, today as getToday } from '@/lib/format';
 import { buildSetupSteps, buildTasks, buildUpcoming } from '@/lib/home';
 import {
   useAlertSettings,
@@ -65,7 +65,7 @@ export default function HomeScreen() {
   const dark = useColorScheme() === 'dark';
   const width = useContentWidth();
   const [range, setRange] = useState<NetWorthRange>('6M');
-  const today = new Date().toLocaleDateString('en-CA');
+  const today = getToday();
   const month = currentMonth();
 
   const profile = useProfile();

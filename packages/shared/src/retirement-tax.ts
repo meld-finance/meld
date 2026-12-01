@@ -4,8 +4,11 @@ import type { FilingStatus } from './profile';
 import { calculateRmd, rmdStartAge } from './rmd';
 import {
   bracketTax,
+  calculateCapitalGainsTax,
+  calculateNiit,
   calculateStateTax,
   federalTables,
+  k401CatchUpForAge,
   NO_INCOME_TAX_STATES,
   stateName,
   stateTables,
@@ -146,11 +149,8 @@ export function estimateRetirementYearTax(
   const ordinaryTaxable = taxableIncome - preferential;
   const ordinaryTax = bracketTax(ctx.fed.brackets[ctx.status], ordinaryTaxable);
 
-  const cg = ctx.fed.capitalGains[ctx.status];
-  const atZero = Math.min(preferential, Math.max(0, cg.zeroUpTo - ordinaryTaxable));
-  const atFifteen = Math.min(preferential - atZero, Math.max(0, cg.fifteenUpTo - Math.max(ordinaryTaxable, cg.zeroUpTo)));
-  const capitalGainsTax = 0.15 * atFifteen + 0.2 * (preferential - atZero - atFifteen);
-  const niit = 0.038 * Math.min(ltg, Math.max(0, agi - ctx.fed.niitThreshold[ctx.status]));
+  const capitalGainsTax = calculateCapitalGainsTax(ctx.fed, ctx.status, ordinaryTaxable, preferential);
+  const niit = calculateNiit(ctx.fed, ctx.status, agi, ltg);
   const federalTax = ordinaryTax + capitalGainsTax + niit;
 
   const stateTax = ctx.stateTable
@@ -177,14 +177,7 @@ export type BucketState = {
 };
 
 export function initBucketState(cfg: DetailedRetirementConfig): BucketState {
-  return {
-    pretax: Math.max(0, cfg.buckets.pretax),
-    roth: Math.max(0, cfg.buckets.roth),
-    taxable: Math.max(0, cfg.buckets.taxable),
-    taxableBasis: Math.min(Math.max(0, cfg.taxableBasis), Math.max(0, cfg.buckets.taxable)),
-    pretax457b: Math.min(Math.max(0, cfg.pretax457bBalance), Math.max(0, cfg.buckets.pretax)),
-    rothBasis: Math.min(Math.max(0, cfg.rothContributionBasis), Math.max(0, cfg.buckets.roth)),
-  };
+  return scaleBucketState(cfg, 1);
 }
 
 export function scaleBucketState(cfg: DetailedRetirementConfig, scale: number): BucketState {
@@ -223,10 +216,49 @@ export function normalizeContributionSplit(
 
 /** IRS age-50 and 60–63 catch-up additions (2026 rules) for a working earner. */
 export function catchUpForAge(age: number): number {
-  const limits = federalTables(2026).limits;
-  if (age >= 60 && age <= 63) return limits.k401CatchUp60to63;
-  if (age >= 50) return limits.k401CatchUp;
-  return 0;
+  return k401CatchUpForAge(federalTables(2026).limits, age);
+}
+
+export function summarizeBuckets<
+  T extends {
+    subtype: string | null;
+    taxTreatment: 'taxable' | 'tax_deferred' | 'tax_free' | 'unknown';
+    value: number;
+    included: boolean;
+  },
+>(accounts: readonly T[], otherSavings = 0) {
+  let pretax = 0;
+  let roth = 0;
+  let taxableAccounts = 0;
+  let pretax457bBalance = 0;
+  let has457b = false;
+  const included: T[] = [];
+  for (const a of accounts) {
+    if (!a.included) continue;
+    included.push(a);
+    if (a.taxTreatment === 'tax_deferred') {
+      pretax += a.value;
+      if (is457bSubtype(a.subtype)) {
+        pretax457bBalance += a.value;
+        has457b = true;
+      }
+    } else if (a.taxTreatment === 'tax_free') {
+      roth += a.value;
+    } else {
+      taxableAccounts += a.value;
+    }
+  }
+  const otherCash = Math.max(0, otherSavings);
+  return {
+    included,
+    pretax,
+    roth,
+    taxableAccounts,
+    taxable: taxableAccounts + otherCash,
+    otherCash,
+    pretax457bBalance,
+    has457b,
+  };
 }
 
 /** Apply a start-of-year lump sum (property sale or one-time event) to the 3 buckets. */
@@ -357,6 +389,36 @@ function allocateDraws(
   return { pretax, roth, taxable };
 }
 
+function growAndContribute(
+  state: BucketState,
+  split: { pretax: number; roth: number; taxable: number },
+  r: number,
+  contribution: number,
+  cashSurplus = 0,
+): void {
+  state.pretax = Math.max(0, state.pretax * (1 + r) + contribution * split.pretax);
+  state.pretax457b = Math.min(state.pretax, Math.max(0, state.pretax457b * (1 + r)));
+  const rothAdd = contribution * split.roth;
+  state.roth = Math.max(0, state.roth * (1 + r) + rothAdd);
+  state.rothBasis += rothAdd;
+  const taxAdd = contribution * split.taxable;
+  state.taxable = Math.max(0, (state.taxable + cashSurplus) * (1 + r) + taxAdd);
+  state.taxableBasis += cashSurplus + taxAdd;
+}
+
+function zeroDrawYearResult(saving: number): BucketYearResult {
+  return {
+    short: false,
+    saving,
+    withdrawal: 0,
+    withdrawals: { pretax: 0, roth: 0, taxable: 0 },
+    estimatedTax: 0,
+    earlyPenalty: 0,
+    rmd: 0,
+    rothConversion: 0,
+  };
+}
+
 /**
  * Steps `state` forward by one year at real return `r` using the 3-bucket tax-aware model.
  * Mutates `state` in place for fast Monte Carlo execution.
@@ -404,24 +466,8 @@ export function stepBucketYear(
   const rmd = calculateRmd(state.pretax, age, cfg.birthYear);
   if (phase === 'working' && rmd <= 0) {
     const saving = Math.max(0, plannedSaving + catchUp);
-    state.pretax = Math.max(0, state.pretax * (1 + r) + saving * cfg.contributionSplit.pretax);
-    state.pretax457b = Math.min(state.pretax, Math.max(0, state.pretax457b * (1 + r)));
-    const rothAdd = saving * cfg.contributionSplit.roth;
-    state.roth = Math.max(0, state.roth * (1 + r) + rothAdd);
-    state.rothBasis += rothAdd;
-    const taxAdd = saving * cfg.contributionSplit.taxable;
-    state.taxable = Math.max(0, state.taxable * (1 + r) + taxAdd);
-    state.taxableBasis += taxAdd;
-    return {
-      short: false,
-      saving,
-      withdrawal: 0,
-      withdrawals: { pretax: 0, roth: 0, taxable: 0 },
-      estimatedTax: 0,
-      earlyPenalty: 0,
-      rmd: 0,
-      rothConversion: 0,
-    };
+    growAndContribute(state, cfg.contributionSplit, r, saving);
+    return zeroDrawYearResult(saving);
   }
 
   // Surplus bridge year (without RMD): working partner's net pay covers spending and saves the surplus.
@@ -432,24 +478,8 @@ export function stepBucketYear(
       const cap = Math.max(0, plannedSaving + catchUp);
       const net = Math.min(cap, surplus) + eventIncome;
       if (net >= 0) {
-        state.pretax = Math.max(0, state.pretax * (1 + r) + net * cfg.contributionSplit.pretax);
-        state.pretax457b = Math.min(state.pretax, Math.max(0, state.pretax457b * (1 + r)));
-        const rothAdd = net * cfg.contributionSplit.roth;
-        state.roth = Math.max(0, state.roth * (1 + r) + rothAdd);
-        state.rothBasis += rothAdd;
-        const taxAdd = net * cfg.contributionSplit.taxable;
-        state.taxable = Math.max(0, state.taxable * (1 + r) + taxAdd);
-        state.taxableBasis += taxAdd;
-        return {
-          short: false,
-          saving: net,
-          withdrawal: 0,
-          withdrawals: { pretax: 0, roth: 0, taxable: 0 },
-          estimatedTax: 0,
-          earlyPenalty: 0,
-          rmd: 0,
-          rothConversion: 0,
-        };
+        growAndContribute(state, cfg.contributionSplit, r, net);
+        return zeroDrawYearResult(net);
       }
     }
   }
@@ -575,22 +605,16 @@ export function stepBucketYear(
 
   // Update balances & bases, then apply market growth for the year.
   const oldTaxable = state.taxable;
-  const remPretax = Math.max(0, state.pretax - draws.pretax - rothConversion);
-  const rem457b = Math.min(remPretax, Math.max(0, state.pretax457b - draws.pretax));
-  const remRoth = Math.max(0, state.roth - draws.roth + rothConversion);
-  const remRothBasis = Math.max(0, state.rothBasis - draws.roth);
-  const remTaxable = Math.max(0, state.taxable - draws.taxable);
-  const remTaxableBasis = oldTaxable > 0 ? Math.max(0, state.taxableBasis * (remTaxable / oldTaxable)) : 0;
+  state.pretax = Math.max(0, state.pretax - draws.pretax - rothConversion);
+  state.pretax457b = Math.min(state.pretax, Math.max(0, state.pretax457b - draws.pretax));
+  state.roth = Math.max(0, state.roth - draws.roth + rothConversion);
+  state.rothBasis = Math.max(0, state.rothBasis - draws.roth);
+  state.taxable = Math.max(0, oldTaxable - draws.taxable);
+  state.taxableBasis = oldTaxable > 0 ? Math.max(0, state.taxableBasis * (state.taxable / oldTaxable)) : 0;
 
   // Working year with RMD also adds planned saving.
   const extraWorkSaving = phase === 'working' ? Math.max(0, plannedSaving + catchUp) : 0;
-
-  state.pretax = Math.max(0, remPretax * (1 + r) + extraWorkSaving * cfg.contributionSplit.pretax);
-  state.pretax457b = Math.min(state.pretax, Math.max(0, rem457b * (1 + r)));
-  state.roth = Math.max(0, remRoth * (1 + r) + extraWorkSaving * cfg.contributionSplit.roth);
-  state.rothBasis = remRothBasis + extraWorkSaving * cfg.contributionSplit.roth;
-  state.taxable = Math.max(0, (remTaxable + surplus) * (1 + r) + extraWorkSaving * cfg.contributionSplit.taxable);
-  state.taxableBasis = remTaxableBasis + surplus + extraWorkSaving * cfg.contributionSplit.taxable;
+  growAndContribute(state, cfg.contributionSplit, r, extraWorkSaving, surplus);
 
   return {
     short,
@@ -654,7 +678,7 @@ export type RetirementNudgeContext = {
  */
 export function buildRetirementNudges(ctx: RetirementNudgeContext): RetirementNudge[] {
   const nudges: RetirementNudge[] = [];
-  const included = ctx.accounts.filter((a) => a.included);
+  const { included, pretax, roth, taxable, has457b } = summarizeBuckets(ctx.accounts, ctx.otherSavings);
   const unclearAccounts = included.filter((a) => needsInvestmentSubtypeReview(a.subtype, a.subtypeOverride ?? null));
   if (unclearAccounts.length > 0) {
     const hasUnknown = unclearAccounts.some((a) => a.taxTreatment === 'unknown');
@@ -673,14 +697,8 @@ export function buildRetirementNudges(ctx: RetirementNudgeContext): RetirementNu
       action: { kind: 'open_accounts', label: 'Review account types' },
     });
   }
-  const pretax = included.filter((a) => a.taxTreatment === 'tax_deferred').reduce((s, a) => s + a.value, 0);
-  const roth = included.filter((a) => a.taxTreatment === 'tax_free').reduce((s, a) => s + a.value, 0);
-  const taxable =
-    included.filter((a) => a.taxTreatment === 'taxable' || a.taxTreatment === 'unknown').reduce((s, a) => s + a.value, 0) +
-    Math.max(0, ctx.otherSavings);
   const total = pretax + roth + taxable;
   const pretaxShare = total > 0 ? pretax / total : 0;
-  const has457b = included.some((a) => is457bSubtype(a.subtype));
   const yearsToRetire = ctx.firstRetireAge - ctx.currentAge;
   const startRmd = rmdStartAge(ctx.birthYear);
   const effectiveState = ctx.retirementState ?? ctx.state;

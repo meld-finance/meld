@@ -1,6 +1,6 @@
 import type { ChatAttachment } from '@meld/shared';
 import { usePathname } from 'expo-router';
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useWindowDimensions } from 'react-native';
 
 import { prefs } from './prefs';
@@ -45,14 +45,7 @@ const ChatPanelContext = createContext<ChatPanel | null>(null);
 export function ChatPanelProvider({ children }: { children: ReactNode }) {
   const windowWidth = useWindowDimensions().width;
   const canDock = windowWidth >= DOCK_MIN_WIDTH;
-  const [rawWidth, setRawWidth] = useState(DEFAULT_PANEL_WIDTH);
-  useEffect(() => {
-    void prefs.get(WIDTH_KEY).then((v) => {
-      const saved = Number(v);
-      if (v && Number.isFinite(saved)) setRawWidth(saved);
-    });
-  }, []);
-  const width = clampWidth(rawWidth, windowWidth);
+  const [width, setWidth] = usePersistedWidth(WIDTH_KEY, DEFAULT_PANEL_WIDTH, MIN_PANEL_WIDTH, Math.min(MAX_PANEL_WIDTH, windowWidth - PAGE_MIN_WIDTH));
   const [isOpen, setIsOpen] = useState(false);
   const [chat, setChat] = useState<Chat | null>(null);
   const pathname = usePathname();
@@ -75,11 +68,7 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
       expanded: expanded || !canDock,
       canDock,
       width,
-      setWidth: (next, save) => {
-        const clamped = clampWidth(next, windowWidth);
-        setRawWidth(clamped);
-        if (save) void prefs.set(WIDTH_KEY, String(Math.round(clamped)));
-      },
+      setWidth,
       open: (id, question, attachments) => {
         setIsOpen(true);
         setChat({ id, question, attachments });
@@ -96,14 +85,31 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
       },
       setExpanded: (expand) => setExpandedOn(expand ? pathname : null),
     }),
-    [isOpen, chat, expanded, canDock, width, windowWidth, pathname],
+    [isOpen, chat, expanded, canDock, width, setWidth, pathname],
   );
   return <ChatPanelContext.Provider value={value}>{children}</ChatPanelContext.Provider>;
 }
 
-function clampWidth(width: number, windowWidth: number) {
-  const max = Math.max(MIN_PANEL_WIDTH, Math.min(MAX_PANEL_WIDTH, windowWidth - PAGE_MIN_WIDTH));
-  return Math.min(Math.max(width, MIN_PANEL_WIDTH), max);
+/** Shared clamped resizable width state persisted to local prefs on drag completion. */
+export function usePersistedWidth(key: string, defaultWidth: number, minWidth: number, maxBound: number) {
+  const [rawWidth, setRawWidth] = useState(defaultWidth);
+  useEffect(() => {
+    void prefs.get(key).then((v) => {
+      const saved = Number(v);
+      if (v && Number.isFinite(saved)) setRawWidth(saved);
+    });
+  }, [key]);
+  const max = Math.max(minWidth, maxBound);
+  const width = Math.min(Math.max(rawWidth, minWidth), max);
+  const setWidth = useCallback(
+    (next: number, save?: boolean) => {
+      const clamped = Math.min(Math.max(next, minWidth), max);
+      setRawWidth(clamped);
+      if (save) void prefs.set(key, String(Math.round(clamped)));
+    },
+    [key, max, minWidth],
+  );
+  return [width, setWidth] as const;
 }
 
 /** The chat panel, or null where there isn't one (native, and screens outside the tabs). */

@@ -1,12 +1,10 @@
 // Renders every Meld icon PNG from site/logo.svg with headless Chrome.
 // Usage: node scripts/make-icons.mjs  (CHROME=/path/to/chrome to override)
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { renderHtmlToPng } from './lib/cdp.mjs';
 
 const root = resolve(import.meta.dirname, '..');
-const chrome = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const logo = readFileSync(join(root, 'site/logo.svg'), 'utf8');
 const tile = 'background:linear-gradient(160deg,#ffffff,#eaf1fb)';
 
@@ -40,17 +38,14 @@ function page(size, kind) {
 </body></html>`;
 }
 
-const tmp = mkdtempSync(join(tmpdir(), 'meld-icons-'));
-try {
-  for (const [out, size, kind] of icons) {
-    const html = join(tmp, 'icon.html');
-    const png = join(tmp, 'icon.png');
-    writeFileSync(html, page(size, kind));
-    execFileSync(chrome, ['--headless', '--hide-scrollbars', '--force-device-scale-factor=1', '--default-background-color=00000000',
-      `--window-size=${size},${size}`, `--screenshot=${png}`, `file://${html}`], { stdio: 'ignore' });
-    renameSync(png, join(root, out));
-    console.log(`${out} (${size}px)`);
-  }
-} finally {
-  rmSync(tmp, { recursive: true, force: true });
+for (const [out, size, kind] of icons) {
+  renderHtmlToPng({
+    html: page(size, kind),
+    width: size,
+    height: size,
+    outPath: join(root, out),
+    transparent: true,
+    prefix: 'meld-icons-',
+  });
+  console.log(`${out} (${size}px)`);
 }

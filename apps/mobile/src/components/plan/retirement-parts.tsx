@@ -13,7 +13,7 @@ import { Linking, Platform, Pressable, StyleSheet, View, type ViewStyle } from '
 import { Button } from '@/components/button';
 import { WithTip } from '@/components/info-tip';
 import { StatTile, TileRow } from '@/components/investments/common';
-import { Input } from '@/components/plan/profile-tab';
+import { Input } from '@/components/form-fields';
 import { TIPS } from '@/components/plan/retirement-tips';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -35,7 +35,7 @@ export function AgeStepper({
   value: string;
   onChangeText: (text: string) => void;
   onStep: (delta: number) => void;
-  placeholder: string;
+  placeholder?: string;
   accessibilityLabel: string;
   maxLength?: number;
 }) {
@@ -81,7 +81,6 @@ export function AgeStepper({
 /** Unsaved changes: save or throw them away. Sticks to the bottom of the window on the web. */
 export function SaveBar({
   dirty,
-  saved,
   problem,
   error,
   saving,
@@ -90,7 +89,6 @@ export function SaveBar({
   onJumpIssue,
 }: {
   dirty: boolean;
-  saved: boolean;
   /** Why it can't be saved yet. */
   problem: string | null;
   error: string | null;

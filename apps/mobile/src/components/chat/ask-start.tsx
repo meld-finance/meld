@@ -19,9 +19,8 @@ import { useChatAttachments } from '@/hooks/use-chat-attachments';
 import { useTheme } from '@/hooks/use-theme';
 import { setPendingInitialTurn } from '@/lib/chat-handoff';
 import { useChatModel } from '@/lib/chat-model';
-import { useContentWidth } from '@/lib/chat-panel';
+import { useContentWidth, usePersistedWidth } from '@/lib/chat-panel';
 import { confirm } from '@/lib/confirm';
-import { prefs } from '@/lib/prefs';
 import { useChatSessions, useCreateChatSession, useDeleteChatSession, useProfile } from '@/lib/queries';
 import { useSetupStatus } from '@/lib/setup';
 
@@ -46,31 +45,12 @@ export function AskStart() {
   const { session: sessionParam } = useLocalSearchParams<{ session?: string }>();
   const [active, setActive] = useState<ActiveChat | null>(() => (sessionParam ? { id: sessionParam } : null));
   const [railOpen, setRailOpen] = useState(true);
-  const [rawRailWidth, setRawRailWidth] = useState(DEFAULT_RAIL_WIDTH);
   const [question, setQuestion] = useState('');
-
-  useEffect(() => {
-    void prefs.get(RAIL_WIDTH_KEY).then((v) => {
-      const saved = Number(v);
-      if (v && Number.isFinite(saved)) setRawRailWidth(saved);
-    });
-  }, []);
-
-  const clampRailWidth = useCallback(
-    (w: number) => {
-      const max = Math.max(MIN_RAIL_WIDTH, Math.min(MAX_RAIL_WIDTH, canvasWidth - 480));
-      return Math.min(Math.max(w, MIN_RAIL_WIDTH), max);
-    },
-    [canvasWidth],
-  );
-  const railWidth = clampRailWidth(rawRailWidth);
-  const handleRailResize = useCallback(
-    (next: number, save?: boolean) => {
-      const clamped = clampRailWidth(next);
-      setRawRailWidth(clamped);
-      if (save) void prefs.set(RAIL_WIDTH_KEY, String(Math.round(clamped)));
-    },
-    [clampRailWidth],
+  const [railWidth, handleRailResize] = usePersistedWidth(
+    RAIL_WIDTH_KEY,
+    DEFAULT_RAIL_WIDTH,
+    MIN_RAIL_WIDTH,
+    Math.min(MAX_RAIL_WIDTH, canvasWidth - 480),
   );
 
   const sessions = useChatSessions();

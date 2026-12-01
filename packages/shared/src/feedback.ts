@@ -1,5 +1,4 @@
 export const FEEDBACK_FORM_URL = 'https://tally.so/r/VpJD5M';
-export const GITHUB_REPO_URL = 'https://github.com/meld-finance/meld';
 export const GITHUB_ISSUES_URL = 'https://github.com/meld-finance/meld/issues';
 export const GITHUB_SECURITY_ADVISORY_URL = 'https://github.com/meld-finance/meld/security/advisories/new';
 

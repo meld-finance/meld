@@ -1,5 +1,7 @@
 import {
   accountDisplayName,
+  addDays,
+  daysBetween,
   type Account,
   type AlertSettings,
   type AutopayAmount,
@@ -16,12 +18,11 @@ import {
 import { and, eq, gte, inArray, lt, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { accounts, autopayLinks, institutions, liabilities, recurringOverrides, transactions } from '../db/schema';
+import { round2 } from '../lib/format';
 import { HttpError } from '../lib/http';
 import { localDate } from '../lib/networth';
 import {
-  addDays,
   autopayHealth,
-  daysBetween,
   detectRecurring,
   nextPayment,
   occurrencesThrough,
@@ -41,8 +42,6 @@ const UPCOMING_DAYS = 30;
 const LATE_DAYS = 7;
 /** How far back to look for card and loan payments when suggesting autopay links. */
 const SUGGESTION_DAYS = 120;
-
-const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export async function loadRecurringTxns(db: Db, today: string): Promise<RecurringTxn[]> {
   const rows = await db

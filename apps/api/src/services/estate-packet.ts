@@ -16,6 +16,7 @@ import {
   type RecurringSeries,
 } from '@meld/shared';
 import PDFDocument from 'pdfkit';
+import { pushMap } from '../lib/format';
 
 export type PacketData = {
   preparedFor: string | null;
@@ -815,7 +816,7 @@ export function renderPacket(data: PacketData, password: string | null): Promise
 
   // --- 6. Accounts, insurance and property
   const groups = new Map<EstateCategory, EstateTarget[]>();
-  for (const t of summary.targets) groups.set(t.category, [...(groups.get(t.category) ?? []), t]);
+  for (const t of summary.targets) pushMap(groups, t.category, t);
   const assetCategories = [...groups.keys()].filter((c) => c !== 'debt');
 
   if (y > MARGIN + 120) addPage();

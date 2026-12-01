@@ -20,10 +20,6 @@ export function isChatImageMimeType(mime: string): mime is (typeof CHAT_IMAGE_MI
   return (CHAT_IMAGE_MIME_TYPES as readonly string[]).includes(mime);
 }
 
-export function isChatTextMimeType(mime: string): mime is (typeof CHAT_TEXT_MIME_TYPES)[number] {
-  return (CHAT_TEXT_MIME_TYPES as readonly string[]).includes(mime);
-}
-
 export function isChatAttachmentMimeType(mime: string): mime is ChatAttachmentMimeType {
   return (CHAT_ATTACHMENT_MIME_TYPES as readonly string[]).includes(mime);
 }

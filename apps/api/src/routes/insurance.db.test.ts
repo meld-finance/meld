@@ -7,7 +7,7 @@ import { loadEnv } from '../env';
 import { buildServer } from '../server';
 import type { DocumentStorage } from '../storage';
 import { setupTestDb, testDatabaseUrl } from '../test/db';
-import { pruneOrphanDocuments } from './insurance';
+import { pruneOrphanDocuments } from '../services/documents';
 
 class MemoryStorage implements DocumentStorage {
   files = new Map<string, Buffer>();

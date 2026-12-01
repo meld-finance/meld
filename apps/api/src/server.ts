@@ -37,6 +37,7 @@ import { registerTaxRoutes } from './routes/tax';
 import { registerTransactionRoutes } from './routes/transactions';
 import { registerUpdateRoutes } from './routes/updates';
 import { registerSetupRoutes, type SettingsDeps } from './routes/setup';
+import { evaluateAlerts } from './services/alerts';
 import { ReleaseNotes, appVersion } from './services/releases';
 import type { PhoneAccessService } from './services/tailscale';
 import type { DesktopUpdater } from './services/updater';
@@ -65,6 +66,13 @@ export type AppDeps = {
   releases?: ReleaseNotes;
   /** Runtime demo/real DB mode controller; defaults to static `deps.db` and `env.MELD_DEMO`. */
   runtime?: RuntimeMode;
+};
+
+/** Effective route dependencies guaranteed non-optional by `registerApi`. */
+export type RouteDeps = Omit<AppDeps, 'runtime'> & {
+  runtime: RuntimeMode;
+  /** Runs non-blocking alert re-evaluation after mutations that affect bills, accounts, or estate gaps. */
+  recheckAlerts: (db: Db) => void;
 };
 
 const NO_SETTINGS: SettingsDeps = { fromEnv: new Set(), restart: () => {} };
@@ -156,7 +164,14 @@ async function createApp(env: Env) {
 async function registerApi(app: FastifyInstance, deps: AppDeps) {
   const { env } = deps;
   const runtime = deps.runtime ?? staticRuntimeMode(deps.db, env);
-  const runtimeDeps: AppDeps = { ...deps, runtime };
+  const runtimeDeps: RouteDeps = {
+    ...deps,
+    runtime,
+    recheckAlerts: (db: Db) =>
+      void evaluateAlerts(db, runtime.isDemo() ? async () => {} : undefined).catch((err) =>
+        app.log.error({ err }, 'Alert check failed'),
+      ),
+  };
   // Inside this scope only, so the web app's files need no login.
   await registerAuth(app, env);
   await app.register(multipart, { limits: { fileSize: MAX_CHAT_PDF_BYTES, files: 1 } });

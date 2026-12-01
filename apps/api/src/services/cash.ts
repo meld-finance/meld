@@ -1,9 +1,13 @@
 import {
+  addDays,
   CASH_ETFS,
   CashSettings,
+  daysBetween,
   DEFAULT_EMERGENCY_MONTHS,
   EMPTY_CASH_SETTINGS,
   isCashSecurity,
+  isMoneyMarketFund,
+  isSweepSecurity,
   LIQUID_BANK_SUBTYPES,
   ownedBalance,
   type ApySource,
@@ -12,14 +16,15 @@ import {
   type CashSuggestion,
   type Holding,
 } from '@meld/shared';
+import { getSingletonSettings, saveSingletonSettings } from './settings';
 import { and, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { accounts, cashSettings, investmentTransactions, transactions } from '../db/schema';
+import { dollars, round2 } from '../lib/format';
 import { localDate } from '../lib/networth';
 import { fetchTreasuryYield, fetchYahooTrailingYield, type FetchYield } from '../lib/prices';
 import { listAccounts, listHoldings } from './accounts';
 import { getCashflow, recentMonths } from './overview';
-import { addDays, daysBetween } from './performance';
 
 /** Where today's market rates come from; tests pass their own. */
 export type MarketRates = {
@@ -53,9 +58,7 @@ const MIN_AMOUNT = 1_000;
 const INTEREST = 'INCOME_INTEREST_EARNED';
 const FUND_INCOME = ['dividend', 'interest', 'qualified dividend', 'non-qualified dividend'];
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
 const pct = (n: number) => `${(Math.round(n * 1000) / 10).toLocaleString('en-US', { minimumFractionDigits: n < 0.1 ? 1 : 0 })}%`;
-const dollars = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
 
 function cached<T>(fn: (key: string) => Promise<T>): (key: string) => Promise<T> {
   const memo = new Map<string, { at: number; value: Promise<T> }>();
@@ -93,29 +96,17 @@ async function orNull<T>(what: string, p: Promise<T | null>, timeoutMs?: number)
 // --- Settings -----------------------------------------------------------------------
 
 export async function getCashSettings(db: Db): Promise<CashSettings> {
-  const row = await db.query.cashSettings.findFirst({ where: eq(cashSettings.id, 1) });
-  return CashSettings.parse({ ...EMPTY_CASH_SETTINGS, ...(row?.settings ?? {}) });
+  return getSingletonSettings(cashSettings, CashSettings, EMPTY_CASH_SETTINGS, () =>
+    db.query.cashSettings.findFirst({ where: eq(cashSettings.id, 1) }),
+  );
 }
 
 export async function saveCashSettings(db: Db, settings: CashSettings): Promise<CashSettings> {
-  await db
-    .insert(cashSettings)
-    .values({ id: 1, settings })
-    .onConflictDoUpdate({ target: cashSettings.id, set: { settings, updatedAt: new Date() } });
+  await saveSingletonSettings(db, cashSettings, settings, { updatedAt: new Date() });
   return getCashSettings(db);
 }
 
 // --- Classifying holdings ---------------------------------------------------------------
-
-/** A brokerage's own cash position, as opposed to a fund. */
-function isSweep(h: Pick<Holding, 'ticker' | 'securityType'>): boolean {
-  // Fidelity's core cash position is FCASH, typed as an equity.
-  return h.ticker?.startsWith('CUR:') || h.ticker === 'FCASH' || (!h.ticker && h.securityType === 'cash');
-}
-
-/** Mutual fund tickers are five letters ending in X; money market funds among them pay about the T-bill rate. */
-const isMoneyMarketFund = (h: Pick<Holding, 'ticker' | 'securityType' | 'name'>) =>
-  !!h.ticker && /^[A-Z]{4}X$/i.test(h.ticker) && (h.securityType === 'cash' || /money market/i.test(h.name ?? ''));
 
 /**
  * Money market funds, cash ETFs and plain cash. Plaid types some 401(k) stock funds as cash, so a
@@ -490,7 +481,7 @@ export async function getCashPlan(
 
   const fundYields = new Map(
     await Promise.all(
-      [...new Set(cashHoldings.filter((h) => !isSweep(h)).map((h) => h.ticker!))].map(
+      [...new Set(cashHoldings.filter((h) => !isSweepSecurity(h)).map((h) => h.ticker!))].map(
         async (t) => [t, await orNull(`yield for ${t}`, rates.fundYield(t), options.rateTimeoutMs)] as const,
       ),
     ),
@@ -498,7 +489,7 @@ export async function getCashPlan(
 
   for (const h of cashHoldings) {
     const account = byId.get(h.accountId);
-    const sweep = isSweep(h);
+    const sweep = isSweepSecurity(h);
     const key = `${h.accountId}:${h.securityId}`;
     let apy: number | null = null;
     let apySource: ApySource | null = null;

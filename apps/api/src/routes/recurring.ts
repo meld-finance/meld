@@ -1,10 +1,8 @@
 import { AutopayLinkInput, RecurringOverride } from '@meld/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { Db } from '../db/client';
 import { IdParams, parse } from '../lib/http';
-import type { AppDeps } from '../server';
-import { evaluateAlerts } from '../services/alerts';
+import type { RouteDeps } from '../server';
 import {
   createAutopayLink,
   deleteAutopayLink,
@@ -15,12 +13,8 @@ import {
 
 const KeyParams = z.object({ key: z.string().min(1).max(200) });
 
-export async function registerRecurringRoutes(app: FastifyInstance, { db: initialDb, env, runtime }: AppDeps) {
-  const getDb = () => runtime?.getDb() ?? initialDb;
-  const isDemo = () => runtime?.isDemo() ?? env.MELD_DEMO;
-  // Autopay changes what's due from each bank account, so alerts are checked again right away.
-  const recheck = (db: Db, demo: boolean) =>
-    void evaluateAlerts(db, demo ? async () => {} : undefined).catch((err) => app.log.error({ err }, 'Alert check failed'));
+export async function registerRecurringRoutes(app: FastifyInstance, { runtime, recheckAlerts }: RouteDeps) {
+  const { getDb } = runtime;
 
   app.get('/recurring', () => getRecurringSummary(getDb()));
 
@@ -33,7 +27,7 @@ export async function registerRecurringRoutes(app: FastifyInstance, { db: initia
   app.post('/autopay', async (req) => {
     const db = getDb();
     const row = await createAutopayLink(db, parse(AutopayLinkInput, req.body));
-    recheck(db, isDemo());
+    recheckAlerts(db);
     return row;
   });
 
@@ -41,7 +35,7 @@ export async function registerRecurringRoutes(app: FastifyInstance, { db: initia
     const db = getDb();
     const { id } = parse(IdParams, req.params);
     const row = await updateAutopayLink(db, id, parse(AutopayLinkInput, req.body));
-    recheck(db, isDemo());
+    recheckAlerts(db);
     return row;
   });
 
@@ -49,7 +43,7 @@ export async function registerRecurringRoutes(app: FastifyInstance, { db: initia
     const db = getDb();
     const { id } = parse(IdParams, req.params);
     await deleteAutopayLink(db, id);
-    recheck(db, isDemo());
+    recheckAlerts(db);
     return { ok: true };
   });
 }

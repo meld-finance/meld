@@ -11,6 +11,17 @@ export const LIQUID_BANK_SUBTYPES = new Set(['checking', 'savings', 'money marke
 
 const CASH_NAME = /money market|\bcash\b|sweep|treasury|government|liquidity|deposit|reserves?\b/i;
 
+/** A brokerage's own cash sweep position, as opposed to a fund. */
+export function isSweepSecurity(s: { ticker?: string | null; securityType?: string | null }): boolean {
+  // Fidelity's core cash position is FCASH, typed as an equity.
+  return !!s.ticker?.startsWith('CUR:') || s.ticker === 'FCASH' || (!s.ticker && s.securityType === 'cash');
+}
+
+/** Mutual fund tickers are five letters ending in X; money market funds among them pay about the T-bill rate. */
+export function isMoneyMarketFund(s: { ticker?: string | null; securityType?: string | null; name?: string | null }): boolean {
+  return !!s.ticker && /^[A-Z]{4}X$/i.test(s.ticker) && (s.securityType === 'cash' || /money market/i.test(s.name ?? ''));
+}
+
 /**
  * Money market funds, cash ETFs and plain cash. Plaid types some 401(k) stock funds as cash, so a
  * 'cash' security also needs a money market ticker or a cash-sounding name.
@@ -21,10 +32,7 @@ export function isCashSecurity(s: {
   name?: string | null;
   profile?: { assetClasses?: { cash?: number } } | null;
 }): boolean {
-  if (s.ticker?.startsWith('CUR:') || s.ticker === 'FCASH' || (!s.ticker && s.securityType === 'cash')) return true;
-  if (!!s.ticker && /^[A-Z]{4}X$/i.test(s.ticker) && (s.securityType === 'cash' || /money market/i.test(s.name ?? ''))) {
-    return true;
-  }
+  if (isSweepSecurity(s) || isMoneyMarketFund(s)) return true;
   if (s.securityType === 'cash') return CASH_NAME.test(s.name ?? '');
   if (s.ticker && CASH_ETFS.has(s.ticker.toUpperCase())) return true;
   return (s.profile?.assetClasses?.cash ?? 0) >= 0.95;

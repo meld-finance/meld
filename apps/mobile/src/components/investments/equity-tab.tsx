@@ -6,6 +6,8 @@ import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Segmented } from '@/components/cashflow/segmented';
+import { niceMax } from '@/components/charts/scale';
+import { StackedColumnChart } from '@/components/charts/stacked-columns';
 import { Input, parseAmount } from '@/components/form-fields';
 import { Icon } from '@/components/icon';
 import { InsightCallout, StatTile, TabHeading, TileRow } from '@/components/investments/common';
@@ -22,14 +24,6 @@ type ValueMode = 'gross' | 'net';
 
 const PLOT_HEIGHT = 220;
 const BAR_MAX = 40;
-const GAP = 2;
-
-function niceMax(max: number): number {
-  if (max <= 0) return 1;
-  const mag = 10 ** Math.floor(Math.log10(max));
-  const step = [1, 2, 2.5, 5, 10].find((s) => s * mag >= max)!;
-  return step * mag;
-}
 
 function formatShares(shares: number): string {
   return Number.isInteger(shares) ? shares.toLocaleString('en-US') : shares.toLocaleString('en-US', { maximumFractionDigits: 2 });
@@ -324,72 +318,34 @@ function VestingScheduleCard({
         </ThemedText>
       )}
 
-      <View style={styles.plotRow}>
-        <View style={[styles.yAxis, { height: PLOT_HEIGHT }]}>
-          {ticks.map((t) => (
-            <ThemedText key={t} type="small" style={{ color: viz.muted }}>
-              {t}
-            </ThemedText>
-          ))}
-        </View>
-        <View style={[styles.plot, { height: PLOT_HEIGHT }]}>
-          <View style={[styles.grid, { top: 0, backgroundColor: viz.grid }]} />
-          <View style={[styles.grid, { top: PLOT_HEIGHT / 2, backgroundColor: viz.grid }]} />
-          <View style={styles.columns}>
-            {buckets.map((b, i) => {
-              const visible = b.byGrant.filter((s) => sliceAmount(s) > 0);
-              return (
-                <Pressable
-                  key={b.key}
-                  style={styles.column}
-                  onHoverIn={() => setActive(i)}
-                  onHoverOut={() => setActive(null)}
-                  onPressIn={() => setActive(i)}
-                  accessibilityLabel={`${b.label}: ${formatWholeCurrency(amountOf(b))}, ${formatShares(b.totalShares)} shares`}>
-                  <View style={[styles.stack, active !== null && active !== i && styles.dimmed]}>
-                    {[...visible].reverse().map((s, j) => (
-                      <View
-                        key={s.grantId}
-                        style={[
-                          styles.segment,
-                          j === 0 && styles.top,
-                          {
-                            height: Math.max((sliceAmount(s) / scale) * PLOT_HEIGHT - GAP, 2),
-                            backgroundColor: colorMap.get(s.grantId) ?? viz.series1,
-                          },
-                        ]}
-                      />
-                    ))}
-                  </View>
-                </Pressable>
-              );
-            })}
-          </View>
-          <View style={[styles.baseline, { backgroundColor: viz.axis }]} />
-        </View>
-      </View>
-
-      <View style={styles.plotRow}>
-        <View style={styles.yAxis} />
-        <View style={styles.xLabels}>
-          {buckets.map((b, i) => {
-            const showLabel = i % labelStride === 0 || i === buckets.length - 1;
-            const [head, tail] = period === 'quarterly' ? b.label.split(' ') : [b.label, ''];
-            return (
-              <View key={b.key} style={styles.xLabel}>
-                <ThemedText type="small" style={[styles.xText, { color: viz.muted }]} numberOfLines={1}>
-                  {showLabel ? head : ''}
-                </ThemedText>
-                {tail ? (
-                  <ThemedText type="small" style={[styles.xText, { color: viz.muted }]} numberOfLines={1}>
-                    {showLabel ? tail : ''}
-                  </ThemedText>
-                ) : null}
-              </View>
-            );
-          })}
-        </View>
-      </View>
+      <StackedColumnChart
+        plotHeight={PLOT_HEIGHT}
+        barMax={BAR_MAX}
+        stackMaxWidth={BAR_MAX + Spacing.two * 2}
+        stackPadHorizontal={Spacing.one}
+        minSegmentHeight={2}
+        ticks={ticks}
+        active={active}
+        onActiveChange={setActive}
+        compactLabels
+        columns={buckets.map((b, i) => {
+          const visible = b.byGrant.filter((s) => sliceAmount(s) > 0);
+          const showLabel = i % labelStride === 0 || i === buckets.length - 1;
+          const [head, tail] = period === 'quarterly' ? b.label.split(' ') : [b.label, ''];
+          return {
+            key: b.key,
+            denom: scale,
+            segments: [...visible].reverse().map((s) => ({
+              key: s.grantId,
+              value: sliceAmount(s),
+              color: colorMap.get(s.grantId) ?? viz.series1,
+            })),
+            labelTop: showLabel ? (head ?? '') : '',
+            ...(tail ? { labelBottom: showLabel ? tail : '' } : {}),
+            accessibilityLabel: `${b.label}: ${formatWholeCurrency(amountOf(b))}, ${formatShares(b.totalShares)} shares`,
+          };
+        })}
+      />
 
       <View style={styles.legend}>
         {grants
@@ -552,20 +508,6 @@ const styles = StyleSheet.create({
   miniInput: { paddingVertical: Spacing.one + Spacing.half, paddingHorizontal: Spacing.two },
   confirmButtons: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, marginLeft: 'auto' },
   chartActions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, maxWidth: '100%', flexShrink: 1 },
-  plotRow: { flexDirection: 'row', gap: Spacing.two },
-  yAxis: { width: 44, justifyContent: 'space-between', alignItems: 'flex-end' },
-  plot: { flex: 1, justifyContent: 'flex-end' },
-  grid: { position: 'absolute', left: 0, right: 0, height: StyleSheet.hairlineWidth },
-  baseline: { height: 1 },
-  columns: { ...StyleSheet.absoluteFill, flexDirection: 'row' },
-  column: { flex: 1, alignItems: 'center', justifyContent: 'flex-end' },
-  stack: { width: '100%', maxWidth: BAR_MAX + Spacing.two * 2, paddingHorizontal: Spacing.one, gap: GAP },
-  dimmed: { opacity: 0.4 },
-  segment: { width: '100%' },
-  top: { borderTopLeftRadius: 4, borderTopRightRadius: 4 },
-  xLabels: { flex: 1, flexDirection: 'row' },
-  xLabel: { flex: 1, alignItems: 'center', minWidth: 0 },
-  xText: { fontSize: 11, lineHeight: 15 },
   legend: { flexDirection: 'row', flexWrap: 'wrap', columnGap: Spacing.three, rowGap: Spacing.one },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
   swatch: { width: 10, height: 10, borderRadius: 2 },

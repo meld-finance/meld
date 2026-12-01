@@ -10,6 +10,7 @@ import {
   sessionTitle,
 } from '@/components/chat/history-utils';
 import { Icon } from '@/components/icon';
+import { ResizeHandle } from '@/components/chat/resize-handle';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useAccents } from '@/hooks/use-accents';
@@ -136,55 +137,15 @@ export function ChatHistoryRail({
           )}
         </ScrollView>
       </View>
-      {Platform.OS === 'web' && onResize && <RailResizeHandle width={width} onResize={onResize} />}
-    </View>
-  );
-}
-
-/** Drag handle along the rail's right edge so desktop users can widen or narrow conversation history. */
-function RailResizeHandle({
-  width,
-  onResize,
-}: {
-  width: number;
-  onResize: (width: number, save?: boolean) => void;
-}) {
-  const theme = useTheme();
-  const [active, setActive] = useState(false);
-  const [hovered, setHovered] = useState(false);
-
-  const startDrag = (startX: number) => {
-    const startWidth = width;
-    let current = startWidth;
-    const prevSelect = document.body.style.userSelect;
-    const prevCursor = document.body.style.cursor;
-    document.body.style.userSelect = 'none';
-    document.body.style.cursor = 'col-resize';
-    setActive(true);
-    const move = (ev: PointerEvent) => {
-      current = startWidth + (ev.clientX - startX);
-      onResize(current);
-    };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      document.body.style.userSelect = prevSelect;
-      document.body.style.cursor = prevCursor;
-      setActive(false);
-      onResize(current, true);
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-  };
-
-  return (
-    <View
-      accessibilityLabel="Resize conversations sidebar"
-      onPointerDown={(e) => startDrag(e.nativeEvent.clientX)}
-      onPointerEnter={() => setHovered(true)}
-      onPointerLeave={() => setHovered(false)}
-      style={[styles.resizeHandle, { cursor: 'col-resize' } as object]}>
-      <View style={[styles.resizeHandleLine, (active || hovered) && { backgroundColor: theme.tint }]} />
+      {Platform.OS === 'web' && onResize && (
+        <ResizeHandle
+          width={width}
+          onResize={onResize}
+          edge="right"
+          accessibilityLabel="Resize conversations sidebar"
+          insetVertical={16}
+        />
+      )}
     </View>
   );
 }
@@ -430,16 +391,6 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     overflow: 'hidden',
   },
-  resizeHandle: {
-    position: 'absolute',
-    top: 16,
-    bottom: 16,
-    right: -5,
-    width: 9,
-    zIndex: 20,
-    alignItems: 'center',
-  },
-  resizeHandleLine: { width: 2, height: '100%', borderRadius: 1 },
   railHeader: {
     padding: Spacing.three,
     gap: Spacing.two + Spacing.half,

@@ -11,17 +11,16 @@ import {
   type UserProfile,
 } from '@meld/shared';
 import { router } from 'expo-router';
-import { useState, type ReactNode } from 'react';
-import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
+import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Chip } from '@/components/chip';
 import { Dropdown } from '@/components/dropdown';
-import { WithTip, type Tip } from '@/components/info-tip';
+import { Field, Input, Row } from '@/components/form-fields';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
 import { formatWholeCurrency } from '@/lib/format';
 import { useProfile, useSaveProfile } from '@/lib/queries';
 
@@ -144,10 +143,10 @@ function ProfileForm({ initial }: { initial: UserProfile }) {
     <>
       <Card title="About you">
         <Row>
-          <Field label="Name">
+          <Field label="Name" flex>
             <Input value={displayName} onChangeText={setDisplayName} placeholder="Optional" />
           </Field>
-          <Field label="Birth year" invalid={invalid.birthYear}>
+          <Field label="Birth year" invalid={invalid.birthYear} flex>
             <Input value={birthYear} onChangeText={setBirthYear} placeholder="e.g. 1988" keyboardType="number-pad" inputMode="numeric" maxLength={4} />
           </Field>
         </Row>
@@ -162,10 +161,10 @@ function ProfileForm({ initial }: { initial: UserProfile }) {
         {hasPartner ? (
           <>
             <Row>
-              <Field label="Name">
+              <Field label="Name" flex>
                 <Input value={partnerName} onChangeText={setPartnerName} placeholder="Optional" maxLength={60} />
               </Field>
-              <Field label="Birth year" invalid={invalid.partnerBirthYear}>
+              <Field label="Birth year" invalid={invalid.partnerBirthYear} flex>
                 <Input
                   value={partnerBirthYear}
                   onChangeText={setPartnerBirthYear}
@@ -236,10 +235,10 @@ function ProfileForm({ initial }: { initial: UserProfile }) {
           <View key={c.id} style={styles.child}>
             <View style={styles.grow}>
               <Row>
-                <Field label="Name">
+                <Field label="Name" flex>
                   <Input value={c.name} onChangeText={(name) => setChild(c.id, { name })} placeholder={`Child ${i + 1}`} maxLength={60} />
                 </Field>
-                <Field label="Age" invalid={invalidChildren[i]}>
+                <Field label="Age" invalid={invalidChildren[i]} flex>
                   <Input value={c.age} onChangeText={(age) => setChild(c.id, { age })} keyboardType="number-pad" inputMode="numeric" maxLength={3} />
                 </Field>
               </Row>
@@ -274,7 +273,7 @@ function ProfileForm({ initial }: { initial: UserProfile }) {
           </View>
         </Field>
         <Row>
-          <Field label="US state">
+          <Field label="US state" flex>
             <Dropdown
               options={STATE_OPTIONS}
               value={state}
@@ -284,7 +283,7 @@ function ProfileForm({ initial }: { initial: UserProfile }) {
               searchPlaceholder="Search state…"
             />
           </Field>
-          <Field label="Dependents" invalid={invalid.dependents}>
+          <Field label="Dependents" invalid={invalid.dependents} flex>
             <Input value={dependents} onChangeText={setDependents} placeholder="0" keyboardType="number-pad" inputMode="numeric" />
           </Field>
         </Row>
@@ -297,7 +296,6 @@ function ProfileForm({ initial }: { initial: UserProfile }) {
             onChangeText={setBenefits}
             placeholder="e.g. 401(k) match 50% up to 6%, HSA-eligible plan, ESPP 15% discount, RSUs vesting quarterly"
             multiline
-            style={styles.multiline}
           />
         </Field>
         <Field label="Goals">
@@ -306,7 +304,6 @@ function ProfileForm({ initial }: { initial: UserProfile }) {
             onChangeText={setGoals}
             placeholder="e.g. Retire at 55, buy a home in 3 years, save for two kids’ college"
             multiline
-            style={styles.multiline}
           />
         </Field>
       </Card>
@@ -324,53 +321,8 @@ function ProfileForm({ initial }: { initial: UserProfile }) {
   );
 }
 
-export function Field({
-  label,
-  invalid,
-  tip,
-  children,
-}: {
-  label: string;
-  invalid?: boolean;
-  /** A plain-words explanation behind an ⓘ next to the label. */
-  tip?: Tip;
-  children: ReactNode;
-}) {
-  return (
-    <View style={styles.field}>
-      <WithTip tip={tip}>
-        <ThemedText type="small" themeColor={invalid ? 'negative' : 'textSecondary'} style={styles.label}>
-          {label}
-          {invalid ? ' · check this' : ''}
-        </ThemedText>
-      </WithTip>
-      {children}
-    </View>
-  );
-}
-
-export function Row({ children }: { children: ReactNode }) {
-  return <View style={styles.row}>{children}</View>;
-}
-
-export function Input({ style, ...props }: TextInputProps) {
-  const theme = useTheme();
-  return (
-    <TextInput
-      placeholderTextColor={theme.textSecondary}
-      style={[styles.input, { color: theme.text, backgroundColor: theme.background }, style]}
-      {...props}
-    />
-  );
-}
-
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.three },
-  field: { gap: Spacing.one, flex: 1, minWidth: 160 },
-  label: { flexShrink: 1 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  input: { borderRadius: Spacing.two, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two },
-  multiline: { minHeight: 72, textAlignVertical: 'top' },
   buttons: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
   child: { flexDirection: 'row', alignItems: 'flex-end', gap: Spacing.three },
   grow: { flex: 1 },

@@ -1,38 +1,12 @@
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { McpConfigUpdate, type McpStatus, type McpTokenResponse, type McpUpdateResponse } from '@meld/shared';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { isIP } from 'node:net';
+import { hostnameOf, isLoopbackHost, isLoopbackIp, isPrivateIp } from '../lib/hosts';
 import { parse } from '../lib/http';
 import { createMcpConfig } from '../mcp/config';
 import { createMeldMcpServer } from '../mcp/server';
-import type { AppDeps } from '../server';
+import type { RouteDeps } from '../server';
 import { appVersion } from '../services/releases';
-
-function parseHostname(hostHeader: string | undefined): string | null {
-  if (!hostHeader) return null;
-  try {
-    return new URL(`http://${hostHeader}`).hostname.toLowerCase();
-  } catch {
-    return null;
-  }
-}
-
-function isLoopbackHost(host: string | null): boolean {
-  return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
-}
-
-function isLoopbackIp(ip: string): boolean {
-  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
-}
-
-function isPrivateIp(ip: string): boolean {
-  const v4 = ip.startsWith('::ffff:') ? ip.slice(7) : ip;
-  if (isIP(v4) !== 4) return false;
-  const parts = v4.split('.').map(Number);
-  if (parts.length !== 4) return false;
-  const [a, b] = parts as [number, number, number, number];
-  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
-}
 
 function isAllowedOrigin(origin: string, corsOrigins: string[]): boolean {
   if (corsOrigins.includes(origin)) return true;
@@ -43,8 +17,8 @@ function isAllowedOrigin(origin: string, corsOrigins: string[]): boolean {
   }
 }
 
-export async function registerMcpRoutes(app: FastifyInstance, { env, db: initialDb, mcp, runtime }: AppDeps) {
-  const getDb = () => runtime?.getDb() ?? initialDb;
+export async function registerMcpRoutes(app: FastifyInstance, { env, mcp, runtime }: RouteDeps) {
+  const { getDb } = runtime;
   const mcpConfig = mcp ?? createMcpConfig(env);
   const version = appVersion(env);
 
@@ -69,7 +43,7 @@ export async function registerMcpRoutes(app: FastifyInstance, { env, db: initial
         void reply.code(403).send({ error: 'MCP is restricted to localhost' });
         return false;
       }
-      if (!isLoopbackHost(parseHostname(req.headers.host))) {
+      if (!isLoopbackHost(hostnameOf(req.headers.host))) {
         void reply.code(403).send({ error: 'MCP is restricted to localhost' });
         return false;
       }

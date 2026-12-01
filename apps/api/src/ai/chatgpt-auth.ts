@@ -1,13 +1,10 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
-import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ChatGPTStatus } from '@meld/shared';
 import type { Env } from '../env';
+import { readEncryptedJson, resolveDataFile, writeEncryptedJson } from '../lib/files';
 import { HttpError } from '../lib/http';
-import { decrypt, encrypt } from '../lib/crypto';
 
 /**
  * Sign in with ChatGPT, so Ask Meld can run on the user's ChatGPT plan instead of an API key.
@@ -78,7 +75,7 @@ const DEFAULT_FILE = fileURLToPath(new URL('../../../../data/chatgpt.json', impo
 
 /** Kept beside the settings file (the desktop app's and Docker's data folders), else in <repo>/data. */
 export function createChatGPTAuth(env: Pick<Env, 'CHATGPT_AUTH_FILE' | 'MELD_CONFIG_FILE' | 'ENCRYPTION_KEY'>) {
-  const file = env.CHATGPT_AUTH_FILE || (env.MELD_CONFIG_FILE ? path.join(path.dirname(env.MELD_CONFIG_FILE), 'chatgpt.json') : DEFAULT_FILE);
+  const file = resolveDataFile(env.CHATGPT_AUTH_FILE, env.MELD_CONFIG_FILE, 'chatgpt.json', DEFAULT_FILE);
   return new ChatGPTAuth(file, env.ENCRYPTION_KEY);
 }
 
@@ -115,22 +112,17 @@ export class ChatGPTAuth {
   }
 
   private load(): Stored {
-    if (existsSync(this.file)) {
-      try {
-        return JSON.parse(decrypt(readFileSync(this.file, 'utf8').trim(), this.encryptionKey)) as Stored;
-      } catch {
-        // Unreadable (e.g. another ENCRYPTION_KEY): start over with a fresh sign-in.
+    return (
+      readEncryptedJson<Stored>(this.file, this.encryptionKey) ?? {
+        hostId: `urn:uuid:${randomUUID()}`,
+        clientId: null,
+        session: null,
       }
-    }
-    return { hostId: `urn:uuid:${randomUUID()}`, clientId: null, session: null };
+    );
   }
 
   private async save() {
-    await mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 });
-    // Write then rename, so a crash never leaves half a token file.
-    const tmp = `${this.file}.${randomUUID()}.tmp`;
-    await writeFile(tmp, `${encrypt(JSON.stringify(this.stored), this.encryptionKey)}\n`, { mode: 0o600 });
-    await rename(tmp, this.file);
+    await writeEncryptedJson(this.file, this.encryptionKey, this.stored);
   }
 
   get signedIn() {

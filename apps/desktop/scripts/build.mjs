@@ -27,6 +27,7 @@ const isWindows = process.platform === 'win32';
 const step = (msg) => console.log(`\n▸ ${msg}`);
 
 step('Main process');
+const mainBanner = "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);";
 await build({
   entryPoints: [path.join(desktop, 'src/main.ts')],
   outfile: path.join(dist, 'main.js'),
@@ -34,10 +35,23 @@ await build({
   platform: 'node',
   format: 'esm',
   target: 'node24',
-  external: ['electron'],
-  banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
+  external: ['electron', './transfer.js'],
+  banner: { js: mainBanner },
   logLevel: 'warning',
 });
+if (mainOnly) {
+  await build({
+    entryPoints: [path.join(desktop, 'src/transfer.ts')],
+    outfile: path.join(dist, 'transfer.js'),
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    target: 'node24',
+    external: ['electron'],
+    banner: { js: mainBanner },
+    logLevel: 'warning',
+  });
+}
 // A sandboxed preload must be one CommonJS file.
 await build({
   entryPoints: [path.join(desktop, 'src/preload.ts')],

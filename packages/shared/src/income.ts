@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { TaxTreatment } from './account-subtypes';
 import { PassiveTaxBucket } from './investments';
+import { ComparisonPeriodFields } from './overview';
 
 export const IncomeBucketTotals = z.object({
   bankInterest: z.number(),
@@ -38,10 +39,7 @@ export const PassiveIncomeAccount = z.object({
 export type PassiveIncomeAccount = z.infer<typeof PassiveIncomeAccount>;
 
 export const IncomeSummary = z.object({
-  from: z.iso.date(),
-  to: z.iso.date(),
-  previousFrom: z.iso.date(),
-  previousTo: z.iso.date(),
+  ...ComparisonPeriodFields,
   deposits: z.object({
     amount: z.number(),
     previous: z.number(),

@@ -20,7 +20,6 @@ const REPO_URL = 'https://github.com/meld-finance/meld';
 const SITE_URL = 'https://meld-finance.github.io/meld';
 const SOCIAL_IMAGE_URL = `${SITE_URL}/social-preview.png`;
 const FEEDBACK_FORM_URL = 'https://tally.so/r/VpJD5M?source=docs';
-const SITE_HOME_REL = '../';
 const DOCS_SUBTITLE = 'Guides for installing, connecting banks, securing your setup, and developing Meld.';
 
 export const DOC_GROUPS = [
@@ -227,45 +226,30 @@ function topLevelDocDirs() {
   return [...new Set(ALL_DOCS.map((d) => d.slug.split('/')[0]))];
 }
 
+const svgIcon = (body, cls = '') =>
+  `<svg${cls ? ` class="${cls}"` : ''} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+const SEARCH_ICON = svgIcon('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>');
+
 const ICONS = {
-  download:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
-  compass:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>',
-  map:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>',
-  link:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
-  home:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>',
-  bell:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10 21a2 2 0 0 0 4 0"/></svg>',
-  wallet:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="14" rx="2"/><path d="M2 10h20"/><circle cx="16" cy="14" r="1.5"/></svg>',
-  chart:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 16v-5"/><path d="M12 16V8"/><path d="M16 16v-3"/></svg>',
-  calendar:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 11h18"/></svg>',
-  percent:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="5" x2="5" y2="19"/><circle cx="7.5" cy="7.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/></svg>',
-  file:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>',
-  sparkle:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.5 5.5L19 10l-5.5 1.5L12 17l-1.5-5.5L5 10l5.5-1.5L12 3z"/><path d="M19 15l.75 2.25L22 18l-2.25.75L19 21l-.75-2.25L16 18l2.25-.75L19 15z"/></svg>',
-  plug:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7v4a3 3 0 0 0 6 0V7"/><path d="M8 7h8"/><path d="M12 14v7"/><path d="M9 3v4M15 3v4"/></svg>',
-  phone:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 18h.01"/></svg>',
-  server:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>',
-  eye:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>',
-  shield:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg>',
-  code:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>',
-  'git-pr':
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>',
+  download: svgIcon('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>'),
+  compass: svgIcon('<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>'),
+  map: svgIcon('<polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/>'),
+  link: svgIcon('<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>'),
+  home: svgIcon('<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/>'),
+  bell: svgIcon('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10 21a2 2 0 0 0 4 0"/>'),
+  wallet: svgIcon('<rect x="2" y="6" width="20" height="14" rx="2"/><path d="M2 10h20"/><circle cx="16" cy="14" r="1.5"/>'),
+  chart: svgIcon('<path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 16v-5"/><path d="M12 16V8"/><path d="M16 16v-3"/>'),
+  calendar: svgIcon('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 11h18"/>'),
+  percent: svgIcon('<line x1="19" y1="5" x2="5" y2="19"/><circle cx="7.5" cy="7.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/>'),
+  file: svgIcon('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>'),
+  sparkle: svgIcon('<path d="M12 3l1.5 5.5L19 10l-5.5 1.5L12 17l-1.5-5.5L5 10l5.5-1.5L12 3z"/><path d="M19 15l.75 2.25L22 18l-2.25.75L19 21l-.75-2.25L16 18l2.25-.75L19 15z"/>'),
+  plug: svgIcon('<path d="M9 7v4a3 3 0 0 0 6 0V7"/><path d="M8 7h8"/><path d="M12 14v7"/><path d="M9 3v4M15 3v4"/>'),
+  phone: svgIcon('<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 18h.01"/>'),
+  server: svgIcon('<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>'),
+  eye: svgIcon('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>'),
+  shield: svgIcon('<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>'),
+  code: svgIcon('<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>'),
+  'git-pr': svgIcon('<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/>'),
 };
 
 const THEME_PREINIT = `<script>try{const t=localStorage.getItem('meld.site.theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch{}</script>`;
@@ -336,11 +320,13 @@ function rewriteHref(rawHref, sourcePath) {
 const IMAGES_SRC = 'docs/images';
 
 /** Every file under `dir`, as paths relative to it. */
-function listFiles(dir, prefix = '') {
+function listFiles(dir, prefix = '', { skipEntry = () => false, matchFile = () => true } = {}) {
   if (!existsSync(dir)) return [];
-  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-    e.isDirectory() ? listFiles(join(dir, e.name), `${prefix}${e.name}/`) : [`${prefix}${e.name}`],
-  );
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    if (skipEntry(e)) return [];
+    const rel = `${prefix}${e.name}`;
+    return e.isDirectory() ? listFiles(join(dir, e.name), `${rel}/`, { skipEntry, matchFile }) : matchFile(e) ? [rel] : [];
+  });
 }
 
 function renderInline(text, sourcePath) {
@@ -500,6 +486,17 @@ function parseBlocks(body, sourcePath) {
     }
   }
 
+  function consumeFencedCode(startIdx, marker, lang, indentLen = 0) {
+    const codeLines = [];
+    let j = startIdx + 1;
+    while (j < lines.length && !lines[j].trim().startsWith(marker)) {
+      codeLines.push(indentLen ? lines[j].slice(Math.min(indentLen, lines[j].search(/\S|$/))) : lines[j]);
+      j++;
+    }
+    if (j < lines.length) j++;
+    return { html: renderCodeBlock(codeLines.join('\n'), lang), nextIdx: j };
+  }
+
   function parseList(startIdx, baseIndent) {
     const first = matchListLine(lines[startIdx]);
     const listType = first.type;
@@ -577,16 +574,9 @@ function parseBlocks(body, sourcePath) {
         const fence = line.match(/^(\s*)(```|~~~)(.*)$/);
         if (fence && fence[1].length >= contentIndent) {
           flushPara();
-          const marker = fence[2];
-          const lang = fence[3].trim();
-          const codeLines = [];
-          i++;
-          while (i < lines.length && !lines[i].trim().startsWith(marker)) {
-            codeLines.push(lines[i].slice(Math.min(fence[1].length, lines[i].search(/\S|$/) )));
-            i++;
-          }
-          if (i < lines.length) i++;
-          itemBlocks.push({ kind: 'raw', html: renderCodeBlock(codeLines.join('\n'), lang) });
+          const block = consumeFencedCode(i, fence[2], fence[3].trim(), fence[1].length);
+          itemBlocks.push({ kind: 'raw', html: block.html });
+          i = block.nextIdx;
           continue;
         }
 
@@ -628,16 +618,9 @@ function parseBlocks(body, sourcePath) {
     // Fenced code blocks
     const fence = line.match(/^ {0,3}(```+|~~~+)(.*)$/);
     if (fence) {
-      const marker = fence[1][0].repeat(3);
-      const lang = fence[2].trim();
-      const codeLines = [];
-      i++;
-      while (i < lines.length && !lines[i].trim().startsWith(marker)) {
-        codeLines.push(lines[i]);
-        i++;
-      }
-      if (i < lines.length) i++;
-      out.push(renderCodeBlock(codeLines.join('\n'), lang));
+      const block = consumeFencedCode(i, fence[1][0].repeat(3), fence[2].trim());
+      out.push(block.html);
+      i = block.nextIdx;
       continue;
     }
 
@@ -877,7 +860,7 @@ function renderTopBar({ docsRoot, siteRoot, showMenuBtn }) {
     </div>
     <div class="top-spacer"></div>
     <button type="button" class="search-trigger" data-search-open aria-label="Search documentation">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      ${SEARCH_ICON}
       <span class="search-label">Search docs…</span>
       <kbd>⌘K</kbd>
     </button>
@@ -886,8 +869,8 @@ function renderTopBar({ docsRoot, siteRoot, showMenuBtn }) {
       <a href="${REPO_URL}">GitHub</a>
     </nav>
     <button type="button" class="icon-btn theme-toggle" data-theme-toggle aria-label="Switch color theme" title="Switch color theme">
-      <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>
-      <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      ${svgIcon('<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/>', 'icon-moon')}
+      ${svgIcon('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>', 'icon-sun')}
     </button>
   </div>
 </header>`;
@@ -897,7 +880,7 @@ function renderSearchModal() {
   return `<div class="search-modal" data-search-modal hidden role="dialog" aria-modal="true" aria-label="Search documentation">
   <div class="search-dialog">
     <div class="search-input-row">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      ${SEARCH_ICON}
       <input type="search" class="search-input" data-search-input placeholder="Search Meld documentation…" autocomplete="off" spellcheck="false" aria-label="Search documentation">
       <button type="button" class="search-close" data-search-close>ESC</button>
     </div>
@@ -971,6 +954,33 @@ function renderSocialMeta({ type, url, title, description }) {
 <meta name="twitter:image" content="${SOCIAL_IMAGE_URL}">`;
 }
 
+function renderPageShell({ docsRoot, siteRoot, title, description, socialType, socialUrl, showMenuBtn, bodyHtml }) {
+  return `<!doctype html>
+<html lang="en" data-docs-root="${docsRoot}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(title)}</title>
+<meta name="description" content="${escapeHtml(description)}">
+${renderSocialMeta({ type: socialType, url: socialUrl, title, description })}
+<meta name="theme-color" content="#1a7fe6">
+<link rel="icon" type="image/svg+xml" href="${siteRoot}/logo.svg">
+<link rel="icon" type="image/png" href="${siteRoot}/favicon.png">
+<link rel="apple-touch-icon" href="${siteRoot}/apple-touch-icon.png">
+${THEME_PREINIT}
+<link rel="stylesheet" href="${docsRoot}/docs.css">
+</head>
+<body>
+${renderTopBar({ docsRoot, siteRoot, showMenuBtn })}
+${bodyHtml}
+${renderFooter(docsRoot, siteRoot)}
+${renderSearchModal()}
+<script src="${docsRoot}/docs.js" defer></script>
+</body>
+</html>
+`;
+}
+
 function renderDocPage(doc, parsed, prevDoc, nextDoc) {
   const pageTitle = `${doc.title} — Meld Docs`;
   const docsRoot = docsRootRel(doc.slug);
@@ -1013,29 +1023,7 @@ function renderDocPage(doc, parsed, prevDoc, nextDoc) {
           <span class="sep" aria-hidden="true">/</span>`
       : '';
 
-  return `<!doctype html>
-<html lang="en" data-docs-root="${docsRoot}">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(pageTitle)}</title>
-<meta name="description" content="${escapeHtml(doc.description)}">
-${renderSocialMeta({
-  type: 'article',
-  url: `${SITE_URL}/docs/${doc.slug}/`,
-  title: pageTitle,
-  description: doc.description,
-})}
-<meta name="theme-color" content="#1a7fe6">
-<link rel="icon" type="image/svg+xml" href="${siteRoot}/logo.svg">
-<link rel="icon" type="image/png" href="${siteRoot}/favicon.png">
-<link rel="apple-touch-icon" href="${siteRoot}/apple-touch-icon.png">
-${THEME_PREINIT}
-<link rel="stylesheet" href="${docsRoot}/docs.css">
-</head>
-<body>
-${renderTopBar({ docsRoot, siteRoot, showMenuBtn: true })}
-<div class="docs-shell">
+  const bodyHtml = `<div class="docs-shell">
   ${renderSidebar(doc.slug)}
   <main class="doc-main">
     <article class="doc-article">
@@ -1081,13 +1069,18 @@ ${renderTopBar({ docsRoot, siteRoot, showMenuBtn: true })}
   </aside>`
       : ''
   }
-</div>
-${renderFooter(docsRoot, siteRoot)}
-${renderSearchModal()}
-<script src="${docsRoot}/docs.js" defer></script>
-</body>
-</html>
-`;
+</div>`;
+
+  return renderPageShell({
+    docsRoot,
+    siteRoot,
+    title: pageTitle,
+    description: doc.description,
+    socialType: 'article',
+    socialUrl: `${SITE_URL}/docs/${doc.slug}/`,
+    showMenuBtn: true,
+    bodyHtml,
+  });
 }
 
 function renderDocsHub(docMetaBySlug) {
@@ -1118,36 +1111,14 @@ function renderDocsHub(docMetaBySlug) {
     </section>`;
   }).join('\n    ');
 
-  return `<!doctype html>
-<html lang="en" data-docs-root=".">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Meld Documentation — Guides, Privacy, Security &amp; Development</title>
-<meta name="description" content="${escapeHtml(DOCS_SUBTITLE)}">
-${renderSocialMeta({
-  type: 'website',
-  url: `${SITE_URL}/docs/`,
-  title: 'Meld Documentation — Guides, Privacy, Security & Development',
-  description: DOCS_SUBTITLE,
-})}
-<meta name="theme-color" content="#1a7fe6">
-<link rel="icon" type="image/svg+xml" href="../logo.svg">
-<link rel="icon" type="image/png" href="../favicon.png">
-<link rel="apple-touch-icon" href="../apple-touch-icon.png">
-${THEME_PREINIT}
-<link rel="stylesheet" href="./docs.css">
-</head>
-<body>
-${renderTopBar({ docsRoot: '.', siteRoot: '..', showMenuBtn: false })}
-<main>
+  const bodyHtml = `<main>
   <section class="hub-hero">
     <div class="hub-wrap">
       <span class="eyebrow">Meld Documentation</span>
       <h1>Everything you need to <span class="soft">run Meld yourself.</span></h1>
       <p class="hub-lede">${escapeHtml(DOCS_SUBTITLE)}</p>
       <button type="button" class="hub-search-bar" data-search-open>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        ${SEARCH_ICON}
         <span>Search features, Plaid, Docker, privacy…</span>
         <kbd>⌘K</kbd>
       </button>
@@ -1177,13 +1148,18 @@ ${renderTopBar({ docsRoot: '.', siteRoot: '..', showMenuBtn: false })}
       </div>
     </div>
   </div>
-</main>
-${renderFooter('.')}
-${renderSearchModal()}
-<script src="./docs.js" defer></script>
-</body>
-</html>
-`;
+</main>`;
+
+  return renderPageShell({
+    docsRoot: '.',
+    siteRoot: '..',
+    title: 'Meld Documentation — Guides, Privacy, Security & Development',
+    description: DOCS_SUBTITLE,
+    socialType: 'website',
+    socialUrl: `${SITE_URL}/docs/`,
+    showMenuBtn: false,
+    bodyHtml,
+  });
 }
 
 function validateGeneratedLinks(generatedFiles) {
@@ -1196,6 +1172,17 @@ function validateGeneratedLinks(generatedFiles) {
     if (slugMatch) {
       const ids = new Set([...content.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
       docIdsBySlug.set(slugMatch[1], ids);
+    }
+  }
+
+  function checkDocsTarget(targetHtml, hashPart, originLabel, rawHref) {
+    if (!generatedFiles.has(targetHtml) && !existsSync(join(docsOutDir, targetHtml))) {
+      errors.push(`Broken docs link "${rawHref}"${originLabel.startsWith('site/docs/') ? ` -> "${targetHtml}"` : ''} in ${originLabel}`);
+      return;
+    }
+    if (hashPart) {
+      const ids = docIdsBySlug.get(targetHtml.replace(/\/index\.html$/, ''));
+      if (ids && !ids.has(hashPart)) errors.push(`Broken anchor "${rawHref}" in ${originLabel}`);
     }
   }
 
@@ -1237,17 +1224,7 @@ function validateGeneratedLinks(generatedFiles) {
         resolved === '' || resolved === '.' ? 'index.html' : resolved.endsWith('/') ? `${resolved}index.html` : resolved;
       // Images are copied from docs/images/ after the pages are checked.
       if (targetHtml.startsWith('images/') && existsSync(join(root, IMAGES_SRC, targetHtml.slice('images/'.length)))) continue;
-      if (!generatedFiles.has(targetHtml) && !existsSync(join(docsOutDir, targetHtml))) {
-        errors.push(`Broken docs link "${href}" -> "${targetHtml}" in site/docs/${relPath}`);
-        continue;
-      }
-      if (hashPart) {
-        const targetSlug = targetHtml.replace(/\/index\.html$/, '');
-        const ids = docIdsBySlug.get(targetSlug);
-        if (ids && !ids.has(hashPart)) {
-          errors.push(`Broken anchor "${href}" in site/docs/${relPath}`);
-        }
-      }
+      checkDocsTarget(targetHtml, hashPart, `site/docs/${relPath}`, href);
     }
   }
 
@@ -1258,17 +1235,7 @@ function validateGeneratedLinks(generatedFiles) {
     const [pathPart, hashPart] = href.split('#');
     const rel = pathPart.slice('docs/'.length);
     const targetHtml = rel === '' || rel.endsWith('/') ? `${rel}index.html` : rel;
-    if (!generatedFiles.has(targetHtml) && !existsSync(join(docsOutDir, targetHtml))) {
-      errors.push(`Broken docs link "${href}" in site/index.html`);
-      continue;
-    }
-    if (hashPart) {
-      const targetSlug = targetHtml.replace(/\/index\.html$/, '');
-      const ids = docIdsBySlug.get(targetSlug);
-      if (ids && !ids.has(hashPart)) {
-        errors.push(`Broken anchor "${href}" in site/index.html`);
-      }
-    }
+    checkDocsTarget(targetHtml, hashPart, 'site/index.html', href);
   }
 
   return errors;
@@ -1278,18 +1245,11 @@ export function buildDocs({ check = false } = {}) {
   const errors = [];
 
   // 1. Ensure every Markdown file under docs/ (except images/) is registered in DOC_GROUPS.
-  function listDocMarkdownFiles(dir = join(root, 'docs'), prefix = 'docs') {
-    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-      if (entry.name.startsWith('.')) return [];
-      const rel = `${prefix}/${entry.name}`;
-      if (entry.isDirectory()) {
-        if (entry.name === 'images') return [];
-        return listDocMarkdownFiles(join(dir, entry.name), rel);
-      }
-      return entry.name.endsWith('.md') ? [rel] : [];
-    });
-  }
-  for (const rel of listDocMarkdownFiles().sort()) {
+  const docMarkdownFiles = listFiles(join(root, 'docs'), 'docs/', {
+    skipEntry: (e) => e.name.startsWith('.') || (e.isDirectory() && e.name === 'images'),
+    matchFile: (e) => e.name.endsWith('.md'),
+  }).sort();
+  for (const rel of docMarkdownFiles) {
     if (!DOC_BY_SOURCE.has(rel)) {
       errors.push(`Unregistered doc "${rel}". Add it to DOC_GROUPS in scripts/build-docs.mjs.`);
     }
@@ -1372,6 +1332,9 @@ export function buildDocs({ check = false } = {}) {
 
   errors.push(...validateGeneratedLinks(generated));
 
+  const imagesOut = join(docsOutDir, 'images');
+  const allowedTop = new Set(['docs.css', 'docs.js', 'index.html', 'search-index.json', 'images', ...topLevelDocDirs()]);
+
   if (check) {
     for (const [relPath, expected] of generated) {
       const fullPath = join(docsOutDir, relPath);
@@ -1385,7 +1348,6 @@ export function buildDocs({ check = false } = {}) {
       }
     }
 
-    const imagesOut = join(docsOutDir, 'images');
     const sourceImages = listFiles(join(root, IMAGES_SRC));
     for (const rel of sourceImages) {
       const out = join(imagesOut, rel);
@@ -1405,7 +1367,6 @@ export function buildDocs({ check = false } = {}) {
 
     // Check for orphaned generated directories/files in site/docs/.
     if (existsSync(docsOutDir)) {
-      const allowedTop = new Set(['docs.css', 'docs.js', 'index.html', 'search-index.json', 'images', ...topLevelDocDirs()]);
       for (const entry of readdirSync(docsOutDir)) {
         if (!allowedTop.has(entry)) {
           errors.push(`Unexpected file or directory in site/docs/: ${entry} (run npm run docs:build)`);
@@ -1425,7 +1386,6 @@ export function buildDocs({ check = false } = {}) {
 
   // Write generated outputs and prune stale directories.
   mkdirSync(docsOutDir, { recursive: true });
-  const allowedTop = new Set(['docs.css', 'docs.js', 'index.html', 'search-index.json', 'images', ...topLevelDocDirs()]);
   for (const entry of readdirSync(docsOutDir)) {
     if (!allowedTop.has(entry)) {
       rmSync(join(docsOutDir, entry), { recursive: true, force: true });
@@ -1448,7 +1408,6 @@ export function buildDocs({ check = false } = {}) {
     mkdirSync(dirname(fullPath), { recursive: true });
     writeFileSync(fullPath, content);
   }
-  const imagesOut = join(docsOutDir, 'images');
   rmSync(imagesOut, { recursive: true, force: true });
   for (const rel of listFiles(join(root, IMAGES_SRC))) {
     mkdirSync(dirname(join(imagesOut, rel)), { recursive: true });

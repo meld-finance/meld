@@ -20,10 +20,10 @@ import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Chip } from '@/components/chip';
 import { Dropdown } from '@/components/dropdown';
+import { Field, Input, Row } from '@/components/form-fields';
 import { Icon } from '@/components/icon';
 import { type Tip } from '@/components/info-tip';
 import { StatTile, TabHeading, TileRow } from '@/components/investments/common';
-import { Field, Input, Row } from '@/components/plan/profile-tab';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
@@ -301,7 +301,7 @@ function AutopayEditor({ draft: initial, payees, banks, onClose }: { draft: Draf
         ) if your balance looks short or tight.
       </ThemedText>
       <Row>
-        <Field label="Card or loan">
+        <Field label="Card or loan" flex>
           <Dropdown
             accessibilityLabel="Card or loan paid by autopay"
             options={payees.map((p) => ({ value: p.id, label: accountDisplayName(p) }))}
@@ -309,7 +309,7 @@ function AutopayEditor({ draft: initial, payees, banks, onClose }: { draft: Draf
             onChange={(v) => setD({ ...d, payeeAccountId: v, amountRule: payees.find((p) => p.id === v)?.type === 'credit' ? d.amountRule : 'statement_balance' })}
           />
         </Field>
-        <Field label="Paid from">
+        <Field label="Paid from" flex>
           <Dropdown
             accessibilityLabel="Bank account the autopay comes out of"
             options={banks.map((b) => ({ value: b.id, label: accountDisplayName(b) }))}

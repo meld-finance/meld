@@ -1,6 +1,6 @@
+import { addMonths } from '@meld/shared';
 import { describe, expect, it } from 'vitest';
 import {
-  addMonths,
   autopayHealth,
   detectRecurring,
   fitCadence,

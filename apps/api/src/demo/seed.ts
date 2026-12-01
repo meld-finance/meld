@@ -1,10 +1,10 @@
+import { addDays } from '@meld/shared';
 import { like, max, sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import type { Db } from '../db/client';
 import * as schema from '../db/schema';
 import { localDate } from '../lib/networth';
 import type { FetchCloses } from '../lib/prices';
-import { addDays } from '../lib/recurring';
 import { evaluateAlerts } from '../services/alerts';
 import { recordSnapshot } from '../services/overview';
 import { buildDemoData, DEFAULT_PRICES, DEMO_ID_PREFIX } from './data';
