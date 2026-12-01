@@ -68,6 +68,8 @@ describe.skipIf(!testDatabaseUrl)('demo data (Postgres)', () => {
     expect(tax.detected.realizedRough).toBe(false);
     expect(tax.income?.shortTermGains).toBeGreaterThan(0);
     expect(tax.income?.longTermGains).toBeGreaterThan(0);
+    expect(tax.balanceDue).not.toBeNull();
+    expect(tax.balanceDue!).toBeGreaterThan(1_000);
 
     if (today === '2026-11-25') {
       const priorTax = await getTaxPlan(db, year - 1, today);

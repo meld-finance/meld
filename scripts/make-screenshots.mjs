@@ -1,7 +1,7 @@
 // Captures 2x Retina PNG screenshots of Meld into site/images/ (and updates matching
 // docs/images/features/ screenshots), keeps width/height attributes in site/index.html in sync,
 // and validates image resolution. Uses freshly seeded demo data (meld_demo) for investments.png
-// and tax.png, and Plaid's sandbox database (meld_sandbox) for the remaining shots.
+// and tax*.png, and Plaid's sandbox database (meld_sandbox) for the remaining shots.
 //
 // Usage:
 //   npm run site:screenshots                 # export web app, launch isolated API(s), capture & check
@@ -34,10 +34,13 @@ const MIN_WIDTHS = {
   'retirement.png': 1800,
   'retirement-detailed.png': 1800,
   'tax.png': 1800,
+  'tax-breakdown.png': 1800,
+  'tax-actions.png': 1800,
   'phone-settings.png': 900,
   'mobile-home.png': 700,
 };
-const DEMO_SHOTS = new Set(['investments.png', 'tax.png']);
+const DEMO_SHOTS = new Set(['investments.png', 'tax.png', 'tax-breakdown.png', 'tax-actions.png']);
+const SITE_ONLY_SHOTS = new Set(['phone-settings.png', 'mobile-home.png']);
 
 const args = process.argv.slice(2);
 if (args.includes('--check')) {
@@ -379,7 +382,8 @@ function buildInitScript({ interceptNetWorth = false, interceptPhoneSettings = f
   })();`;
 }
 
-const BROWSER_HELPERS = `(() => {
+function browserHelpers() {
+  return `(() => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const texts = (minX = 248) => {
     const out = [];
@@ -446,6 +450,7 @@ const BROWSER_HELPERS = `(() => {
   };
   return { sleep, texts, findCard, clickTab, waitRetirement, clipRetirement };
 })()`;
+}
 
 async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
   const cdp = await launchCdp(profileDir);
@@ -716,6 +721,83 @@ async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
         },
       },
       {
+        name: 'tax-breakdown.png',
+        path: '/plan?tab=tax',
+        width: 1440,
+        height: 3600,
+        expectSvg: true,
+        extraMs: 600,
+        prepare: async (h) => {
+          for (let i = 0; i < 25; i++) {
+            const items = h.texts();
+            if (items.some((x) => x.text.startsWith('Income for ')) && items.some((x) => x.text === 'How it adds up')) break;
+            await h.sleep(150);
+          }
+
+          const items = h.texts();
+          const bracketsHead = items.find((i) => i.text === 'Tax brackets & capital gains');
+          const bracketsCard = bracketsHead ? h.findCard(bracketsHead.el, 500, true) : null;
+          const incomeHead = items.find((i) => i.text.startsWith('Income for '));
+          const addsUpHead = items.find((i) => i.text === 'How it adds up');
+          const incomeCard = h.findCard(incomeHead.el, 350, true);
+          const addsUpCard = h.findCard(addsUpHead.el, 350, true);
+          const cardsTop = Math.min(incomeCard.getBoundingClientRect().top, addsUpCard.getBoundingClientRect().top);
+          const cardsBottom = Math.max(incomeCard.getBoundingClientRect().bottom, addsUpCard.getBoundingClientRect().bottom);
+          const actionHead = items.find((i) => i.text === 'Action plan' && i.r.top > cardsBottom);
+          const actionCard = actionHead ? h.findCard(actionHead.el, 500, true) : null;
+
+          const minTop = bracketsCard ? bracketsCard.getBoundingClientRect().bottom + 6 : 0;
+          const maxBottom = actionCard ? actionCard.getBoundingClientRect().top - 6 : 9999;
+          const yStart = Math.round(Math.max(minTop, cardsTop - 14));
+          const yEnd = Math.round(Math.min(maxBottom, cardsBottom + 14));
+          return { x: 248, y: yStart, width: 1192, height: yEnd - yStart };
+        },
+      },
+      {
+        name: 'tax-actions.png',
+        path: '/plan?tab=tax',
+        width: 1440,
+        height: 3600,
+        expectSvg: false,
+        extraMs: 600,
+        prepare: async (h) => {
+          let actionsTabEl = null;
+          for (let i = 0; i < 25; i++) {
+            const item = h.texts().find((x) => x.el.closest('[role="tab"]')?.textContent?.trim().startsWith('Action plan'));
+            if (item) {
+              actionsTabEl = item.el.closest('[role="tab"]') || item.el;
+              break;
+            }
+            await h.sleep(150);
+          }
+          if (!actionsTabEl) throw new Error('Could not find Action plan tab on /plan?tab=tax');
+          actionsTabEl.click();
+
+          for (let i = 0; i < 20; i++) {
+            if (h.texts().some((x) => x.text.includes('year-end checklist'))) break;
+            await h.sleep(150);
+          }
+          await h.sleep(200);
+
+          const items = h.texts();
+          const overviewTab = items.find((i) => i.el.closest('[role="tab"]')?.textContent?.trim() === 'Overview');
+          const tablist = overviewTab?.el.closest('[role="tablist"]') || overviewTab?.el.parentElement;
+          const tabTop = tablist ? tablist.getBoundingClientRect().top : 300;
+          const tileBottoms = items
+            .filter((i) => i.r.bottom < tabTop - 4 && (i.text.startsWith('Estimated ') || i.text === 'Effective rate' || i.text === 'Marginal rate'))
+            .map((i) => h.findCard(i.el, 150, true).getBoundingClientRect().bottom);
+          const minTop = tileBottoms.length ? Math.max(...tileBottoms) + 6 : 0;
+          const yStart = Math.round(Math.max(minTop, tabTop - 12));
+
+          const checklistHead = items.find((i) => i.text.includes('year-end checklist'));
+          const checklistCard = h.findCard(checklistHead.el, 500, true);
+          const harvestHead = items.find((i) => i.text === 'Holdings with losses');
+          const harvestCard = harvestHead ? h.findCard(harvestHead.el, 500, true) : null;
+          const yEnd = Math.round(Math.max(checklistCard.getBoundingClientRect().bottom, harvestCard ? harvestCard.getBoundingClientRect().bottom : 0)) + 18;
+          return { x: 248, y: yStart, width: 1192, height: yEnd - yStart };
+        },
+      },
+      {
         name: 'ask.png',
         path: `/chat/${chatSessionId}`,
         width: 740,
@@ -790,12 +872,12 @@ async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
         ...spec,
         url,
         initScript: buildInitScript(spec),
-        prepareExpression: `(${spec.prepare.toString()})(${BROWSER_HELPERS})`,
+        prepareExpression: `(${spec.prepare.toString()})(${browserHelpers()})`,
       });
       const outPath = join(imagesDir, spec.name);
       writeFileSync(outPath, buf);
       const docsPath = join(docsImagesDir, spec.name);
-      if (existsSync(docsPath)) writeFileSync(docsPath, buf);
+      if (!SITE_ONLY_SHOTS.has(spec.name)) writeFileSync(docsPath, buf);
       const { width: pxW, height: pxH } = readPngDimensions(buf);
       results.push({ name: spec.name, pxW, pxH, bytes: buf.length });
       console.log(`  ✓ ${spec.name.padEnd(18)} ${pxW}×${pxH} (${Math.round(pxW / 2)}×${Math.round(pxH / 2)} @1x, ${Math.round(buf.length / 1024)} KB)`);

@@ -1,5 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { addDays, addMonths, daysBetween, type Beneficiary, type Child, type EstatePerson, type NetWorthSummary, type SecurityProfile } from '@meld/shared';
+import {
+  addDays,
+  addMonths,
+  daysBetween,
+  EMPTY_TAX_SETTINGS,
+  type Beneficiary,
+  type Child,
+  type EstatePerson,
+  type NetWorthSummary,
+  type SecurityProfile,
+} from '@meld/shared';
 import type {
   accounts,
   autopayLinks,
@@ -15,6 +25,7 @@ import type {
   manualAssets,
   plaidItems,
   securities,
+  taxSettings,
   transactions,
   userProfile,
 } from '../db/schema';
@@ -25,9 +36,10 @@ import { detectRecurring, type RecurringTxn } from '../lib/recurring';
  * A made-up household for trying Meld before linking banks: two years of history dated up to
  * `today`, built so every area of the app has something to show. The checking account is short
  * for the card's autopay, a streaming price went up, a subscription stopped, the savings rate
- * is low, there's 401(k) and IRA room, realized short-term and long-term capital gains from
- * brokerage stock sales, a fund to harvest, pre-profiled funds for look-through allocation,
- * and an estate plan with gaps. Everything is deterministic for a given `today` and prices.
+ * is low, there's 401(k) and IRA room, payroll tax withholding alongside realized short-term
+ * and long-term capital gains from brokerage stock sales, a fund to harvest, pre-profiled
+ * funds for look-through allocation, and an estate plan with gaps. Everything is deterministic
+ * for a given `today` and prices.
  */
 
 /** Plaid institution ids of demo data start with this, so it's never mistaken for a real link. */
@@ -58,6 +70,7 @@ export type DemoData = {
   manualAssets: Insert<typeof manualAssets>[];
   insurancePolicies: Insert<typeof insurancePolicies>[];
   budgets: Insert<typeof budgets>[];
+  taxSettings: Insert<typeof taxSettings>[];
   profile: Insert<typeof userProfile>;
   estateDocuments: Insert<typeof estateDocuments>[];
   estateDesignations: Insert<typeof estateDesignations>[];
@@ -795,6 +808,11 @@ export function buildDemoData(today: string, prices: Record<string, number> = DE
     });
   }
 
+  const taxElapsed = Math.max(
+    0.01,
+    Math.min(1, daysBetween(`${year - 1}-12-31`, today) / daysBetween(`${year - 1}-12-31`, `${year}-12-31`)),
+  );
+
   return {
     institutions: allInstitutions,
     plaidItems: items,
@@ -811,6 +829,16 @@ export function buildDemoData(today: string, prices: Record<string, number> = DE
       { category: 'GENERAL_MERCHANDISE', monthlyTarget: 550 },
       { category: 'ENTERTAINMENT', monthlyTarget: 60 },
       { category: 'TRANSPORTATION', monthlyTarget: 300 },
+    ],
+    taxSettings: [
+      {
+        year,
+        settings: {
+          ...EMPTY_TAX_SETTINGS,
+          federalWithheld: Math.round(36_000 * taxElapsed),
+          stateWithheld: Math.round(15_200 * taxElapsed),
+        },
+      },
     ],
     profile: {
       id: 1,

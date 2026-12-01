@@ -84,6 +84,7 @@ export async function seedDemo(db: Db, options: { today?: string; fetchCloses?: 
     await insertAll(t, schema.manualAssets, data.manualAssets);
     await insertAll(t, schema.insurancePolicies, data.insurancePolicies);
     await insertAll(t, schema.budgets, data.budgets);
+    await insertAll(t, schema.taxSettings, data.taxSettings);
     await tx.insert(schema.userProfile).values(data.profile);
     await insertAll(t, schema.estateDocuments, data.estateDocuments);
     await insertAll(t, schema.estateDesignations, data.estateDesignations);
