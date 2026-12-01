@@ -194,4 +194,29 @@ describe.skipIf(!testDatabaseUrl)('tax plan (Postgres)', () => {
     expect(prevYear.income?.selfEmployment).toBe(0);
     expect(prevYear.incomeSources).toMatchObject({ wages: 'profile', selfEmployment: 'none' });
   });
+
+  it('applies prior-year capital loss carryforward settings and exposes carryforward out', async () => {
+    await saveTaxSettings(ctx.db, 2026, {
+      ...EMPTY_TAX_SETTINGS,
+      capitalLossCarryforward: { shortTerm: 4_000, longTerm: 2_000 },
+    });
+    expect((await getTaxSettings(ctx.db, 2026)).capitalLossCarryforward).toEqual({ shortTerm: 4_000, longTerm: 2_000 });
+
+    const plan = await getTaxPlan(ctx.db, 2026, TODAY);
+    // Detected in fixture: -$500 realized ST. Plus -$4,000 ST and -$2,000 LT carryforward = -$6,500 total net loss.
+    // $3,000 ordinary deduction (all ST), leaving $1,500 ST + $2,000 LT = $3,500 carrying forward to 2027.
+    expect(plan.income).toMatchObject({
+      shortTermGains: -4_500,
+      longTermGains: -2_000,
+      capitalLossDeduction: 3_000,
+      capitalLossCarryforward: 3_500,
+      shortTermLossCarryforwardOut: 1_500,
+      longTermLossCarryforwardOut: 2_000,
+    });
+    expect(plan.calcInputs).toMatchObject({
+      shortTermLossCarryforward: 4_000,
+      longTermLossCarryforward: 2_000,
+    });
+    expect(plan.notes.some((n) => n.includes('carries forward to 2027'))).toBe(true);
+  });
 });

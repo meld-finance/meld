@@ -78,10 +78,102 @@ describe('estimateTax', () => {
     expect(e.federal.additionalMedicareTax).toBe(450);
   });
 
-  it('nets losses against gains and caps the rest at $3,000', () => {
+  it('nets losses against gains and caps the rest at $3,000 ($1,500 MFS), tracking ST-first carryforwards', () => {
     const e = estimateTax(inputs({ wagesGross: 60_000, shortTermGains: -10_000, longTermGains: 2_000 }));
-    expect(e.income).toMatchObject({ shortTermGains: -8_000, longTermGains: 0 });
+    expect(e.income).toMatchObject({
+      shortTermGains: -8_000,
+      longTermGains: 0,
+      capitalLossDeduction: 3_000,
+      capitalLossCarryforward: 5_000,
+      shortTermLossCarryforwardOut: 5_000,
+      longTermLossCarryforwardOut: 0,
+    });
     expect(e.federal.agi).toBe(57_000);
+
+    // Mixed ST + LT losses consume short-term before long-term toward the $3,000 deduction.
+    const mixed = estimateTax(inputs({ wagesGross: 60_000, shortTermGains: -2_000, longTermGains: -5_000 }));
+    expect(mixed.income).toMatchObject({
+      shortTermGains: -2_000,
+      longTermGains: -5_000,
+      capitalLossDeduction: 3_000,
+      capitalLossCarryforward: 4_000,
+      shortTermLossCarryforwardOut: 0,
+      longTermLossCarryforwardOut: 4_000,
+    });
+
+    // Married Filing Separately is capped at $1,500.
+    const mfs = estimateTax(inputs({ filingStatus: 'married_separate', wagesGross: 60_000, shortTermGains: -2_000 }));
+    expect(mfs.income).toMatchObject({
+      capitalLossDeduction: 1_500,
+      capitalLossCarryforward: 500,
+      shortTermLossCarryforwardOut: 500,
+      longTermLossCarryforwardOut: 0,
+    });
+    expect(mfs.federal.agi).toBe(58_500);
+  });
+
+  it('applies prior-year ST and LT capital loss carryforwards before netting', () => {
+    const absorbed = estimateTax(
+      inputs({
+        wagesGross: 100_000,
+        shortTermGains: 4_000,
+        longTermGains: 10_000,
+        shortTermLossCarryforward: 6_000,
+        longTermLossCarryforward: 15_000,
+      }),
+    );
+    // Net ST: +4,000 - 6,000 = -2,000; net LT: +10,000 - 15,000 = -5,000 -> -3,000 deduction (2k ST + 1k LT), 4k LT out.
+    expect(absorbed.income).toMatchObject({
+      shortTermGains: -2_000,
+      longTermGains: -5_000,
+      capitalLossDeduction: 3_000,
+      capitalLossCarryforward: 4_000,
+      shortTermLossCarryforwardOut: 0,
+      longTermLossCarryforwardOut: 4_000,
+    });
+    expect(absorbed.federal.agi).toBe(97_000);
+
+    // Partial offset leaving taxable long-term gains.
+    const partial = estimateTax(
+      inputs({
+        wagesGross: 100_000,
+        longTermGains: 20_000,
+        shortTermLossCarryforward: 5_000,
+      }),
+    );
+    expect(partial.income).toMatchObject({
+      shortTermGains: 0,
+      longTermGains: 15_000,
+      capitalLossDeduction: 0,
+      capitalLossCarryforward: 0,
+    });
+    expect(partial.federal.agi).toBe(115_000);
+  });
+
+  it('adds back disallowed ordinary-income capital loss deductions and carryforwards in PA and NJ', () => {
+    // Current-year net loss: PA and NJ disallow the $3,000 ordinary-income offset, while CA and NY allow it.
+    const paLoss = estimateTax(inputs({ state: 'PA', wagesGross: 100_000, shortTermGains: -8_000 }));
+    expect(paLoss.federal.agi).toBe(97_000);
+    expect(paLoss.state).toMatchObject({ state: 'PA', capitalLossAddedBack: 3_000, taxableIncome: 100_000, total: 3_070 });
+
+    const njLoss = estimateTax(inputs({ state: 'NJ', wagesGross: 100_000, shortTermGains: -8_000 }));
+    expect(njLoss.state!.capitalLossAddedBack).toBe(3_000);
+    expect(njLoss.state!.taxableIncome).toBe(estimateTax(inputs({ state: 'NJ', wagesGross: 100_000 })).state!.taxableIncome);
+
+    expect(estimateTax(inputs({ state: 'CA', wagesGross: 100_000, shortTermGains: -8_000 })).state!.capitalLossAddedBack).toBe(0);
+    expect(estimateTax(inputs({ state: 'NY', wagesGross: 100_000, shortTermGains: -8_000 })).state!.capitalLossAddedBack).toBe(0);
+
+    // Prior-year carryforward: federal AGI drops to $97,000, while PA taxes the full $10,000 current-year gain ($110,000).
+    const paCarry = estimateTax(
+      inputs({ state: 'PA', wagesGross: 100_000, longTermGains: 10_000, longTermLossCarryforward: 15_000 }),
+    );
+    expect(paCarry.federal.agi).toBe(97_000);
+    expect(paCarry.income.capitalLossCarryforward).toBe(2_000);
+    expect(paCarry.state).toMatchObject({ state: 'PA', capitalLossAddedBack: 13_000, taxableIncome: 110_000, total: 3_377 });
+
+    // Same-year netting is allowed in PA: +$10,000 LT + -$4,000 ST = +$6,000 taxed ($106,000), $0 add-back.
+    const paSameYear = estimateTax(inputs({ state: 'PA', wagesGross: 100_000, longTermGains: 10_000, shortTermGains: -4_000 }));
+    expect(paSameYear.state).toMatchObject({ state: 'PA', capitalLossAddedBack: 0, taxableIncome: 106_000 });
   });
 
   it('charges self-employment tax, deducts half of it, and adds SE on top of W-2 wages', () => {
@@ -533,6 +625,17 @@ describe('buildSuggestions', () => {
   it('warns about wash sales for recent purchases', () => {
     const s = suggest(inputs({ wagesGross: 100_000 }), { harvest: [candidate({ recentPurchase: '2026-10-20' })] });
     expect(s.find((x) => x.id === 'harvest-losses')?.detail).toMatch(/wash sale/);
+  });
+
+  it('uses the $1,500 MFS cap and notes when already at the ordinary-income loss cap', () => {
+    const mfs = suggest(inputs({ filingStatus: 'married_separate', wagesGross: 100_000 }), { harvest: [candidate({})] });
+    expect(mfs.find((x) => x.id === 'harvest-losses')?.detail).toContain('$1,500');
+
+    const capped = suggest(inputs({ wagesGross: 100_000, shortTermGains: -5_000 }), { harvest: [candidate({})] });
+    const harvest = capped.find((x) => x.id === 'harvest-losses');
+    expect(harvest?.impact).toBe(0);
+    expect(harvest?.detail).toContain('already reached the $3,000 annual deduction');
+    expect(harvest?.detail).toContain('carry forward');
   });
 
   it('points high earners to a backdoor Roth and warns about pro-rata', () => {

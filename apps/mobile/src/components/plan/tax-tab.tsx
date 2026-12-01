@@ -1,4 +1,4 @@
-import { accountDisplayName, EMPTY_TAX_SETTINGS, type HarvestCandidate, type TaxPlan, type TaxSettings, type TaxSuggestion } from '@meld/shared';
+import { accountDisplayName, EMPTY_TAX_SETTINGS, stateName, type HarvestCandidate, type TaxPlan, type TaxSettings, type TaxSuggestion } from '@meld/shared';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -577,6 +577,32 @@ function IncomeCard({
           ? `From Income baseline (${formatWholeCurrency(plan.incomeSources.profileWages ?? 0)} gross${k401Note})`
           : undefined;
   const showWagesRow = income.wages !== 0 || d.paychecks > 0 || plan.incomeSources.wages !== 'none';
+  const lossLimit = plan.filingStatus === 'married_separate' ? 1_500 : 3_000;
+  const stCarryIn = plan.settings.capitalLossCarryforward?.shortTerm ?? 0;
+  const ltCarryIn = plan.settings.capitalLossCarryforward?.longTerm ?? 0;
+  const totalCarryIn = stCarryIn + ltCarryIn;
+  const totalNetLoss = income.capitalLossDeduction + income.capitalLossCarryforward;
+  const hasCarryOut = income.capitalLossCarryforward > 0;
+  const stLtNote = (stAmt: number, ltAmt: number) =>
+    [
+      stAmt > 0 ? `${formatWholeCurrency(stAmt)} short-term` : null,
+      ltAmt > 0 ? `${formatWholeCurrency(ltAmt)} long-term` : null,
+    ]
+      .filter(Boolean)
+      .join(', ');
+  const netLossParts = stLtNote(Math.max(0, -income.shortTermGains), Math.max(0, -income.longTermGains));
+  const carryOutParts = stLtNote(income.shortTermLossCarryforwardOut, income.longTermLossCarryforwardOut);
+  const stSourceNote = plan.settings.realizedGainsOverride ? 'From your broker' : `${signed(d.realizedShortTerm)} realized`;
+  const ltSourceNote = plan.settings.realizedGainsOverride
+    ? 'From your broker, plus fund distributions'
+    : `${signed(d.realizedLongTerm)} realized, ${formatWholeCurrency(d.capitalGainDistributions)} fund distributions`;
+  const rawSt = plan.calcInputs?.shortTermGains ?? d.realizedShortTerm;
+  const rawLt = plan.calcInputs?.longTermGains ?? d.realizedLongTerm;
+  const showZeroNetted =
+    !hasCarryOut &&
+    income.shortTermGains === 0 &&
+    income.longTermGains === 0 &&
+    (totalCarryIn > 0 || (rawSt !== 0 && rawLt !== 0 && Math.sign(rawSt) !== Math.sign(rawLt)));
 
   type IncomeRow = [string, number, string?, boolean?];
   const ordinaryRows: IncomeRow[] = [
@@ -593,22 +619,41 @@ function IncomeCard({
     ],
     ['Interest', income.interest, `${formatWholeCurrency(d.interest)} so far`],
     ['Ordinary dividends', income.ordinaryDividends, `${formatWholeCurrency(d.ordinaryDividends)} so far`],
-    [
-      'Short-term gains',
-      income.shortTermGains,
-      plan.settings.realizedGainsOverride ? 'From your broker' : `${signed(d.realizedShortTerm)} realized`,
-    ],
-    ...(income.longTermGains < 0
+    ...(hasCarryOut
       ? [
           [
-            'Long-term losses',
-            income.longTermGains,
-            plan.settings.realizedGainsOverride
-              ? 'From your broker, plus fund distributions'
-              : `${signed(d.realizedLongTerm)} realized, ${formatWholeCurrency(d.capitalGainDistributions)} fund distributions`,
+            'Capital loss deduction',
+            -income.capitalLossDeduction,
+            `${formatWholeCurrency(totalNetLoss)} net loss${netLossParts ? ` (${netLossParts})` : ''} · capped at ${formatWholeCurrency(lossLimit)}/yr${totalCarryIn > 0 ? ` · incl. ${formatWholeCurrency(totalCarryIn)} prior carryforward` : ''}`,
+            true,
           ] as IncomeRow,
         ]
-      : []),
+      : [
+          [
+            income.shortTermGains < 0 ? 'Short-term losses' : 'Short-term gains',
+            income.shortTermGains,
+            `${stSourceNote}${stCarryIn > 0 ? ` · less ${formatWholeCurrency(stCarryIn)} prior carryforward` : ''}`,
+          ] as IncomeRow,
+          ...(income.longTermGains < 0
+            ? [
+                [
+                  'Long-term losses',
+                  income.longTermGains,
+                  `${ltSourceNote}${ltCarryIn > 0 ? ` · less ${formatWholeCurrency(ltCarryIn)} prior carryforward` : ''}`,
+                ] as IncomeRow,
+              ]
+            : []),
+          ...(showZeroNetted
+            ? [
+                [
+                  'Net capital gains',
+                  0,
+                  totalCarryIn > 0 ? 'Gains fully offset by losses and prior-year carryforward' : 'Gains fully offset by realized capital losses',
+                  true,
+                ] as IncomeRow,
+              ]
+            : []),
+        ]),
     ['Other income', income.other],
     ['HSA (deducted)', -income.hsa],
   ];
@@ -620,9 +665,7 @@ function IncomeCard({
           [
             'Long-term gains',
             income.longTermGains,
-            plan.settings.realizedGainsOverride
-              ? 'From your broker, plus fund distributions'
-              : `${signed(d.realizedLongTerm)} realized, ${formatWholeCurrency(d.capitalGainDistributions)} fund distributions`,
+            `${ltSourceNote}${ltCarryIn > 0 ? ` · less ${formatWholeCurrency(ltCarryIn)} prior carryforward` : ''}`,
           ] as IncomeRow,
         ]
       : []),
@@ -677,6 +720,20 @@ function IncomeCard({
 
         <Line label="Federal AGI" value={formatWholeCurrency(plan.federal!.agi)} strong />
       </View>
+      {hasCarryOut && (
+        <View style={[styles.depositStrip, { backgroundColor: theme.background, borderColor: theme.border }]}>
+          <ThemedText type="smallBold">
+            Capital loss carryforward to {plan.year + 1}: {formatWholeCurrency(income.capitalLossCarryforward)}
+          </ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            {carryOutParts ? `${carryOutParts} carries` : 'Carries'} forward to offset future capital gains or up to{' '}
+            {formatWholeCurrency(lossLimit)}/yr of ordinary income.
+            {plan.state && plan.state.capitalLossAddedBack > 0
+              ? ` Federal only — ${stateName(plan.state.state) ?? plan.state.state} does not allow capital loss carryforwards.`
+              : ''}
+          </ThemedText>
+        </View>
+      )}
       {showContractorStrip && (
         <View style={[styles.depositStrip, { backgroundColor: theme.background, borderColor: theme.border }]}>
           <ThemedText type="small" themeColor="textSecondary">
@@ -752,6 +809,7 @@ function TaxCard({ plan, style }: { plan: TaxPlan; style?: object }) {
         : [
             `On ${formatWholeCurrency(s.taxableIncome)} taxable`,
             s.hsaAddedBack > 0 ? `+ ${formatWholeCurrency(s.hsaAddedBack)} HSA add-back` : null,
+            s.capitalLossAddedBack > 0 ? `+ ${formatWholeCurrency(s.capitalLossAddedBack)} capital-loss add-back` : null,
             s.tablesYear ? `${s.tablesYear} brackets` : null,
           ]
             .filter(Boolean)
@@ -817,7 +875,7 @@ function HarvestCard({ candidates }: { candidates: HarvestCandidate[] }) {
 
 // --- Inputs ------------------------------------------------------------------------
 
-type MoneyField = Exclude<keyof TaxSettings, 'hsaCoverage' | 'coveredByWorkplacePlan' | 'realizedGainsOverride'>;
+type MoneyField = Exclude<keyof TaxSettings, 'hsaCoverage' | 'coveredByWorkplacePlan' | 'realizedGainsOverride' | 'capitalLossCarryforward'>;
 
 const MONEY_FIELDS: { key: MoneyField; label: string; group: 'earned' | 'pretax' | 'paid' | 'deductions' }[] = [
   { key: 'wagesOverride', label: 'W-2 cash pay (gross)', group: 'earned' },
@@ -859,6 +917,8 @@ function TaxInputs({
   const [covered, setCovered] = useState(initial.coveredByWorkplacePlan);
   const [shortTerm, setShortTerm] = useState(str(initial.realizedGainsOverride?.shortTerm ?? null));
   const [longTerm, setLongTerm] = useState(str(initial.realizedGainsOverride?.longTerm ?? null));
+  const [carrySt, setCarrySt] = useState(str(initial.capitalLossCarryforward?.shortTerm ?? null));
+  const [carryLt, setCarryLt] = useState(str(initial.capitalLossCarryforward?.longTerm ?? null));
 
   const values = Object.fromEntries(MONEY_FIELDS.map((f) => [f.key, num(text[f.key])])) as Record<MoneyField, number | null>;
   const invalid = Object.fromEntries(
@@ -869,7 +929,9 @@ function TaxInputs({
   ) as Record<MoneyField, boolean>;
   const gains = { shortTerm: num(shortTerm), longTerm: num(longTerm) };
   const invalidGains = [gains.shortTerm, gains.longTerm].some((g) => g !== null && !Number.isFinite(g));
-  const valid = !Object.values(invalid).some(Boolean) && !invalidGains;
+  const carry = { shortTerm: num(carrySt), longTerm: num(carryLt) };
+  const invalidCarry = [carry.shortTerm, carry.longTerm].some((c) => c !== null && !(Number.isFinite(c) && c >= 0));
+  const valid = !Object.values(invalid).some(Boolean) && !invalidGains && !invalidCarry;
 
   // Hints show what Meld will use when a field is left blank.
   const d = plan.detected;
@@ -905,6 +967,10 @@ function TaxInputs({
       coveredByWorkplacePlan: covered,
       realizedGainsOverride:
         gains.shortTerm === null && gains.longTerm === null ? null : { shortTerm: gains.shortTerm ?? 0, longTerm: gains.longTerm ?? 0 },
+      capitalLossCarryforward:
+        (carry.shortTerm ?? 0) === 0 && (carry.longTerm ?? 0) === 0
+          ? null
+          : { shortTerm: carry.shortTerm ?? 0, longTerm: carry.longTerm ?? 0 },
     };
     save.mutate(settings, { onSuccess: () => onSaved(true) });
   }
@@ -976,10 +1042,58 @@ function TaxInputs({
           </ThemedText>
           <Row>
             <Field label="Short-term" invalid={gains.shortTerm !== null && !Number.isFinite(gains.shortTerm)} flex>
-              <Input value={shortTerm} onChangeText={setShortTerm} placeholder="$" keyboardType="numbers-and-punctuation" inputMode="decimal" />
+              <Input
+                value={shortTerm}
+                onChangeText={(v) => {
+                  onSaved(false);
+                  setShortTerm(v);
+                }}
+                placeholder="$"
+                keyboardType="numbers-and-punctuation"
+                inputMode="decimal"
+              />
             </Field>
             <Field label="Long-term" invalid={gains.longTerm !== null && !Number.isFinite(gains.longTerm)} flex>
-              <Input value={longTerm} onChangeText={setLongTerm} placeholder="$" keyboardType="numbers-and-punctuation" inputMode="decimal" />
+              <Input
+                value={longTerm}
+                onChangeText={(v) => {
+                  onSaved(false);
+                  setLongTerm(v);
+                }}
+                placeholder="$"
+                keyboardType="numbers-and-punctuation"
+                inputMode="decimal"
+              />
+            </Field>
+          </Row>
+          <ThemedText type="smallBold">Prior-year capital loss carryforward</ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            Unused capital losses from your {plan.year - 1} Schedule D, entered as positive dollar amounts. Applied before current-year netting.
+          </ThemedText>
+          <Row>
+            <Field label="Short-term carryforward" invalid={carry.shortTerm !== null && !(Number.isFinite(carry.shortTerm) && carry.shortTerm >= 0)} flex>
+              <Input
+                value={carrySt}
+                onChangeText={(v) => {
+                  onSaved(false);
+                  setCarrySt(v);
+                }}
+                placeholder="$0"
+                keyboardType="decimal-pad"
+                inputMode="decimal"
+              />
+            </Field>
+            <Field label="Long-term carryforward" invalid={carry.longTerm !== null && !(Number.isFinite(carry.longTerm) && carry.longTerm >= 0)} flex>
+              <Input
+                value={carryLt}
+                onChangeText={(v) => {
+                  onSaved(false);
+                  setCarryLt(v);
+                }}
+                placeholder="$0"
+                keyboardType="decimal-pad"
+                inputMode="decimal"
+              />
             </Field>
           </Row>
           {save.isError && <ThemedText themeColor="negative">{save.error.message}</ThemedText>}
@@ -999,7 +1113,7 @@ function TaxInputs({
 
 const LIMITATIONS = [
   ['Pass-through & business filings', 'K-1s (partnerships, S-corps, trusts), Schedule C business expenses, QBI (§199A), and rental depreciation or passive loss rules.'],
-  ['Complex investments & equity', 'REIT §199A or return-of-capital splits, AMT, ISOs / ESPP dispositions, prior-year capital loss carryforwards, and specific broker tax lots (Meld estimates average cost).'],
+  ['Complex investments & equity', 'REIT §199A or return-of-capital splits, AMT, ISOs / ESPP dispositions, and specific broker tax lots (Meld estimates average cost).'],
   ['Local & specialized state rules', 'City and county income taxes (NYC, Maryland counties, PA/OH/IN locals — use the custom rate override in Tax inputs), multi-state returns, state-specific credits/deductions, and Washington’s capital gains tax.'],
   ['Non-US tax systems', 'Meld models US federal and state income taxes only.'],
 ] as const;
