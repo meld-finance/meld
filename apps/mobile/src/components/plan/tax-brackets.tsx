@@ -1868,7 +1868,7 @@ function FederalBracketChart({
                           lines: pin.lines,
                         })
                       }
-                      style={[styles.pinHit, { left: pin.x - 7, top: -4, height: BAND_HEIGHT + 8 }]}>
+                      style={[styles.pinHit, styles.pinHitBottom, { left: pin.x - 7, top: -4, height: BAND_HEIGHT + 6 }]}>
                       <View
                         style={[
                           styles.pinLine,
@@ -1882,6 +1882,7 @@ function FederalBracketChart({
                       <View
                         style={[
                           styles.pinDot,
+                          styles.pinDotBottom,
                           {
                             backgroundColor: active ? theme.tint : theme.backgroundElement,
                             borderColor: active ? theme.tint : pin.color,
@@ -2985,6 +2986,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'flex-start',
   },
+  pinHitBottom: {
+    justifyContent: 'flex-end',
+  },
   pinLine: { position: 'absolute', top: 0, bottom: 0 },
   pinDot: {
     width: 7,
@@ -2992,6 +2996,10 @@ const styles = StyleSheet.create({
     borderRadius: 3.5,
     borderWidth: 1.5,
     marginTop: -2,
+  },
+  pinDotBottom: {
+    marginTop: 0,
+    marginBottom: -2,
   },
   hoverCard: {
     position: 'absolute',
