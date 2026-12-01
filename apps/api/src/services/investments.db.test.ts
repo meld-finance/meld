@@ -202,7 +202,7 @@ describe.skipIf(!testDatabaseUrl)('investments (Postgres)', () => {
       { accountId: ids.brokerage, securityId: spaxx!.id, date: '2026-06-16', name: 'BUY SPAXX', type: 'buy', subtype: 'buy', quantity: 100, price: 1, amount: 100 },
       { accountId: ids.brokerage, securityId: ids.cash, date: '2026-06-17', name: 'SWEEP USD', type: 'buy', subtype: 'buy', quantity: 50, price: 1, amount: 50 },
       { accountId: k401!.id, securityId: pool!.id, date: '2026-07-01', name: 'BUY SP500', type: 'buy', subtype: 'buy', quantity: 20, price: 50, amount: 1000 },
-      { accountId: ids.brokerage, securityId: ids.fund, date: '2026-06-15', name: 'DIVIDEND VTI', type: 'cash', subtype: 'qualified dividend', amount: -125 },
+      { accountId: ids.brokerage, securityId: ids.fund, date: '2026-06-18', name: 'DIVIDEND VTI', type: 'cash', subtype: 'qualified dividend', amount: -125 },
       { accountId: ids.brokerage, securityId: null, date: '2026-05-01', name: 'Deposit', type: 'cash', subtype: 'deposit', amount: -2500 },
       { accountId: ids.joint, securityId: ids.fund, date: '2026-04-01', name: 'TRANSFER IN', type: 'transfer', subtype: 'transfer', quantity: 10, amount: 2400 },
       { accountId: ids.hidden, securityId: ids.fund, date: '2026-09-01', name: 'BUY HIDDEN', type: 'buy', subtype: 'buy', quantity: 1, price: 250, amount: 250 },
