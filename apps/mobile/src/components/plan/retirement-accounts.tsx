@@ -1,4 +1,6 @@
 import {
+  accountDisplayName,
+  accountTitle,
   formatInvestmentSubtype,
   needsInvestmentSubtypeReview,
   retirementBalance,
@@ -18,6 +20,7 @@ import { Icon } from '@/components/icon';
 import { WithTip } from '@/components/info-tip';
 import { TIPS } from '@/components/plan/retirement-tips';
 import { ThemedText } from '@/components/themed-text';
+import { Tooltip } from '@/components/tooltip';
 import { Spacing } from '@/constants/theme';
 import { useAccents } from '@/hooks/use-accents';
 import { useTheme } from '@/hooks/use-theme';
@@ -134,7 +137,7 @@ export function RetirementAccounts({
           <View style={styles.shrink}>
             <ThemedText type="smallBold" style={{ color: accents.orange.fg }}>
               {unclearAccounts.length === 1
-                ? `Confirm plan type for ${unclearAccounts[0]!.name}`
+                ? `Confirm plan type for ${accountDisplayName(unclearAccounts[0]!)}`
                 : `Confirm plan types for ${unclearAccounts.length} accounts`}
             </ThemedText>
             <ThemedText type="small" themeColor="textSecondary">
@@ -213,7 +216,14 @@ export function RetirementAccounts({
           </View>
           <View style={[styles.listBox, { borderColor: theme.border }]}>
             {group.items.map((a, idx) => {
-              const meta = [a.institutionName, formatSubtype(a.subtype), !a.included ? 'Excluded' : null]
+              const title = accountTitle(a);
+              const fullLabel = accountDisplayName(a);
+              const meta = [
+                a.institutionName,
+                formatSubtype(a.subtype),
+                a.mask && `••${a.mask}`,
+                !a.included ? 'Excluded' : null,
+              ]
                 .filter(Boolean)
                 .join(' · ');
               const unclear = needsInvestmentSubtypeReview(a.subtype, a.subtypeOverride);
@@ -229,20 +239,22 @@ export function RetirementAccounts({
                     <Pressable
                       onPress={() => router.push({ pathname: '/account/[id]', params: { id: a.id } })}
                       accessibilityRole="link"
-                      accessibilityLabel={`Open ${a.name}`}
+                      accessibilityLabel={`Open ${fullLabel}`}
                       style={({ hovered, pressed }) => [
                         styles.accountInfo,
                         hovered && { opacity: 0.78 },
                         pressed && styles.pressed,
                       ]}>
-                      <ThemedText numberOfLines={2} themeColor={a.included ? 'text' : 'textSecondary'}>
-                        {a.name}
-                      </ThemedText>
-                      {!!meta && (
-                        <ThemedText type="small" themeColor="textSecondary">
-                          {meta}
+                      <Tooltip text={fullLabel}>
+                        <ThemedText numberOfLines={2} themeColor={a.included ? 'text' : 'textSecondary'}>
+                          {title}
                         </ThemedText>
-                      )}
+                        {!!meta && (
+                          <ThemedText type="small" themeColor="textSecondary" numberOfLines={2}>
+                            {meta}
+                          </ThemedText>
+                        )}
+                      </Tooltip>
                     </Pressable>
                     <View style={styles.accountRight}>
                       <ThemedText themeColor={a.included ? 'text' : 'textSecondary'} style={styles.amount}>
@@ -252,7 +264,7 @@ export function RetirementAccounts({
                         value={a.included}
                         disabled={disabled}
                         onValueChange={(include) => onToggle(a, include)}
-                        accessibilityLabel={`Count ${a.name} toward retirement`}
+                        accessibilityLabel={`Count ${fullLabel} toward retirement`}
                       />
                     </View>
                   </View>
@@ -266,7 +278,7 @@ export function RetirementAccounts({
                       <SubtypePicker
                         value={a.subtypeOverride ?? ''}
                         defaultOptionLabel="Choose plan type…"
-                        accessibilityLabel={`Account type for ${a.name}`}
+                        accessibilityLabel={`Account type for ${fullLabel}`}
                         onChange={(val) => {
                           if (val) updateAccount.mutate({ id: a.id, subtypeOverride: val as InvestmentSubtypeOverride });
                         }}
@@ -304,21 +316,26 @@ export function RetirementAccounts({
                 College savings (529) and custodial accounts belong to or are earmarked for someone else, so they’re never
                 counted toward retirement.
               </ThemedText>
-              {education.map((a) => (
-                <View key={a.id} style={styles.eduRow}>
-                  <View style={styles.shrink}>
-                    <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-                      {a.name}
-                    </ThemedText>
-                    <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-                      {[a.institutionName, formatSubtype(a.subtype)].filter(Boolean).join(' · ')}
+              {education.map((a) => {
+                const eduMeta = [a.institutionName, formatSubtype(a.subtype), a.mask && `••${a.mask}`]
+                  .filter(Boolean)
+                  .join(' · ');
+                return (
+                  <View key={a.id} style={styles.eduRow}>
+                    <Tooltip text={accountDisplayName(a)} style={styles.shrink}>
+                      <ThemedText type="small" themeColor="textSecondary" numberOfLines={2}>
+                        {accountTitle(a)}
+                      </ThemedText>
+                      <ThemedText type="small" themeColor="textSecondary" numberOfLines={2}>
+                        {eduMeta}
+                      </ThemedText>
+                    </Tooltip>
+                    <ThemedText type="small" themeColor="textSecondary" style={styles.amount}>
+                      {formatWholeCurrency(a.value)}
                     </ThemedText>
                   </View>
-                  <ThemedText type="small" themeColor="textSecondary" style={styles.amount}>
-                    {formatWholeCurrency(a.value)}
-                  </ThemedText>
-                </View>
-              ))}
+                );
+              })}
             </View>
           )}
         </View>
@@ -373,7 +390,7 @@ const styles = StyleSheet.create({
   },
   dimmed: { opacity: 0.72 },
   pressed: { opacity: 0.75 },
-  accountInfo: { flex: 1, flexShrink: 1, gap: 2 },
+  accountInfo: { flex: 1, flexShrink: 1, minWidth: 0, gap: 2 },
   accountRight: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   amount: { fontVariant: ['tabular-nums'], textAlign: 'right' },
   otherSection: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: Spacing.three },
@@ -389,6 +406,6 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.three,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
-  shrink: { flex: 1, flexShrink: 1 },
+  shrink: { flex: 1, flexShrink: 1, minWidth: 0 },
   shrinkText: { flexShrink: 1 },
 });

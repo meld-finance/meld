@@ -43,6 +43,9 @@ export type RecurringTxn = {
   id: string;
   accountId: string;
   accountName: string;
+  accountOfficialName?: string | null;
+  institutionName?: string | null;
+  accountMask?: string | null;
   date: string;
   /** Plaid convention: positive is money out. */
   amount: number;
@@ -211,6 +214,9 @@ function buildSeries(key: string, txns: RecurringTxn[], cadence: Cadence, today:
     monthlyAmount: round2((amount * CADENCE_DAYS.monthly) / period),
     accountId: last.accountId,
     accountName: last.accountName,
+    accountOfficialName: last.accountOfficialName ?? null,
+    institutionName: last.institutionName ?? null,
+    accountMask: last.accountMask ?? null,
     category: last.category,
     firstDate: sorted[0]!.date,
     lastDate: last.date,

@@ -1,4 +1,5 @@
 import {
+  accountDisplayName,
   PropertySale,
   RETIREMENT_DEFAULTS,
   saleBreakdown,
@@ -148,7 +149,7 @@ export function RetirementProperties({
               };
 
               const mortgageLabel = mortgage
-                ? [mortgage.institutionName, mortgage.name].filter(Boolean).join(' · ')
+                ? accountDisplayName({ ...mortgage, subtype: 'mortgage' })
                 : 'None';
 
               return (
@@ -281,9 +282,7 @@ export function RetirementProperties({
                               { value: NO_MORTGAGE, label: 'None, or paid off' },
                               ...summary.mortgages.map((m) => ({
                                 value: m.id,
-                                label: [m.institutionName, m.name, formatCompactCurrency(m.balance)]
-                                  .filter(Boolean)
-                                  .join(' · '),
+                                label: `${accountDisplayName({ ...m, subtype: 'mortgage' })} · ${formatCompactCurrency(m.balance)}`,
                               })),
                             ]}
                           />

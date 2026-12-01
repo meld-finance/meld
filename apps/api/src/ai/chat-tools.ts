@@ -13,6 +13,7 @@
  *   get_estate_plan, get_income_summary, get_meld_docs.
  */
 import {
+  accountDisplayName,
   addDays,
   buildPlanNudges,
   CashflowPeriodQuery,
@@ -20,6 +21,7 @@ import {
   daysBetween,
   estimatePayoff,
   firstRetireAge,
+  fromAccountRef,
   fullRetireAge,
   insuranceTotals,
   lookThrough,
@@ -40,10 +42,10 @@ import {
 import { and, asc, count, desc, eq, gte, ilike, isNull, lte } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client';
-import { accounts, alerts, investmentTransactions, manualAssets, securities } from '../db/schema';
+import { accounts, alerts, institutions, investmentTransactions, manualAssets, securities } from '../db/schema';
 import { round2 } from '../lib/format';
 import { computeNetWorth, insuranceCashValues, localDate } from '../lib/networth';
-import { listAccounts, listLiabilities } from '../services/accounts';
+import { effectiveAccountSubtype, listAccounts, listLiabilities } from '../services/accounts';
 import { listAlerts } from '../services/alerts';
 import { getCashPlan } from '../services/cash';
 import { getEquitySummary } from '../services/equity';
@@ -184,7 +186,9 @@ export async function buildOverview(db: Db, today = localDate()) {
     accounts: accountList.map((a) => ({
       id: a.id,
       name: a.name,
+      ...(a.officialName && a.officialName !== a.name && { officialName: a.officialName }),
       institution: a.institutionName,
+      ...(a.mask && { mask: a.mask }),
       type: a.type,
       subtype: a.subtype,
       balance: round(a.currentBalance),
@@ -263,6 +267,7 @@ export function createChatTools(db: Db): ChatTool[] {
           accounts: list.map((a) => ({
             id: a.id,
             name: a.name,
+            ...(a.officialName && a.officialName !== a.name && { officialName: a.officialName }),
             institution: a.institutionName,
             type: a.type,
             subtype: a.subtype,
@@ -330,7 +335,7 @@ export function createChatTools(db: Db): ChatTool[] {
             merchant: t.merchantName ?? t.name,
             description: t.name,
             category: t.category,
-            account: t.accountName,
+            account: accountDisplayName(fromAccountRef(t)),
             pending: t.pending || undefined,
             notes: t.notes ?? undefined,
           })),
@@ -416,6 +421,9 @@ export function createChatTools(db: Db): ChatTool[] {
           byAccount: summary.accounts.map((a) => ({
             id: a.id,
             name: a.name,
+            ...(a.officialName && a.officialName !== a.name && { officialName: a.officialName }),
+            institution: a.institutionName,
+            ...(a.mask && { mask: a.mask }),
             subtype: a.subtype,
             taxTreatment: a.taxTreatment,
             value: a.value,
@@ -428,7 +436,7 @@ export function createChatTools(db: Db): ChatTool[] {
             bondTypes: dollars(e.bondTypes),
           },
           holdings: shown.map((h) => ({
-            account: h.accountName,
+            account: accountDisplayName(fromAccountRef(h)),
             accountSubtype: h.accountSubtype,
             taxTreatment: h.taxTreatment,
             ticker: h.ticker,
@@ -485,12 +493,16 @@ export function createChatTools(db: Db): ChatTool[] {
         limit: z.number().int().min(1).max(200).default(30),
       }),
       label: () => 'Checked investment activity',
-      run: ({ accountId, ticker, type, from, to, limit }) => {
+      run: async ({ accountId, ticker, type, from, to, limit }) => {
         const needle = ticker?.trim();
-        return db
+        const rows = await db
           .select({
             date: investmentTransactions.date,
-            account: accounts.name,
+            accountName: accounts.name,
+            accountOfficialName: accounts.officialName,
+            institutionName: institutions.name,
+            accountMask: accounts.mask,
+            accountSubtype: effectiveAccountSubtype,
             type: investmentTransactions.type,
             subtype: investmentTransactions.subtype,
             description: investmentTransactions.name,
@@ -502,6 +514,7 @@ export function createChatTools(db: Db): ChatTool[] {
           })
           .from(investmentTransactions)
           .innerJoin(accounts, eq(accounts.id, investmentTransactions.accountId))
+          .leftJoin(institutions, eq(institutions.id, accounts.institutionId))
           .leftJoin(securities, eq(securities.id, investmentTransactions.securityId))
           .where(
             and(
@@ -515,6 +528,20 @@ export function createChatTools(db: Db): ChatTool[] {
           )
           .orderBy(desc(investmentTransactions.date), asc(investmentTransactions.name))
           .limit(limit);
+        return rows.map(({ accountName, accountOfficialName, institutionName, accountMask, accountSubtype, ...rest }) => ({
+          date: rest.date,
+          account: accountDisplayName(
+            fromAccountRef({ accountName, accountOfficialName, institutionName, accountMask, accountSubtype }),
+          ),
+          type: rest.type,
+          subtype: rest.subtype,
+          description: rest.description,
+          ticker: rest.ticker,
+          quantity: rest.quantity,
+          price: rest.price,
+          amount: rest.amount,
+          fees: rest.fees,
+        }));
       },
     }),
     tool({

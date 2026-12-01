@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 import { Card } from '@/components/card';
 import { Icon } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
+import { Tooltip } from '@/components/tooltip';
 import { Spacing, type ThemeColor } from '@/constants/theme';
 import { useAccents } from '@/hooks/use-accents';
 import { useColorScheme } from '@/hooks/use-color-scheme';
@@ -104,9 +105,11 @@ export function UpcomingCard({ items, today, days, style }: { items: Upcoming[];
                         {u.name}
                       </ThemedText>
                       <View style={styles.detailRow}>
-                        <ThemedText type="small" themeColor="textSecondary" numberOfLines={1} style={styles.detail}>
-                          {u.detail}
-                        </ThemedText>
+                        <Tooltip text={u.detail} style={styles.detailWrap}>
+                          <ThemedText type="small" themeColor="textSecondary" numberOfLines={2} style={styles.detail}>
+                            {u.detail}
+                          </ThemedText>
+                        </Tooltip>
                         {pill && (
                           <View style={[styles.healthPill, { backgroundColor: toneBg(pill.tone) }]}>
                             <ThemedText type="smallBold" themeColor={pill.color} style={styles.healthText}>
@@ -147,9 +150,10 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two + Spacing.half, paddingVertical: Spacing.two, borderTopWidth: StyleSheet.hairlineWidth },
   iconTile: { width: 30, height: 30, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   label: { flex: 1, minWidth: 0, gap: 2 },
-  detailRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  detail: { fontSize: 12, lineHeight: 16, flexShrink: 1 },
-  healthPill: { paddingHorizontal: 6, paddingVertical: 1, borderRadius: 999 },
+  detailRow: { flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 },
+  detailWrap: { flexShrink: 1, minWidth: 0 },
+  detail: { fontSize: 12, lineHeight: 16 },
+  healthPill: { paddingHorizontal: 6, paddingVertical: 1, borderRadius: 999, flexShrink: 0 },
   healthText: { fontSize: 11, lineHeight: 14 },
   more: { alignSelf: 'flex-start' },
   pressed: { opacity: 0.6 },

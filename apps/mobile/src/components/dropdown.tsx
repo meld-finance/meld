@@ -3,6 +3,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimension
 
 import { Icon } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
+import { Tooltip } from '@/components/tooltip';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -99,9 +100,11 @@ export function Dropdown<T extends string>({
           styles.trigger,
           { backgroundColor: theme.backgroundElement, borderColor: hovered || open ? theme.tint : theme.border },
         ]}>
-        <ThemedText type="small" numberOfLines={1} style={styles.label}>
-          {current?.label}
-        </ThemedText>
+        <Tooltip text={current?.label} style={styles.label}>
+          <ThemedText type="small" numberOfLines={1}>
+            {current?.label}
+          </ThemedText>
+        </Tooltip>
         <Icon name="chevronDown" size={16} themeColor="textSecondary" />
       </Pressable>
       <Modal transparent visible={open} onRequestClose={close} animationType="none">
@@ -156,7 +159,7 @@ export function Dropdown<T extends string>({
 }
 
 const styles = StyleSheet.create({
-  wrap: { position: 'relative' },
+  wrap: { position: 'relative', maxWidth: '100%' },
   trigger: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -167,7 +170,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.three,
     minWidth: 160,
   },
-  label: { flex: 1 },
+  label: { flex: 1, minWidth: 0 },
   menu: {
     position: 'absolute',
     borderWidth: 1,

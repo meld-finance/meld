@@ -1,4 +1,5 @@
 import {
+  accountDisplayName,
   daysBetween,
   ESTATE_DOCUMENT_LABELS,
   EstateCategory,
@@ -51,6 +52,10 @@ const yearsAgo = (today: string, years: number) => `${Number(today.slice(0, 4)) 
 const list = (names: string[], max = 4) =>
   names.length <= max ? names.join(', ') : `${names.slice(0, max).join(', ')} and ${names.length - max} more`;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const targetLabel = (t: Pick<TargetDraft, 'kind' | 'name' | 'institution' | 'subtype' | 'mask'>) =>
+  t.kind === 'account'
+    ? accountDisplayName({ name: t.name, institutionName: t.institution, subtype: t.subtype, mask: t.mask })
+    : t.name;
 
 const minorChildren = (children: Child[], today: string) => children.filter((c) => Number(today.slice(0, 4)) - c.birthYear < 18);
 
@@ -136,14 +141,15 @@ export function summarizeEstate(input: EstateInput): Omit<EstateSummary, 'docume
       if (problems.length) {
         status = 'review';
         problemsById.set(t.id, problems.join(' '));
-        issues.push({ id: `review:${t.id}`, severity: 'info', title: `Check the beneficiaries on ${t.name}`, body: problems.join(' '), href: t.href });
+        issues.push({ id: `review:${t.id}`, severity: 'info', title: `Check the beneficiaries on ${targetLabel(t)}`, body: problems.join(' '), href: t.href });
       }
       if (status === 'missing') {
         const isNew = createdAt && daysBetween(createdAt, today) <= NEW_DAYS;
+        const label = targetLabel(t);
         issues.push({
           id: `missing:${t.id}`,
           severity: 'warning',
-          title: isNew ? `New account: confirm a beneficiary for ${t.name}` : `${t.name} has no beneficiary recorded`,
+          title: isNew ? `New account: confirm a beneficiary for ${label}` : `${label} has no beneficiary recorded`,
           body: MISSING_BODY[t.category] ?? '',
           href: t.href,
         });
@@ -162,7 +168,7 @@ export function summarizeEstate(input: EstateInput): Omit<EstateSummary, 'docume
         ? `Fund your trust: ${plural(probate.length, 'account or asset is', 'accounts and assets are')} outside it`
         : `${plural(probate.length, 'account or asset', 'accounts and assets')} would go through probate`,
       body: [
-        `${list(probate.map((t) => t.name))}.`,
+        `${list(probate.map((t) => targetLabel(t)))}.`,
         hasRevocableTrust
           ? 'Retitle bank or brokerage accounts to your trust (or name it as POD/TOD beneficiary), and retitle property by deed so they skip probate.'
           : 'For bank or brokerage accounts, add a payable-on-death (POD) or transfer-on-death (TOD) beneficiary, hold them jointly with survivorship, or title them to a trust. For property, check whether the deed is joint with survivorship, in a trust, or uses a TOD deed where your state allows one.',
@@ -183,7 +189,7 @@ export function summarizeEstate(input: EstateInput): Omit<EstateSummary, 'docume
       id: 'contingent',
       severity: 'info',
       title: `Add contingent beneficiaries to ${plural(noContingent.length, 'account or policy', 'accounts and policies')}`,
-      body: `${list(noContingent.map((t) => t.name))}. If your primary beneficiary dies before or with you, these go to your estate instead.`,
+      body: `${list(noContingent.map((t) => targetLabel(t)))}. If your primary beneficiary dies before or with you, these go to your estate instead.`,
       href: '/plan?tab=estate',
     });
   }
@@ -194,7 +200,7 @@ export function summarizeEstate(input: EstateInput): Omit<EstateSummary, 'docume
       id: 'review-designations',
       severity: 'info',
       title: `Review beneficiaries on ${plural(unreviewed.length, 'account', 'accounts')}`,
-      body: `${list(unreviewed.map((t) => t.name))}: last checked over ${settings.reviewIntervalYears} years ago. Compare them with the institution’s records, especially after a marriage, divorce, birth or death.`,
+      body: `${list(unreviewed.map((t) => targetLabel(t)))}: last checked over ${settings.reviewIntervalYears} years ago. Compare them with the institution’s records, especially after a marriage, divorce, birth or death.`,
       href: '/plan?tab=estate',
     });
   }

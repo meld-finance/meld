@@ -44,6 +44,9 @@ export async function listHoldings(db: Db, where: SQL): Promise<Holding[]> {
       accountId: holdings.accountId,
       securityId: holdings.securityId,
       accountName: accounts.name,
+      accountOfficialName: accounts.officialName,
+      institutionName: institutions.name,
+      accountMask: accounts.mask,
       accountSubtype: effectiveAccountSubtype,
       ticker: securities.tickerSymbol,
       name: securities.name,
@@ -59,6 +62,7 @@ export async function listHoldings(db: Db, where: SQL): Promise<Holding[]> {
     })
     .from(holdings)
     .innerJoin(accounts, eq(accounts.id, holdings.accountId))
+    .leftJoin(institutions, eq(institutions.id, accounts.institutionId))
     .innerJoin(securities, eq(securities.id, holdings.securityId))
     .where(where)
     .orderBy(desc(holdings.institutionValue));
@@ -138,14 +142,26 @@ export async function getLiability(db: Db, accountId: string): Promise<Liability
 /** Loan and card terms for every visible account that has them. */
 export async function listLiabilities(db: Db): Promise<LiabilitySummary[]> {
   const rows = await db
-    .select({ liability: liabilities, accountId: accounts.id, accountName: accounts.name, balance: accounts.currentBalance })
+    .select({
+      liability: liabilities,
+      accountId: accounts.id,
+      accountName: accounts.name,
+      accountOfficialName: accounts.officialName,
+      institutionName: institutions.name,
+      accountMask: accounts.mask,
+      balance: accounts.currentBalance,
+    })
     .from(liabilities)
     .innerJoin(accounts, eq(accounts.id, liabilities.accountId))
+    .leftJoin(institutions, eq(institutions.id, accounts.institutionId))
     .where(eq(accounts.hidden, false))
     .orderBy(asc(accounts.name));
   return rows.map((r) => ({
     accountId: r.accountId,
     accountName: r.accountName,
+    accountOfficialName: r.accountOfficialName,
+    institutionName: r.institutionName,
+    accountMask: r.accountMask,
     balance: r.balance,
     ...toLiabilityDetails(r.liability),
   }));

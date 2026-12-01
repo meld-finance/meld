@@ -3,7 +3,7 @@ import { TransactionQuery, UNCATEGORIZED } from '@meld/shared';
 import type { z } from 'zod';
 import { and, count, desc, eq, gte, ilike, inArray, lte, or, sql, type SQL } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { accounts, transactions } from '../db/schema';
+import { accounts, institutions, transactions } from '../db/schema';
 
 export const effectiveCategory = sql<string | null>`coalesce(${transactions.category}, ${transactions.plaidCategoryPrimary})`;
 /**
@@ -69,6 +69,9 @@ export async function queryTransactions(db: Db, q: z.output<typeof TransactionQu
         id: transactions.id,
         accountId: transactions.accountId,
         accountName: accounts.name,
+        accountOfficialName: accounts.officialName,
+        institutionName: institutions.name,
+        accountMask: accounts.mask,
         amount: transactions.amount,
         currency: transactions.currency,
         date: transactions.date,
@@ -84,6 +87,7 @@ export async function queryTransactions(db: Db, q: z.output<typeof TransactionQu
       })
       .from(transactions)
       .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+      .leftJoin(institutions, eq(institutions.id, accounts.institutionId))
       .where(where)
       .orderBy(desc(transactions.date), desc(transactions.createdAt), desc(transactions.id))
       .limit(q.limit)

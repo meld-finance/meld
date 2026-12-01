@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { SensitiveAccountNumber } from './accounts';
 import { Beneficiary } from './insurance';
-import { INVESTMENT_SUBTYPE_LABELS } from './account-subtypes';
 import { isEducationAccount } from './retirement';
 
 // --- How an account or asset passes on death ---------------------------------
@@ -107,32 +106,6 @@ export function accountEstateCategory(type: string, subtype: string | null): Est
 
 export function assetEstateCategory(kind: string): EstateCategory {
   return kind === 'home' ? 'property' : kind === 'vehicle' ? 'vehicle' : 'other';
-}
-
-const OTHER_SUBTYPE_LABELS: Record<string, string> = {
-  checking: 'Checking',
-  savings: 'Savings',
-  'money market': 'Money market',
-  cd: 'CD',
-  'credit card': 'Credit card',
-  mortgage: 'Mortgage',
-  auto: 'Auto loan',
-  student: 'Student loan',
-  'home equity': 'Home equity',
-  personal: 'Personal loan',
-  'line of credit': 'Line of credit',
-  paypal: 'PayPal',
-};
-
-/** Turns a raw account subtype into a clean display label. */
-export function formatAccountSubtype(subtype: string | null): string | null {
-  const trimmed = subtype?.trim();
-  if (!trimmed) return null;
-  const key = trimmed.toLowerCase();
-  if (key in INVESTMENT_SUBTYPE_LABELS) return INVESTMENT_SUBTYPE_LABELS[key]!;
-  if (key in OTHER_SUBTYPE_LABELS) return OTHER_SUBTYPE_LABELS[key]!;
-  if (trimmed === key) return `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1)}`;
-  return trimmed;
 }
 
 /**

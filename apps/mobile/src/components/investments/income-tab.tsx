@@ -1,4 +1,4 @@
-import { bondPositions, type InvestmentIncome, type InvestmentsSummary } from '@meld/shared';
+import { accountDisplayName, accountTitle, bondPositions, fromAccountRef, type InvestmentIncome, type InvestmentsSummary } from '@meld/shared';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -11,6 +11,7 @@ import { niceMax } from '@/components/charts/scale';
 import { StackedColumnChart } from '@/components/charts/stacked-columns';
 import { InsightCallout, StatTile, TabHeading, TileRow } from '@/components/investments/common';
 import { ThemedText } from '@/components/themed-text';
+import { Tooltip } from '@/components/tooltip';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useVizColors } from '@/hooks/use-viz-colors';
@@ -152,19 +153,30 @@ function IncomeByAccount({ income }: { income: InvestmentIncome }) {
                     {formatWholeCurrency(subInterest)}
                   </ThemedText>
                 </View>
-                {g.rows.map((a) => (
-                  <View key={a.accountId} style={[styles.tableRow, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border }]}>
-                    <ThemedText type="small" style={styles.tableName} numberOfLines={1}>
-                      {a.accountName}
-                    </ThemedText>
-                    <ThemedText type="small" style={styles.tableNum}>
-                      {formatWholeCurrency(a.dividends)}
-                    </ThemedText>
-                    <ThemedText type="small" style={styles.tableNum}>
-                      {formatWholeCurrency(a.interest)}
-                    </ThemedText>
-                  </View>
-                ))}
+                {g.rows.map((a) => {
+                  const ref = fromAccountRef(a);
+                  const acctMeta = [a.institutionName, a.accountMask && `••${a.accountMask}`].filter(Boolean).join(' · ');
+                  return (
+                    <View key={a.accountId} style={[styles.tableRow, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border }]}>
+                      <Tooltip text={accountDisplayName(ref)} style={styles.tableName}>
+                        <ThemedText type="small" numberOfLines={2}>
+                          {accountTitle(ref)}
+                        </ThemedText>
+                        {!!acctMeta && (
+                          <ThemedText type="small" themeColor="textSecondary" numberOfLines={2} style={styles.accountMeta}>
+                            {acctMeta}
+                          </ThemedText>
+                        )}
+                      </Tooltip>
+                      <ThemedText type="small" style={styles.tableNum}>
+                        {formatWholeCurrency(a.dividends)}
+                      </ThemedText>
+                      <ThemedText type="small" style={styles.tableNum}>
+                        {formatWholeCurrency(a.interest)}
+                      </ThemedText>
+                    </View>
+                  );
+                })}
               </View>
             );
           })}
@@ -287,7 +299,8 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.one,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
-  tableName: { flex: 1 },
+  tableName: { flex: 1, minWidth: 0 },
+  accountMeta: { fontSize: 12, lineHeight: 16 },
   tableNum: { width: 84, textAlign: 'right', fontVariant: ['tabular-nums'] },
   legend: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: Spacing.three, rowGap: Spacing.one },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },

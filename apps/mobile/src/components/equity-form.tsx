@@ -1,4 +1,5 @@
 import {
+  accountDisplayName,
   DEFAULT_FEDERAL_SUPPLEMENTAL_RATE,
   defaultSupplementalStateRate,
   EquityVestStatus,
@@ -240,7 +241,10 @@ export function EquityForm({ initial, saving, error, onSave, onCancel, onDelete,
               accessibilityLabel="Linked account"
               value={linkedAccountId}
               onChange={setLinkedAccountId}
-              options={[{ value: NO_ACCOUNT, label: 'None / not linked' }, ...investmentAccounts.map((a) => ({ value: a.id, label: a.name }))]}
+              options={[
+                { value: NO_ACCOUNT, label: 'None / not linked' },
+                ...investmentAccounts.map((a) => ({ value: a.id, label: accountDisplayName(a) })),
+              ]}
             />
           </Field>
         )}

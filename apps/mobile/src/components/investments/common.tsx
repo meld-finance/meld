@@ -247,7 +247,7 @@ const styles = StyleSheet.create({
   heading: { zIndex: 2, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: Spacing.three },
   headingText: { flexShrink: 1, flexBasis: 360, flexGrow: 1, gap: Spacing.half },
   headingTitle: { fontSize: 22, lineHeight: 30, fontWeight: 700 },
-  headingActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
+  headingActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two, maxWidth: '100%' },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.three },
   tile: {
     flexGrow: 1,

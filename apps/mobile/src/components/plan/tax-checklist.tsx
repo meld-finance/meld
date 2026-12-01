@@ -1,4 +1,4 @@
-import { addDays, daysBetween, type ChecklistItem, type HarvestCandidate, type TaxPlan } from '@meld/shared';
+import { accountDisplayName, addDays, daysBetween, fromAccountRef, type ChecklistItem, type HarvestCandidate, type TaxPlan } from '@meld/shared';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
@@ -7,6 +7,7 @@ import { Card } from '@/components/card';
 import { Segmented } from '@/components/cashflow/segmented';
 import { Icon } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
+import { Tooltip } from '@/components/tooltip';
 import { Spacing } from '@/constants/theme';
 import { useAccents } from '@/hooks/use-accents';
 import { useStartChat } from '@/hooks/use-start-chat';
@@ -299,17 +300,21 @@ function HarvestGroup({
           ].filter((s): s is string => Boolean(s));
           const clears = washSaleClearDate(c);
           const washDetail = [triggers.join(' · '), clears ? `clears ${formatDate(clears)}` : null].filter(Boolean).join(' · ');
+          const accountLabel = accountDisplayName(fromAccountRef(c));
+          const headline = `${c.ticker ?? c.name ?? 'Unknown'} · ${accountLabel}`;
 
           return (
             <View key={`${c.accountName}|${c.ticker ?? c.name ?? idx}|${idx}`} style={[styles.harvestRow, { borderTopColor: theme.border }]}>
               <View style={styles.harvestRowMain}>
-                <ThemedText type="small">
-                  <ThemedText type="smallBold">{c.ticker ?? c.name ?? 'Unknown'}</ThemedText>
-                  <ThemedText type="small" themeColor="textSecondary">
-                    {' '}
-                    · {c.accountName}
+                <Tooltip text={headline}>
+                  <ThemedText type="small" numberOfLines={2}>
+                    <ThemedText type="smallBold">{c.ticker ?? c.name ?? 'Unknown'}</ThemedText>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      {' '}
+                      · {accountLabel}
+                    </ThemedText>
                   </ThemedText>
-                </ThemedText>
+                </Tooltip>
                 <ThemedText type="small" themeColor="textSecondary">
                   {formatWholeCurrency(c.value)} now, {formatWholeCurrency(c.costBasis)} cost ·{' '}
                   {c.shortTermShare > 0 ? `${percent(c.shortTermShare)} short-term` : 'long-term'}

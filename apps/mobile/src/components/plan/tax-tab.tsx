@@ -1,4 +1,4 @@
-import { EMPTY_TAX_SETTINGS, type HarvestCandidate, type TaxPlan, type TaxSettings, type TaxSuggestion } from '@meld/shared';
+import { accountDisplayName, EMPTY_TAX_SETTINGS, type HarvestCandidate, type TaxPlan, type TaxSettings, type TaxSuggestion } from '@meld/shared';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -146,11 +146,11 @@ function TaxPlanView({
             <View style={styles.unclearBody}>
               <ThemedText type="smallBold">
                 {unclear.length === 1
-                  ? `Confirm account type for ${unclear[0]!.name}`
+                  ? `Confirm account type for ${accountDisplayName(unclear[0]!)}`
                   : `Confirm account types for ${unclear.length} investment accounts`}
               </ThemedText>
               <ThemedText type="small" themeColor="textSecondary">
-                Plaid didn’t report a specific plan type for {unclear.map((a) => a.name).join(', ')}. Confirming whether{' '}
+                Plaid didn’t report a specific plan type for {unclear.map((a) => accountDisplayName(a)).join(', ')}. Confirming whether{' '}
                 {unclear.length === 1 ? 'it’s' : 'they’re'} a 401(k), 403(b), 457(b), IRA, Roth, or brokerage updates
                 taxable dividend/gain detection and contribution limit tracking.
               </ThemedText>

@@ -1,4 +1,4 @@
-import type { InvestmentPerformance, PerformancePeriod, PerformanceTotals } from '@meld/shared';
+import { accountDisplayName, accountTitle, fromAccountRef, type InvestmentPerformance, type PerformancePeriod, type PerformanceTotals } from '@meld/shared';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -7,8 +7,10 @@ import { Segmented } from '@/components/cashflow/segmented';
 import { GrowthTrend, type GrowthPoint } from '@/components/charts/growth-trend';
 import { InsightCallout, StatTile, TabHeading, TileRow } from '@/components/investments/common';
 import { ThemedText } from '@/components/themed-text';
+import { Tooltip } from '@/components/tooltip';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useContentWidth } from '@/lib/chat-panel';
 import { formatDate, formatWholeCurrency } from '@/lib/format';
 
 /** Periods offered in the picker; calendar years only appear in the table. */
@@ -125,13 +127,23 @@ export function PerformanceTab({ data }: { data: InvestmentPerformance }) {
 
 function PeriodTable({ periods, selected, style }: { periods: PerformancePeriod[]; selected: string; style?: object }) {
   const theme = useTheme();
+  const compact = useContentWidth() < 480;
+  const compactWidths = [64, 52, 58];
   return (
     <Card title="Returns by period" subtitle="Annualized for a year or more" style={style}>
       <View>
-        <Row header cells={['Gain', 'Net added', 'Return', 'Per year']} label="" />
+        <Row
+          header
+          compact={compact}
+          compactWidths={compactWidths}
+          cells={compact ? ['Gain', 'Return', 'Per year'] : ['Gain', 'Net added', 'Return', 'Per year']}
+          label=""
+        />
         {periods.map((p) => (
           <Row
             key={p.key}
+            compact={compact}
+            compactWidths={compactWidths}
             label={
               p.key === 'all'
                 ? `Since ${formatDate(p.start)}`
@@ -141,8 +153,12 @@ function PeriodTable({ periods, selected, style }: { periods: PerformancePeriod[
             }
             highlight={p.key === selected ? theme.backgroundSelected : undefined}
             border={theme.border}
-            cells={[signedCurrency(p.gain), signedCurrency(net(p)), formatReturn(p.return), formatReturn(p.annualized)]}
-            tones={[p.gain, null, p.return, p.annualized]}
+            cells={
+              compact
+                ? [signedCurrency(p.gain), formatReturn(p.return), formatReturn(p.annualized)]
+                : [signedCurrency(p.gain), signedCurrency(net(p)), formatReturn(p.return), formatReturn(p.annualized)]
+            }
+            tones={compact ? [p.gain, p.return, p.annualized] : [p.gain, null, p.return, p.annualized]}
           />
         ))}
       </View>
@@ -152,19 +168,39 @@ function PeriodTable({ periods, selected, style }: { periods: PerformancePeriod[
 
 function AccountTable({ period, style }: { period: PerformancePeriod; style?: object }) {
   const theme = useTheme();
+  const compact = useContentWidth() < 480;
+  const compactWidths = [72, 64, 52];
   return (
     <Card title="By account" subtitle={period.label === 'All' ? `Since ${formatDate(period.start)}` : period.label} style={style}>
       <View>
-        <Row header cells={['Value', 'Net added', 'Gain', 'Return']} label="" />
-        {period.byAccount.map((a) => (
-          <Row
-            key={a.accountId}
-            label={a.accountName}
-            border={theme.border}
-            cells={[formatWholeCurrency(a.endValue), signedCurrency(net(a)), signedCurrency(a.gain), formatReturn(a.return)]}
-            tones={[null, null, a.gain, a.return]}
-          />
-        ))}
+        <Row
+          header
+          compact={compact}
+          compactWidths={compactWidths}
+          cells={compact ? ['Value', 'Gain', 'Return'] : ['Value', 'Net added', 'Gain', 'Return']}
+          label=""
+        />
+        {period.byAccount.map((a) => {
+          const ref = fromAccountRef(a);
+          const subtitle = [a.institutionName, a.accountMask && `••${a.accountMask}`].filter(Boolean).join(' · ') || undefined;
+          return (
+            <Row
+              key={a.accountId}
+              compact={compact}
+              compactWidths={compactWidths}
+              label={accountTitle(ref)}
+              subtitle={subtitle}
+              tooltip={accountDisplayName(ref)}
+              border={theme.border}
+              cells={
+                compact
+                  ? [formatWholeCurrency(a.endValue), signedCurrency(a.gain), formatReturn(a.return)]
+                  : [formatWholeCurrency(a.endValue), signedCurrency(net(a)), signedCurrency(a.gain), formatReturn(a.return)]
+              }
+              tones={compact ? [null, a.gain, a.return] : [null, null, a.gain, a.return]}
+            />
+          );
+        })}
       </View>
     </Card>
   );
@@ -172,30 +208,56 @@ function AccountTable({ period, style }: { period: PerformancePeriod; style?: ob
 
 function Row({
   label,
+  subtitle,
+  tooltip,
   cells,
   tones,
   header,
+  compact,
+  compactWidths,
   highlight,
   border,
 }: {
   label: string;
+  subtitle?: string;
+  tooltip?: string;
   cells: string[];
   /** Signed numbers color their cell green or red; null leaves it plain. */
   tones?: (number | null)[];
   header?: boolean;
+  compact?: boolean;
+  compactWidths?: number[];
   highlight?: string;
   border?: string;
 }) {
+  const labelNode = (
+    <>
+      <ThemedText type="small" numberOfLines={subtitle ? 2 : 1}>
+        {label}
+      </ThemedText>
+      {!!subtitle && (
+        <ThemedText type="small" themeColor="textSecondary" numberOfLines={2} style={styles.accountMeta}>
+          {subtitle}
+        </ThemedText>
+      )}
+    </>
+  );
+  const nameStyle = compact ? styles.nameCompact : styles.name;
   return (
     <View
       style={[
         styles.row,
+        compact && styles.rowCompact,
         border && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border },
         highlight && { backgroundColor: highlight },
       ]}>
-      <ThemedText type="small" style={styles.name} numberOfLines={1}>
-        {label}
-      </ThemedText>
+      {tooltip ? (
+        <Tooltip text={tooltip} style={nameStyle}>
+          {labelNode}
+        </Tooltip>
+      ) : (
+        <View style={nameStyle}>{labelNode}</View>
+      )}
       {cells.map((c, i) => {
         const tone = tones?.[i];
         return (
@@ -203,7 +265,7 @@ function Row({
             key={i}
             type="small"
             themeColor={header ? 'textSecondary' : tone == null || tone === 0 ? 'text' : tone > 0 ? 'positive' : 'negative'}
-            style={styles.num}>
+            style={[styles.num, compact && styles.numCompact, compact && compactWidths?.[i] != null && { width: compactWidths[i] }]}>
             {c}
           </ThemedText>
         );
@@ -221,7 +283,10 @@ function DataNotes({ data }: { data: InvestmentPerformance }) {
       `No market price history for ${data.approximated.join(', ')}; earlier prices come from their own transactions, or today's price where there are none.`,
     data.limitedHistory.length > 0 &&
       `Little or no transaction history for ${data.limitedHistory
-        .map((a) => (a.since ? `${a.accountName} (from ${formatDate(a.since)})` : a.accountName))
+        .map((a) => {
+          const label = accountDisplayName(fromAccountRef(a));
+          return a.since ? `${label} (from ${formatDate(a.since)})` : label;
+        })
         .join(', ')}. Before that, these accounts are assumed to have had no trades or deposits, so their contributions may be understated.`,
   ].filter((n): n is string => !!n);
   if (!notes.length) return null;
@@ -238,9 +303,13 @@ function DataNotes({ data }: { data: InvestmentPerformance }) {
 
 const styles = StyleSheet.create({
   columns: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: Spacing.three },
-  half: { flexGrow: 1, flexBasis: 420 },
+  half: { flexGrow: 1, flexBasis: 420, maxWidth: '100%', minWidth: 0 },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingVertical: Spacing.two, paddingHorizontal: Spacing.one },
+  rowCompact: { gap: Spacing.one, paddingHorizontal: 0 },
   name: { flex: 1, minWidth: 80 },
+  nameCompact: { flex: 1, minWidth: 0 },
+  accountMeta: { fontSize: 12, lineHeight: 16 },
   num: { width: 84, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  numCompact: { width: 66, fontSize: 13 },
   notes: { gap: Spacing.one },
 });

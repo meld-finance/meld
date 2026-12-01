@@ -169,7 +169,9 @@ export async function getRetirement(db: Db, today = localDate(), scenarioId?: st
       return {
         id: a.id,
         name: a.name,
+        officialName: a.officialName,
         institutionName: a.institutionName,
+        mask: a.mask,
         subtype: a.subtype,
         plaidSubtype: a.plaidSubtype,
         subtypeOverride: a.subtypeOverride,
@@ -188,7 +190,9 @@ export async function getRetirement(db: Db, today = localDate(), scenarioId?: st
     return {
       id: a.id,
       name: a.name,
+      officialName: a.officialName,
       institutionName: a.institutionName,
+      mask: a.mask,
       balance: ownedBalance(a),
       interestRatePct: t?.interestRatePct ?? null,
       monthlyPayment: t?.minimumPayment == null ? null : Math.round(t.minimumPayment * share * 100) / 100,

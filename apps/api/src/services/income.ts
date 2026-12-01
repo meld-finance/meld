@@ -10,7 +10,7 @@ import {
 } from '@meld/shared';
 import { and, eq, gte, lte, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { accounts, investmentTransactions, securities, transactions } from '../db/schema';
+import { accounts, institutions, investmentTransactions, securities, transactions } from '../db/schema';
 import { round2 } from '../lib/format';
 import { effectiveAccountSubtype } from './accounts';
 import { classifyIncomeRow, fetchInvestmentIncomeRows } from './investments';
@@ -87,6 +87,9 @@ export async function getIncomeSummary(db: Db, from: string, to: string): Promis
       .select({
         accountId: accounts.id,
         accountName: accounts.name,
+        accountOfficialName: accounts.officialName,
+        institutionName: institutions.name,
+        accountMask: accounts.mask,
         accountType: accounts.type,
         accountSubtype: effectiveAccountSubtype,
         amount: sql<number>`coalesce(sum(-${ownedAmount}) filter (where ${inBankCurrent}), 0)::float8`,
@@ -94,6 +97,7 @@ export async function getIncomeSummary(db: Db, from: string, to: string): Promis
       })
       .from(transactions)
       .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+      .leftJoin(institutions, eq(institutions.id, accounts.institutionId))
       .where(
         and(
           countsTowardCashflow,
@@ -102,7 +106,7 @@ export async function getIncomeSummary(db: Db, from: string, to: string): Promis
           or(inBankCurrent, inBankPrevious),
         ),
       )
-      .groupBy(accounts.id, accounts.name, accounts.type, accounts.subtype, accounts.subtypeOverride),
+      .groupBy(accounts.id, accounts.name, accounts.officialName, institutions.name, accounts.mask, accounts.type, accounts.subtype, accounts.subtypeOverride),
     fetchInvestmentIncomeRows(db, or(inInvCurrent, inInvPrevious)!),
     db
       .select({
@@ -134,6 +138,9 @@ export async function getIncomeSummary(db: Db, from: string, to: string): Promis
   const ensureAccount = (p: {
     accountId: string;
     accountName: string;
+    accountOfficialName: string | null;
+    institutionName: string | null;
+    accountMask: string | null;
     accountType: 'depository' | 'investment';
     accountSubtype: string | null;
   }) => {
@@ -149,6 +156,9 @@ export async function getIncomeSummary(db: Db, from: string, to: string): Promis
       row = {
         accountId: p.accountId,
         accountName: p.accountName,
+        accountOfficialName: p.accountOfficialName,
+        institutionName: p.institutionName,
+        accountMask: p.accountMask,
         accountType: p.accountType,
         accountSubtype: p.accountSubtype,
         taxTreatment: treatment,
@@ -173,6 +183,9 @@ export async function getIncomeSummary(db: Db, from: string, to: string): Promis
     const acct = ensureAccount({
       accountId: r.accountId,
       accountName: r.accountName,
+      accountOfficialName: r.accountOfficialName,
+      institutionName: r.institutionName,
+      accountMask: r.accountMask,
       accountType: r.accountType === 'investment' ? 'investment' : 'depository',
       accountSubtype: r.accountSubtype,
     });
@@ -190,6 +203,9 @@ export async function getIncomeSummary(db: Db, from: string, to: string): Promis
     const acct = ensureAccount({
       accountId: r.accountId,
       accountName: r.accountName,
+      accountOfficialName: r.accountOfficialName,
+      institutionName: r.institutionName,
+      accountMask: r.accountMask,
       accountType: 'investment',
       accountSubtype: r.accountSubtype,
     });

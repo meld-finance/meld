@@ -1,9 +1,11 @@
 import {
   accountDisplayName,
   accountEstateCategory,
+  accountTitle,
   CASH_PROFILE,
   estimatePayoff,
   formatInvestmentSubtype,
+  fromAccountRef,
   InvestmentSubtypeOverride,
   isCashSecurity,
   isUnclearInvestmentSubtype,
@@ -63,6 +65,102 @@ describe('accountDisplayName', () => {
         mask: null,
       }),
     ).toBe('Sapphire');
+  });
+
+  it('replaces mask-only account names with officialName or formatted subtype, avoiding duplicate trailing masks', () => {
+    expect(
+      accountTitle({
+        name: '****6144',
+        officialName: 'Roth IRA',
+        institutionName: 'Vanguard',
+        mask: '6144',
+      }),
+    ).toBe('Roth IRA');
+
+    expect(
+      accountDisplayName({
+        name: '****6144',
+        officialName: 'Roth IRA',
+        institutionName: 'Vanguard',
+        mask: '6144',
+      }),
+    ).toBe('Vanguard · Roth IRA ••6144');
+
+    expect(
+      accountDisplayName({
+        name: 'XXXX-6144',
+        officialName: null,
+        institutionName: 'Fidelity',
+        subtype: 'roth',
+        mask: '6144',
+      }),
+    ).toBe('Fidelity · Roth IRA ••6144');
+
+    expect(
+      accountDisplayName({
+        name: '1234',
+        officialName: null,
+        institutionName: 'Chase',
+        mask: '1234',
+      }),
+    ).toBe('Chase · ••1234');
+
+    expect(
+      accountDisplayName({
+        name: '••1234',
+        officialName: null,
+        institutionName: null,
+        mask: '1234',
+      }),
+    ).toBe('••1234');
+
+    expect(
+      accountDisplayName({
+        name: 'Roth IRA - ****6144',
+        institutionName: 'Vanguard',
+        mask: '6144',
+      }),
+    ).toBe('Vanguard · Roth IRA - ****6144');
+
+    expect(
+      accountDisplayName({
+        name: 'Individual - 1234',
+        institutionName: 'Fidelity',
+        mask: '1234',
+      }),
+    ).toBe('Fidelity · Individual - 1234');
+
+    expect(
+      accountDisplayName({
+        name: 'fidelity cash management',
+        institutionName: 'Fidelity',
+        mask: '4321',
+      }),
+    ).toBe('fidelity cash management ••4321');
+  });
+
+  it('preserves meaningful numeric account titles and adapts API AccountRefs via fromAccountRef', () => {
+    expect(accountTitle({ name: '529', subtype: '529', mask: '9001' })).toBe('529');
+    expect(accountTitle({ name: '401(k)', subtype: '401k', mask: '9001' })).toBe('401(k)');
+    expect(
+      accountDisplayName({
+        name: 'Target 2050',
+        institutionName: 'Fidelity',
+        mask: '2050',
+      }),
+    ).toBe('Fidelity · Target 2050 ••2050');
+
+    expect(
+      accountDisplayName(
+        fromAccountRef({
+          accountName: '#8821',
+          accountOfficialName: null,
+          institutionName: 'Ally Bank',
+          accountSubtype: 'savings',
+          accountMask: '8821',
+        }),
+      ),
+    ).toBe('Ally Bank · Savings ••8821');
   });
 });
 

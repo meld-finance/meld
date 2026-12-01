@@ -24,6 +24,9 @@ export type IncomeBucketTotals = z.infer<typeof IncomeBucketTotals>;
 export const PassiveIncomeAccount = z.object({
   accountId: z.string().uuid(),
   accountName: z.string(),
+  accountOfficialName: z.string().nullable().default(null),
+  institutionName: z.string().nullable().default(null),
+  accountMask: z.string().nullable().default(null),
   accountType: z.enum(['depository', 'investment']),
   accountSubtype: z.string().nullable(),
   taxTreatment: TaxTreatment,

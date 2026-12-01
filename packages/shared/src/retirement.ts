@@ -180,7 +180,9 @@ export const SPENDING_DECLINE_AGE = 75;
 export const RetirementAccount = z.object({
   id: z.string().uuid(),
   name: z.string(),
+  officialName: z.string().nullable().default(null),
   institutionName: z.string().nullable(),
+  mask: z.string().nullable().default(null),
   subtype: z.string().nullable(),
   plaidSubtype: z.string().nullable().default(null),
   subtypeOverride: z.string().nullable().default(null),
@@ -205,7 +207,9 @@ export type RetirementProperty = z.infer<typeof RetirementProperty>;
 export const RetirementMortgage = z.object({
   id: z.string().uuid(),
   name: z.string(),
+  officialName: z.string().nullable().default(null),
   institutionName: z.string().nullable(),
+  mask: z.string().nullable().default(null),
   /** Your share of what's owed. */
   balance: z.number(),
   interestRatePct: z.number().nullable(),

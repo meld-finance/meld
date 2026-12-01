@@ -1,4 +1,4 @@
-import { lookThrough, type AssetClass, type InvestmentsSummary } from '@meld/shared';
+import { accountDisplayName, accountTitle, lookThrough, type AssetClass, type InvestmentsSummary } from '@meld/shared';
 import { Link, router } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 
@@ -6,6 +6,7 @@ import { Card } from '@/components/card';
 import { Donut } from '@/components/charts/donut';
 import { InsightCallout, StatTile, TileRow } from '@/components/investments/common';
 import { ThemedText } from '@/components/themed-text';
+import { Tooltip } from '@/components/tooltip';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useVizColors } from '@/hooks/use-viz-colors';
@@ -88,31 +89,34 @@ export function OverviewTab({ data, onShowExposure }: { data: InvestmentsSummary
 
         <Card title="Your accounts" style={styles.column}>
           <View style={styles.accounts}>
-            {data.accounts.slice(0, MAX_ACCOUNTS).map((a, i) => (
-              <Pressable
-                key={a.id}
-                accessibilityRole="link"
-                onPress={() => router.push({ pathname: '/account/[id]', params: { id: a.id } })}
-                style={({ hovered }) => [styles.accountRow, hovered && { backgroundColor: theme.backgroundSelected }]}>
-                <View style={[styles.ring, { borderColor: viz.categorical[i % viz.categorical.length] }]} />
-                <View style={styles.legendLabel}>
-                  <ThemedText type="small" numberOfLines={1}>
-                    {a.name}
-                  </ThemedText>
-                  {a.institutionName && (
-                    <ThemedText type="small" themeColor="textSecondary" numberOfLines={1} style={styles.institution}>
-                      {a.institutionName}
+            {data.accounts.slice(0, MAX_ACCOUNTS).map((a, i) => {
+              const meta = [a.institutionName, a.mask && `••${a.mask}`].filter(Boolean).join(' · ');
+              return (
+                <Pressable
+                  key={a.id}
+                  accessibilityRole="link"
+                  onPress={() => router.push({ pathname: '/account/[id]', params: { id: a.id } })}
+                  style={({ hovered }) => [styles.accountRow, hovered && { backgroundColor: theme.backgroundSelected }]}>
+                  <View style={[styles.ring, { borderColor: viz.categorical[i % viz.categorical.length] }]} />
+                  <Tooltip text={accountDisplayName(a)} style={styles.legendLabel}>
+                    <ThemedText type="small" numberOfLines={2}>
+                      {accountTitle(a)}
                     </ThemedText>
-                  )}
-                </View>
-                <ThemedText type="smallBold" style={styles.amount}>
-                  {formatWholeCurrency(a.value)}
-                </ThemedText>
-                <ThemedText type="small" themeColor="textSecondary" style={styles.pct}>
-                  {formatShare(a.value, total)}
-                </ThemedText>
-              </Pressable>
-            ))}
+                    {!!meta && (
+                      <ThemedText type="small" themeColor="textSecondary" numberOfLines={1} style={styles.institution}>
+                        {meta}
+                      </ThemedText>
+                    )}
+                  </Tooltip>
+                  <ThemedText type="smallBold" style={styles.amount}>
+                    {formatWholeCurrency(a.value)}
+                  </ThemedText>
+                  <ThemedText type="small" themeColor="textSecondary" style={styles.pct}>
+                    {formatShare(a.value, total)}
+                  </ThemedText>
+                </Pressable>
+              );
+            })}
             {otherAccounts.length > 0 && (
               <View style={styles.accountRow}>
                 <View style={[styles.ring, { borderColor: viz.other }]} />

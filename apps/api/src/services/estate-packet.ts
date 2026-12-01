@@ -1,10 +1,12 @@
 import {
+  accountDisplayName,
   AUTOPAY_AMOUNT_LABELS,
   CADENCE_LABELS,
   ESTATE_CATEGORY_LABELS,
   ESTATE_DOCUMENT_LABELS,
   ESTATE_METHOD_LABELS,
   ESTATE_ROLE_LABELS,
+  fromAccountRef,
   KEY_CONTACT_LABELS,
   type AutopayStatus,
   type Beneficiary,
@@ -944,7 +946,7 @@ export function renderPacket(data: PacketData, password: string | null): Promise
         rows: series.map((s) => ({
           cells: [
             [{ text: s.name, font: 'Helvetica-Bold', size: 9, color: INK }],
-            [{ text: s.accountName, font: 'Helvetica', size: 8.5, color: BODY }],
+            [{ text: accountDisplayName(fromAccountRef(s)), font: 'Helvetica', size: 8.5, color: BODY }],
             [{ text: CADENCE_LABELS[s.cadence], font: 'Helvetica', size: 8.5, color: MUTED }],
             [{ text: cents(s.amount), font: 'Helvetica-Bold', size: 9, color: INK }],
           ],

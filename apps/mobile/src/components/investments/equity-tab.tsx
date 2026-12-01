@@ -1,4 +1,4 @@
-import type { EquityGrant, EquityTimelineBucket, EquityVest } from '@meld/shared';
+import { accountDisplayName, type EquityGrant, type EquityTimelineBucket, type EquityVest } from '@meld/shared';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -12,6 +12,7 @@ import { Input, parseAmount } from '@/components/form-fields';
 import { Icon } from '@/components/icon';
 import { InsightCallout, StatTile, TabHeading, TileRow } from '@/components/investments/common';
 import { ThemedText } from '@/components/themed-text';
+import { Tooltip } from '@/components/tooltip';
 import { Spacing } from '@/constants/theme';
 import { useAccents } from '@/hooks/use-accents';
 import { useTheme } from '@/hooks/use-theme';
@@ -384,12 +385,21 @@ function GrantsCard({ grants }: { grants: EquityGrant[] }) {
           g.currentPrice !== null
             ? `${formatCurrency(g.currentPrice)}/sh · ${g.priceSource === 'market' ? 'Market' : 'Manual'}`
             : 'No share price';
+        const linkedLabel = g.linkedAccountName
+          ? accountDisplayName({
+              name: g.linkedAccountName,
+              officialName: g.linkedAccountOfficialName,
+              institutionName: g.linkedAccountInstitutionName,
+              mask: g.linkedAccountMask,
+            })
+          : null;
         const statusMeta = [
           g.grantNumberMask && `••${g.grantNumberMask}`,
           g.status === 'completed' ? 'Completed' : g.status === 'forfeited' ? 'Forfeited' : null,
-          g.linkedAccountName,
+          linkedLabel,
           priceLabel,
         ].filter(Boolean);
+        const statusText = statusMeta.join(' · ');
         const headlineValue =
           g.status === 'forfeited'
             ? 'Forfeited'
@@ -427,9 +437,11 @@ function GrantsCard({ grants }: { grants: EquityGrant[] }) {
                     <ThemedText type="smallBold" numberOfLines={1}>
                       {g.employer} · {g.name}
                     </ThemedText>
-                    <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-                      {statusMeta.join(' · ')}
-                    </ThemedText>
+                    <Tooltip text={statusText}>
+                      <ThemedText type="small" themeColor="textSecondary" numberOfLines={2}>
+                        {statusText}
+                      </ThemedText>
+                    </Tooltip>
                   </View>
                   <Icon name="chevronRight" size={16} themeColor="textSecondary" />
                 </View>
@@ -464,9 +476,11 @@ function GrantsCard({ grants }: { grants: EquityGrant[] }) {
                   <ThemedText type="smallBold" numberOfLines={1}>
                     {g.employer} · {g.name}
                   </ThemedText>
-                  <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-                    {statusMeta.join(' · ')}
-                  </ThemedText>
+                  <Tooltip text={statusText}>
+                    <ThemedText type="small" themeColor="textSecondary" numberOfLines={2}>
+                      {statusText}
+                    </ThemedText>
+                  </Tooltip>
                   <View style={styles.progressRow}>
                     <View style={[styles.progressTrack, { backgroundColor: viz.track }]}>
                       <View style={[styles.progressFill, { width: `${vestedPct * 100}%`, backgroundColor: viz.series1 }]} />

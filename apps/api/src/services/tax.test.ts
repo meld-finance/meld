@@ -508,6 +508,9 @@ function suggest(i: TaxInputs, over: Partial<SuggestionContext> = {}) {
 
 const candidate = (over: Partial<HarvestCandidate>): HarvestCandidate => ({
   accountName: 'Brokerage',
+  accountOfficialName: null,
+  institutionName: null,
+  accountMask: null,
   ticker: 'VXUS',
   name: null,
   value: 5_000,

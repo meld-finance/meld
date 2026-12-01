@@ -58,6 +58,38 @@ describe('buildCashPlan', () => {
     expect(p.totals.missedInterest).toBe(s.impact);
   });
 
+  it('includes institution, official name or subtype, and mask in cash suggestions', () => {
+    const p = plan({
+      positions: [
+        position(1, {
+          accountName: '****4421',
+          accountOfficialName: 'Advantage Plus Checking',
+          institutionName: 'Bank of America',
+          accountMask: '4421',
+          accountSubtype: 'checking',
+          value: 20_000,
+          apy: 0.0001,
+          apySource: 'interest',
+        }),
+        position(2, {
+          kind: 'sweep',
+          accountName: '****8812',
+          institutionName: 'Fidelity',
+          accountSubtype: 'brokerage',
+          accountMask: '8812',
+          value: 4_000,
+          taxAdvantaged: true,
+        }),
+      ],
+    });
+    expect(p.suggestions.find((x) => x.kind === 'earn')?.title).toBe(
+      'Move $15,000 from Bank of America · Advantage Plus Checking ••4421 to earn more',
+    );
+    expect(p.suggestions.find((x) => x.id === `idle:${ID}2`)?.title).toContain(
+      'Fidelity · Brokerage ••8812',
+    );
+  });
+
   it('suggests investing cash beyond the target, card debt first', () => {
     const p = plan({
       positions: [position(1, { value: 50_000, apy: 0.04, apySource: 'interest' })],

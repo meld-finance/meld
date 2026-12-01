@@ -1,4 +1,4 @@
-import type { Transaction } from '@meld/shared';
+import { accountDisplayName, fromAccountRef, type Transaction } from '@meld/shared';
 import { useMemo } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 
@@ -6,6 +6,7 @@ import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Icon } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
+import { Tooltip } from '@/components/tooltip';
 import { VerifiedMark } from '@/components/verified-mark';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -196,6 +197,9 @@ export function CategoryTransactionsCard({
         <View>
           {rows.map((t) => {
             const inflow = t.amount < 0;
+            const meta = `${formatDate(t.date)} · ${formatSubcategory(t.subcategory, t.category)}${
+              t.categoryRuleId ? ' · by rule' : ''
+            } · ${accountDisplayName(fromAccountRef(t))}`;
             return (
               <Pressable
                 key={t.id}
@@ -206,10 +210,11 @@ export function CategoryTransactionsCard({
                   <ThemedText type="small" numberOfLines={1}>
                     {t.merchantName ?? t.name}
                   </ThemedText>
-                  <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-                    {formatDate(t.date)} · {formatSubcategory(t.subcategory, t.category)}
-                    {t.categoryRuleId ? ' · by rule' : ''} · {t.accountName}
-                  </ThemedText>
+                  <Tooltip text={meta}>
+                    <ThemedText type="small" themeColor="textSecondary" numberOfLines={2}>
+                      {meta}
+                    </ThemedText>
+                  </Tooltip>
                 </View>
                 <ThemedText type="small" themeColor={inflow ? 'positive' : 'text'} style={styles.numeric}>
                   {inflow ? '+' : '−'}

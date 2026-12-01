@@ -21,7 +21,7 @@ import {
 } from '@meld/shared';
 import { asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { accounts, documents, equityGrants, equityVests, investmentTransactions, priceHistory, securities } from '../db/schema';
+import { accounts, documents, equityGrants, equityVests, institutions, investmentTransactions, priceHistory, securities } from '../db/schema';
 import { pushMap, round2 } from '../lib/format';
 import { HttpError } from '../lib/http';
 import { localDate } from '../lib/networth';
@@ -89,7 +89,13 @@ function incomeTaxWithholdingForVest(
 }
 
 function enrichGrant(
-  row: GrantRow & { documentFilename: string | null; linkedAccountName: string | null },
+  row: GrantRow & {
+    documentFilename: string | null;
+    linkedAccountName: string | null;
+    linkedAccountOfficialName: string | null;
+    linkedAccountInstitutionName: string | null;
+    linkedAccountMask: string | null;
+  },
   vestRows: VestRow[],
   closesByTicker: Map<string, Record<string, number>>,
   securityFallbackByTicker: Map<string, { price: number; asOf: string | null }>,
@@ -202,6 +208,9 @@ function enrichGrant(
     notes: row.notes,
     documentFilename: row.documentFilename,
     linkedAccountName: row.linkedAccountName,
+    linkedAccountOfficialName: row.linkedAccountOfficialName,
+    linkedAccountInstitutionName: row.linkedAccountInstitutionName,
+    linkedAccountMask: row.linkedAccountMask,
     currentPrice,
     priceSource,
     effectivePriceAsOf,
@@ -326,10 +335,14 @@ async function loadAndEnrichGrants(
         grant: equityGrants,
         documentFilename: documents.filename,
         linkedAccountName: accounts.name,
+        linkedAccountOfficialName: accounts.officialName,
+        linkedAccountInstitutionName: institutions.name,
+        linkedAccountMask: accounts.mask,
       })
       .from(equityGrants)
       .leftJoin(documents, eq(documents.id, equityGrants.documentId))
       .leftJoin(accounts, eq(accounts.id, equityGrants.linkedAccountId))
+      .leftJoin(institutions, eq(institutions.id, accounts.institutionId))
       .where(grantId ? eq(equityGrants.id, grantId) : undefined)
       .orderBy(desc(equityGrants.grantDate), asc(equityGrants.employer)),
     db
@@ -382,7 +395,14 @@ async function loadAndEnrichGrants(
   const defaultStateRate = defaultSupplementalStateRate(profile.state);
   const grants = grantRows.map((r) =>
     enrichGrant(
-      { ...r.grant, documentFilename: r.documentFilename, linkedAccountName: r.linkedAccountName },
+      {
+        ...r.grant,
+        documentFilename: r.documentFilename,
+        linkedAccountName: r.linkedAccountName,
+        linkedAccountOfficialName: r.linkedAccountOfficialName,
+        linkedAccountInstitutionName: r.linkedAccountInstitutionName,
+        linkedAccountMask: r.linkedAccountMask,
+      },
       vestRowsByGrant.get(r.grant.id) ?? [],
       closesByTicker,
       securityFallbackByTicker,

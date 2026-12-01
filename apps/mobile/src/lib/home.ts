@@ -1,4 +1,5 @@
 import {
+  accountDisplayName,
   daysBetween,
   type Alert,
   type AlertSettings,
@@ -103,7 +104,13 @@ export type TaskSources = {
   estate: EstateSummary | undefined;
   budgets: BudgetStatus[] | undefined;
   retirement: { projection: RetirementProjection | null; missing: string[] } | undefined;
-  unclearAccounts?: { id: string; name: string }[];
+  unclearAccounts?: {
+    id: string;
+    name: string;
+    officialName?: string | null;
+    institutionName?: string | null;
+    mask?: string | null;
+  }[];
 };
 
 /**
@@ -275,7 +282,7 @@ export function buildTasks(s: TaskSources): Task[] {
         urgency: 'later',
         title:
           list.length === 1
-            ? `Confirm account type for ${list[0]!.name}`
+            ? `Confirm account type for ${accountDisplayName(list[0]!)}`
             : `Confirm account types for ${list.length} investment accounts`,
         detail:
           'Plaid didn’t report a specific plan type. Confirm 401(k), 403(b), 457(b), IRA, Roth, or brokerage for accurate retirement and tax math.',

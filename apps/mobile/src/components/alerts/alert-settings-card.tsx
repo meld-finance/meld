@@ -7,6 +7,7 @@ import { Card } from '@/components/card';
 import { Chip } from '@/components/chip';
 import { Input } from '@/components/form-fields';
 import { ThemedText } from '@/components/themed-text';
+import { Tooltip } from '@/components/tooltip';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useAccounts, useAlertSettings, useSaveAlertSettings, useTestAlert } from '@/lib/queries';
@@ -106,22 +107,27 @@ function SettingsForm({ initial }: { initial: AlertSettings }) {
       </Toggle>
 
       <Section label="Low balance" detail="Warn when a bank account drops below the amount you enter. Leave blank for no alert.">
-        {banks.map((b) => (
-          <View key={b.id} style={styles.inline}>
-            <ThemedText type="small" style={styles.grow} numberOfLines={2}>
-              {accountDisplayName(b)}
-            </ThemedText>
-            <Input
-              value={minimums[b.id] ?? ''}
-              onChangeText={(v) => (setSaved(false), setMinimums((m) => ({ ...m, [b.id]: v })))}
-              placeholder="Off"
-              keyboardType="decimal-pad"
-              inputMode="decimal"
-              accessibilityLabel={`Minimum balance for ${accountDisplayName(b)}, dollars`}
-              style={[styles.amount, num(minimums[b.id] ?? '') !== null && !(num(minimums[b.id]!)! >= 0) && { borderColor: theme.negative }]}
-            />
-          </View>
-        ))}
+        {banks.map((b) => {
+          const label = accountDisplayName(b);
+          return (
+            <View key={b.id} style={styles.inline}>
+              <Tooltip text={label} style={styles.grow}>
+                <ThemedText type="small" numberOfLines={2}>
+                  {label}
+                </ThemedText>
+              </Tooltip>
+              <Input
+                value={minimums[b.id] ?? ''}
+                onChangeText={(v) => (setSaved(false), setMinimums((m) => ({ ...m, [b.id]: v })))}
+                placeholder="Off"
+                keyboardType="decimal-pad"
+                inputMode="decimal"
+                accessibilityLabel={`Minimum balance for ${label}, dollars`}
+                style={[styles.amount, num(minimums[b.id] ?? '') !== null && !(num(minimums[b.id]!)! >= 0) && { borderColor: theme.negative }]}
+              />
+            </View>
+          );
+        })}
       </Section>
 
       <Section label="Large charges" detail="Any single card or bank charge at or above this amount. Leave blank for no alert.">

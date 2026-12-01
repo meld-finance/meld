@@ -1,10 +1,11 @@
-import type { Account } from '@meld/shared';
+import { accountDisplayName, fromAccountRef, type Account } from '@meld/shared';
 import { Link } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { InstitutionAvatar } from '@/components/accounts/institution-avatar';
 import { Card } from '@/components/card';
 import { ThemedText } from '@/components/themed-text';
+import { Tooltip } from '@/components/tooltip';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { formatCurrency, formatDate } from '@/lib/format';
@@ -42,11 +43,14 @@ export function RecentActivity({ accounts, style }: { accounts: Account[]; style
           {recent.data?.transactions.map((t, i) => {
             // Plaid convention: negative amounts are money in.
             const inflow = t.amount < 0;
+            const accountLabel = accountDisplayName(fromAccountRef(t));
             return (
               <View key={t.id} style={[styles.row, i > 0 && [styles.divider, { borderTopColor: theme.border }]]}>
-                <InstitutionAvatar name={institution(t.accountId)} />
+                <InstitutionAvatar name={t.institutionName ?? institution(t.accountId)} />
                 <View style={styles.label}>
-                  <ThemedText numberOfLines={1}>{t.accountName}</ThemedText>
+                  <Tooltip text={accountLabel}>
+                    <ThemedText numberOfLines={2}>{accountLabel}</ThemedText>
+                  </Tooltip>
                   <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
                     {t.merchantName ?? t.name}
                   </ThemedText>

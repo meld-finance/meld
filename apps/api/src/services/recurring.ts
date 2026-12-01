@@ -2,6 +2,7 @@ import {
   accountDisplayName,
   addDays,
   daysBetween,
+  fromAccountRef,
   type Account,
   type AlertSettings,
   type AutopayAmount,
@@ -49,6 +50,9 @@ export async function loadRecurringTxns(db: Db, today: string): Promise<Recurrin
       id: transactions.id,
       accountId: transactions.accountId,
       accountName: accounts.name,
+      accountOfficialName: accounts.officialName,
+      institutionName: institutions.name,
+      accountMask: accounts.mask,
       date: transactions.date,
       amount: transactions.amount,
       name: transactions.name,
@@ -59,6 +63,7 @@ export async function loadRecurringTxns(db: Db, today: string): Promise<Recurrin
     })
     .from(transactions)
     .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+    .leftJoin(institutions, eq(institutions.id, accounts.institutionId))
     .where(and(countsTowardCashflow, eq(transactions.pending, false), gte(transactions.date, addDays(today, -HISTORY_DAYS))));
   return rows;
 }
@@ -415,7 +420,7 @@ export async function getRecurringSummary(db: Db, today = localDate()): Promise<
         name: s.name,
         amount: s.kind === 'income' ? -s.amount : s.amount,
         approximate: s.amountVaries,
-        accountName: s.accountName,
+        accountName: accountDisplayName(fromAccountRef(s)),
         source: 'recurring',
         kind: s.kind,
         ref: s.key,

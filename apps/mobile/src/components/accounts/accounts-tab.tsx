@@ -1,4 +1,6 @@
 import {
+  accountDisplayName,
+  accountTitle,
   isLiabilityType,
   needsAccountSubtypeReview,
   netCashValue,
@@ -28,6 +30,7 @@ import { AssetForm, manualAssetDetail } from '@/components/manual-assets';
 import { PlaidLinkButton } from '@/components/plaid-link-button';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
+import { Tooltip } from '@/components/tooltip';
 import { Spacing } from '@/constants/theme';
 import { useAccents } from '@/hooks/use-accents';
 import { useTheme } from '@/hooks/use-theme';
@@ -65,6 +68,7 @@ type Row = {
   key: string;
   name: string;
   detail: string;
+  tooltip?: string;
   institution: string | null;
   icon: IconName;
   value: number;
@@ -223,7 +227,7 @@ function AllAccounts({
     const value = shared ? ownedBalance(a) : (a.currentBalance ?? 0);
     return {
       key: a.id,
-      name: a.name,
+      name: accountTitle(a),
       detail: [
         a.institutionName,
         a.mask && `•••• ${a.mask}`,
@@ -231,6 +235,7 @@ function AllAccounts({
       ]
         .filter(Boolean)
         .join('  ·  '),
+      tooltip: accountDisplayName(a),
       institution: a.institutionName,
       icon: 'wallet',
       value,
@@ -471,11 +476,15 @@ function AccountRow({ row }: { row: Row }) {
       accessibilityHint={row.hint}>
       <InstitutionAvatar name={row.institution} icon={row.icon} />
       <View style={styles.grow}>
-        <ThemedText numberOfLines={1}>{row.name}</ThemedText>
+        <Tooltip text={row.tooltip ?? row.name}>
+          <ThemedText numberOfLines={2}>{row.name}</ThemedText>
+        </Tooltip>
         {!!row.detail && (
-          <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-            {row.detail}
-          </ThemedText>
+          <Tooltip text={row.detail}>
+            <ThemedText type="small" themeColor="textSecondary" numberOfLines={2}>
+              {row.detail}
+            </ThemedText>
+          </Tooltip>
         )}
         {showReviewPill && (
           <View style={[styles.reviewPill, { backgroundColor: accent.bg }]}>
@@ -497,12 +506,12 @@ function SubtypeReviewBanner({ accounts }: { accounts: Account[] }) {
   const first = accounts[0]!;
   const title =
     accounts.length === 1
-      ? `Confirm account type for ${first.name}`
+      ? `Confirm account type for ${accountDisplayName(first)}`
       : `Confirm account types for ${accounts.length} investment accounts`;
   const body =
     accounts.length === 1
       ? 'Plaid didn’t report a specific plan type. Pick 401(k), 403(b), 457(b), IRA, Roth, or brokerage so retirement and tax estimates are accurate.'
-      : `${accounts.map((a) => a.name).join(', ')} don’t have a specific plan type from Plaid. Confirm them so retirement and tax estimates match.`;
+      : `${accounts.map((a) => accountDisplayName(a)).join(', ')} don’t have a specific plan type from Plaid. Confirm them so retirement and tax estimates match.`;
   return (
     <View style={[styles.banner, { backgroundColor: accent.bg }]}>
       <Icon name="info" size={18} color={accent.fg} />

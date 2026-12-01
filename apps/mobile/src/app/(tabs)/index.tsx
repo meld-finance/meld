@@ -123,7 +123,13 @@ export default function HomeScreen() {
     retirement,
     unclearAccounts: retirementSummary.data?.accounts
       .filter((a) => needsInvestmentSubtypeReview(a.subtype, a.subtypeOverride))
-      .map((a) => ({ id: a.id, name: a.name })),
+      .map((a) => ({
+        id: a.id,
+        name: a.name,
+        officialName: a.officialName,
+        institutionName: a.institutionName,
+        mask: a.mask,
+      })),
   });
   const upcoming = buildUpcoming(today, UPCOMING_DAYS, recurring.data, liabilities.data, policies.data);
   const setup = buildSetupSteps({
