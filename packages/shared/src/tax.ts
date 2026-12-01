@@ -208,6 +208,37 @@ export const HarvestCandidate = z.object({
 });
 export type HarvestCandidate = z.infer<typeof HarvestCandidate>;
 
+export const HarvestedSale = z.object({
+  accountName: z.string(),
+  accountOfficialName: z.string().nullable().default(null),
+  institutionName: z.string().nullable().default(null),
+  accountMask: z.string().nullable().default(null),
+  ticker: z.string().nullable(),
+  name: z.string().nullable(),
+  date: z.iso.date(),
+  proceeds: z.number(),
+  costBasis: z.number(),
+  /** Negative: the realized loss. */
+  gain: z.number(),
+  shortTermShare: z.number(),
+  rough: z.boolean().default(false),
+  rebuyClearDate: z.iso.date().nullable().default(null),
+});
+export type HarvestedSale = z.infer<typeof HarvestedSale>;
+
+export const HarvestSummary = z.object({
+  annualDeductionLimit: z.number(),
+  harvestedLossesYtd: z.number(),
+  netRealizedGainsYtd: z.number(),
+  priorCarryforward: z.number(),
+  netCapitalPosition: z.number(),
+  remainingForThisYear: z.number(),
+  ordinaryDeductionUsed: z.number(),
+  carryforwardToNextYear: z.number(),
+  usingBrokerOverride: z.boolean(),
+});
+export type HarvestSummary = z.infer<typeof HarvestSummary>;
+
 export const TaxSuggestion = z.object({
   id: z.string(),
   kind: z.enum(['save', 'warning', 'info']),
@@ -324,6 +355,8 @@ export const TaxPlan = z.object({
   /** Projected tax minus projected withholding and estimated payments; null without withholding entered. */
   balanceDue: z.number().nullable(),
   harvest: z.array(HarvestCandidate),
+  harvestedSales: z.array(HarvestedSale).default([]),
+  harvestSummary: HarvestSummary,
   suggestions: z.array(TaxSuggestion),
   /** Dated moves still ahead for this tax year, soonest first; empty once every deadline has passed. */
   checklist: z.array(ChecklistItem),

@@ -1,5 +1,15 @@
-import { accountDisplayName, addDays, daysBetween, fromAccountRef, type ChecklistItem, type HarvestCandidate, type TaxPlan } from '@meld/shared';
-import { useState } from 'react';
+import {
+  accountDisplayName,
+  addDays,
+  daysBetween,
+  fromAccountRef,
+  type ChecklistItem,
+  type HarvestCandidate,
+  type HarvestedSale,
+  type HarvestSummary,
+  type TaxPlan,
+} from '@meld/shared';
+import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { Button } from '@/components/button';
@@ -213,7 +223,15 @@ export function TaxChecklist({
             {longDate(due)} · {countdown(daysBetween(plan.asOf, due))}
           </ThemedText>
           {group.map((item) => (
-            <Row key={item.id} item={item} year={plan.year} harvest={item.id === 'harvest-losses' ? plan.harvest : undefined} />
+            <Row
+              key={item.id}
+              item={item}
+              year={plan.year}
+              harvest={item.id === 'harvest-losses' ? plan.harvest : undefined}
+              harvestedSales={item.id === 'harvest-losses' ? plan.harvestedSales : undefined}
+              harvestSummary={item.id === 'harvest-losses' ? plan.harvestSummary : undefined}
+              realizedRough={item.id === 'harvest-losses' ? plan.detected.realizedRough : undefined}
+            />
           ))}
         </View>
       ))}
@@ -221,14 +239,38 @@ export function TaxChecklist({
   );
 }
 
-/** Displays taxable holdings with unrealized losses grouped into ready vs. wash-sale risk. */
-export function HarvestHoldingsList({ candidates }: { candidates: HarvestCandidate[] }) {
+/** Displays YTD harvesting progress, open loss candidates (ready vs. wash-sale risk), and already-harvested loss sales. */
+export function HarvestHoldingsList({
+  candidates,
+  harvestedSales = [],
+  summary,
+  realizedRough = false,
+  year,
+}: {
+  candidates: HarvestCandidate[];
+  harvestedSales?: HarvestedSale[];
+  summary?: HarvestSummary;
+  realizedRough?: boolean;
+  year?: number;
+}) {
   const accents = useAccents();
   const { ready, washRisk, readyTotal, washTotal } = partitionHarvestCandidates(candidates);
-  if (ready.length === 0 && washRisk.length === 0) return null;
+  if (ready.length === 0 && washRisk.length === 0 && harvestedSales.length === 0) return null;
+
+  const harvestedTotal = harvestedSales.reduce((s, x) => s + Math.max(0, -x.gain), 0);
 
   return (
     <View style={styles.harvestGroups}>
+      {summary && (
+        <HarvestProgressStrip
+          summary={summary}
+          readyTotal={readyTotal}
+          washTotal={washTotal}
+          readyCount={ready.length}
+          realizedRough={realizedRough}
+          year={year}
+        />
+      )}
       {ready.length > 0 && (
         <HarvestGroup
           title="Ready to harvest"
@@ -248,6 +290,177 @@ export function HarvestHoldingsList({ candidates }: { candidates: HarvestCandida
           washColor={accents.orange.fg}
           spaced={ready.length > 0}
         />
+      )}
+      {harvestedSales.length > 0 && (
+        <HarvestedSalesGroup
+          title={year ? `Already harvested in ${year}` : 'Already harvested'}
+          subtitle="Taxable sales at a loss this year, rebuilt from synced transactions using average cost."
+          total={harvestedTotal}
+          dotColor={accents.blue.fg}
+          sales={harvestedSales}
+          warnColor={accents.orange.fg}
+          spaced={ready.length > 0 || washRisk.length > 0}
+        />
+      )}
+    </View>
+  );
+}
+
+function HarvestProgressStrip({
+  summary,
+  readyTotal,
+  washTotal,
+  readyCount,
+  realizedRough,
+  year,
+}: {
+  summary: HarvestSummary;
+  readyTotal: number;
+  washTotal: number;
+  readyCount: number;
+  realizedRough: boolean;
+  year?: number;
+}) {
+  const theme = useTheme();
+  const green = useAccents().green;
+
+  let realizedLabel = 'Losses harvested';
+  let realizedValue = formatWholeCurrency(summary.harvestedLossesYtd);
+  let realizedNote = year ? `None harvested yet in ${year}` : 'None harvested yet';
+
+  if (summary.usingBrokerOverride) {
+    realizedLabel = 'Net realized (broker)';
+    realizedValue = signed(summary.netRealizedGainsYtd);
+    realizedNote =
+      summary.priorCarryforward > 0
+        ? `Plus ${formatWholeCurrency(summary.priorCarryforward)} prior carryforward`
+        : summary.harvestedLossesYtd > 0
+          ? `${formatWholeCurrency(summary.harvestedLossesYtd)} loss sales detected`
+          : 'From broker override';
+  } else if (summary.harvestedLossesYtd > 0) {
+    const parts = [
+      Math.abs(summary.netRealizedGainsYtd + summary.harvestedLossesYtd) >= 1
+        ? `Net ${signed(summary.netRealizedGainsYtd)} YTD`
+        : null,
+      summary.priorCarryforward > 0 ? `+ ${formatWholeCurrency(summary.priorCarryforward)} carryforward` : null,
+      realizedRough ? 'Est. avg. cost (rough)' : null,
+    ].filter(Boolean);
+    realizedNote = parts.length > 0 ? parts.join(' · ') : `${year ? `${year} ` : ''}taxable loss sales`;
+  } else if (summary.netRealizedGainsYtd > 0) {
+    realizedLabel = 'Realized gains YTD';
+    realizedValue = formatWholeCurrency(summary.netRealizedGainsYtd);
+    realizedNote =
+      summary.priorCarryforward > 0
+        ? `Less ${formatWholeCurrency(summary.priorCarryforward)} prior carryforward`
+        : 'Gains you can offset with losses';
+  } else if (summary.priorCarryforward > 0) {
+    realizedNote = `${formatWholeCurrency(summary.priorCarryforward)} prior carryforward`;
+  }
+
+  const remainingLabel = `Remaining for ${year ?? 'year'}`;
+  const remainingValue = summary.remainingForThisYear > 0 ? formatWholeCurrency(summary.remainingForThisYear) : 'Cap met';
+  const remainingNote =
+    summary.remainingForThisYear > 0
+      ? summary.netCapitalPosition > 0
+        ? `${formatWholeCurrency(summary.netCapitalPosition)} net gains + ${formatWholeCurrency(summary.annualDeductionLimit)} cap`
+        : summary.ordinaryDeductionUsed > 0
+          ? `${formatWholeCurrency(summary.ordinaryDeductionUsed)} of ${formatWholeCurrency(summary.annualDeductionLimit)} cap used`
+          : `Up to ${formatWholeCurrency(summary.annualDeductionLimit)} ordinary deduction`
+      : summary.carryforwardToNextYear > 0
+        ? `${formatWholeCurrency(summary.annualDeductionLimit)} cap met · ${formatWholeCurrency(summary.carryforwardToNextYear)} carries forward`
+        : `${formatWholeCurrency(summary.annualDeductionLimit)} annual deduction cap met`;
+
+  const availableNote =
+    washTotal > 0 && readyCount > 0
+      ? `+ ${formatWholeCurrency(washTotal)} wash-sale risk`
+      : washTotal > 0
+        ? `${formatWholeCurrency(washTotal)} in 30-day wash-sale window`
+        : readyCount > 0
+          ? plural(readyCount, 'open position')
+          : 'No open positions with losses';
+
+  const boxes: { label: string; value: string; note: string; accent?: string }[] = [
+    { label: realizedLabel, value: realizedValue, note: realizedNote },
+    {
+      label: remainingLabel,
+      value: remainingValue,
+      note: remainingNote,
+      accent: summary.remainingForThisYear === 0 ? green.fg : undefined,
+    },
+    { label: 'Available to harvest', value: formatWholeCurrency(readyTotal), note: availableNote },
+  ];
+
+  return (
+    <View style={styles.summaryStrip}>
+      {boxes.map((b) => (
+        <View
+          key={b.label}
+          style={[styles.summaryBox, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+          <ThemedText type="small" themeColor="textSecondary">
+            {b.label}
+          </ThemedText>
+          <ThemedText type="smallBold" style={[styles.summaryValue, b.accent ? { color: b.accent } : undefined]}>
+            {b.value}
+          </ThemedText>
+          <ThemedText type="small" themeColor="textSecondary" style={styles.summaryNote}>
+            {b.note}
+          </ThemedText>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function HarvestSection({
+  title,
+  subtitle,
+  total,
+  dotColor,
+  spaced = false,
+  totalCount,
+  showAll,
+  showAllLabel,
+  onToggleShowAll,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  total: number;
+  dotColor: string;
+  spaced?: boolean;
+  totalCount: number;
+  showAll: boolean;
+  showAllLabel: string;
+  onToggleShowAll: () => void;
+  children: ReactNode;
+}) {
+  const theme = useTheme();
+  return (
+    <View style={[styles.harvestGroup, spaced && [styles.harvestGroupSpaced, { borderTopColor: theme.border }]]}>
+      <View style={styles.harvestGroupHeader}>
+        <View style={styles.harvestGroupTitleRow}>
+          <View style={[styles.harvestGroupDot, { backgroundColor: dotColor }]} />
+          <ThemedText type="smallBold">{title}</ThemedText>
+        </View>
+        <ThemedText type="smallBold" style={styles.num}>
+          {formatWholeCurrency(total)}
+        </ThemedText>
+      </View>
+      {subtitle && (
+        <ThemedText type="small" themeColor="textSecondary">
+          {subtitle}
+        </ThemedText>
+      )}
+      <View>{children}</View>
+      {totalCount > INITIAL_HOLDINGS_LIMIT && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={onToggleShowAll}
+          style={({ hovered, pressed }) => [styles.showAllBtn, hovered && { opacity: 0.8 }, pressed && { opacity: 0.65 }]}>
+          <ThemedText type="small" themeColor="tint">
+            {showAll ? 'Show fewer' : showAllLabel}
+          </ThemedText>
+        </Pressable>
       )}
     </View>
   );
@@ -273,80 +486,145 @@ function HarvestGroup({
   const theme = useTheme();
   const [showAll, setShowAll] = useState(false);
   const visible = showAll ? candidates : candidates.slice(0, INITIAL_HOLDINGS_LIMIT);
-  const hasMore = candidates.length > INITIAL_HOLDINGS_LIMIT;
 
   return (
-    <View style={[styles.harvestGroup, spaced && [styles.harvestGroupSpaced, { borderTopColor: theme.border }]]}>
-      <View style={styles.harvestGroupHeader}>
-        <View style={styles.harvestGroupTitleRow}>
-          <View style={[styles.harvestGroupDot, { backgroundColor: dotColor }]} />
-          <ThemedText type="smallBold">{title}</ThemedText>
-        </View>
-        <ThemedText type="smallBold" style={styles.num}>
-          {formatWholeCurrency(total)}
-        </ThemedText>
-      </View>
-      {subtitle && (
-        <ThemedText type="small" themeColor="textSecondary">
-          {subtitle}
-        </ThemedText>
-      )}
-      <View>
-        {visible.map((c, idx) => {
-          const triggers = [
-            c.recentPurchase ? `bought ${formatDate(c.recentPurchase)}` : null,
-            c.recentVest ? `RSU vested ${formatDate(c.recentVest)}` : null,
-            c.upcomingVest ? `RSU vests ${formatDate(c.upcomingVest)}` : null,
-          ].filter((s): s is string => Boolean(s));
-          const clears = washSaleClearDate(c);
-          const washDetail = [triggers.join(' · '), clears ? `clears ${formatDate(clears)}` : null].filter(Boolean).join(' · ');
-          const accountLabel = accountDisplayName(fromAccountRef(c));
-          const headline = `${c.ticker ?? c.name ?? 'Unknown'} · ${accountLabel}`;
+    <HarvestSection
+      title={title}
+      subtitle={subtitle}
+      total={total}
+      dotColor={dotColor}
+      spaced={spaced}
+      totalCount={candidates.length}
+      showAll={showAll}
+      showAllLabel={`Show all ${candidates.length} holdings`}
+      onToggleShowAll={() => setShowAll((prev) => !prev)}>
+      {visible.map((c, idx) => {
+        const triggers = [
+          c.recentPurchase ? `bought ${formatDate(c.recentPurchase)}` : null,
+          c.recentVest ? `RSU vested ${formatDate(c.recentVest)}` : null,
+          c.upcomingVest ? `RSU vests ${formatDate(c.upcomingVest)}` : null,
+        ].filter((s): s is string => Boolean(s));
+        const clears = washSaleClearDate(c);
+        const washDetail = [triggers.join(' · '), clears ? `clears ${formatDate(clears)}` : null].filter(Boolean).join(' · ');
+        const accountLabel = accountDisplayName(fromAccountRef(c));
+        const headline = `${c.ticker ?? c.name ?? 'Unknown'} · ${accountLabel}`;
 
-          return (
-            <View key={`${c.accountName}|${c.ticker ?? c.name ?? idx}|${idx}`} style={[styles.harvestRow, { borderTopColor: theme.border }]}>
-              <View style={styles.harvestRowMain}>
-                <Tooltip text={headline}>
-                  <ThemedText type="small" numberOfLines={2}>
-                    <ThemedText type="smallBold">{c.ticker ?? c.name ?? 'Unknown'}</ThemedText>
-                    <ThemedText type="small" themeColor="textSecondary">
-                      {' '}
-                      · {accountLabel}
-                    </ThemedText>
+        return (
+          <View key={`${c.accountName}|${c.ticker ?? c.name ?? idx}|${idx}`} style={[styles.harvestRow, { borderTopColor: theme.border }]}>
+            <View style={styles.harvestRowMain}>
+              <Tooltip text={headline}>
+                <ThemedText type="small" numberOfLines={2}>
+                  <ThemedText type="smallBold">{c.ticker ?? c.name ?? 'Unknown'}</ThemedText>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    {' '}
+                    · {accountLabel}
                   </ThemedText>
-                </Tooltip>
-                <ThemedText type="small" themeColor="textSecondary">
-                  {formatWholeCurrency(c.value)} now, {formatWholeCurrency(c.costBasis)} cost ·{' '}
-                  {c.shortTermShare > 0 ? `${percent(c.shortTermShare)} short-term` : 'long-term'}
                 </ThemedText>
-                {washDetail.length > 0 && (
-                  <ThemedText type="small" style={{ color: washColor }}>
-                    {washDetail}
-                  </ThemedText>
-                )}
-              </View>
-              <ThemedText type="smallBold" style={styles.num}>
-                {signed(c.gain)}
+              </Tooltip>
+              <ThemedText type="small" themeColor="textSecondary">
+                {formatWholeCurrency(c.value)} now, {formatWholeCurrency(c.costBasis)} cost ·{' '}
+                {c.shortTermShare > 0 ? `${percent(c.shortTermShare)} short-term` : 'long-term'}
               </ThemedText>
+              {washDetail.length > 0 && (
+                <ThemedText type="small" style={{ color: washColor }}>
+                  {washDetail}
+                </ThemedText>
+              )}
             </View>
-          );
-        })}
-      </View>
-      {hasMore && (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setShowAll((prev) => !prev)}
-          style={({ hovered, pressed }) => [styles.showAllBtn, hovered && { opacity: 0.8 }, pressed && { opacity: 0.65 }]}>
-          <ThemedText type="small" themeColor="tint">
-            {showAll ? 'Show fewer' : `Show all ${candidates.length} holdings`}
-          </ThemedText>
-        </Pressable>
-      )}
-    </View>
+            <ThemedText type="smallBold" style={styles.num}>
+              {signed(c.gain)}
+            </ThemedText>
+          </View>
+        );
+      })}
+    </HarvestSection>
   );
 }
 
-function Row({ item, year, harvest }: { item: ChecklistItem; year: number; harvest?: HarvestCandidate[] }) {
+function HarvestedSalesGroup({
+  title,
+  subtitle,
+  total,
+  dotColor,
+  sales,
+  warnColor,
+  spaced = false,
+}: {
+  title: string;
+  subtitle?: string;
+  total: number;
+  dotColor: string;
+  sales: HarvestedSale[];
+  warnColor: string;
+  spaced?: boolean;
+}) {
+  const theme = useTheme();
+  const [showAll, setShowAll] = useState(false);
+  const visible = showAll ? sales : sales.slice(0, INITIAL_HOLDINGS_LIMIT);
+
+  return (
+    <HarvestSection
+      title={title}
+      subtitle={subtitle}
+      total={total}
+      dotColor={dotColor}
+      spaced={spaced}
+      totalCount={sales.length}
+      showAll={showAll}
+      showAllLabel={`Show all ${sales.length} sales`}
+      onToggleShowAll={() => setShowAll((prev) => !prev)}>
+      {visible.map((s, idx) => {
+        const accountLabel = accountDisplayName(fromAccountRef(s));
+        const headline = `${s.ticker ?? s.name ?? 'Unknown'} · ${accountLabel}`;
+        const term = s.shortTermShare > 0 ? `${percent(s.shortTermShare)} short-term` : 'long-term';
+
+        return (
+          <View key={`${s.accountName}|${s.ticker ?? s.name ?? idx}|${s.date}|${idx}`} style={[styles.harvestRow, { borderTopColor: theme.border }]}>
+            <View style={styles.harvestRowMain}>
+              <Tooltip text={headline}>
+                <ThemedText type="small" numberOfLines={2}>
+                  <ThemedText type="smallBold">{s.ticker ?? s.name ?? 'Unknown'}</ThemedText>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    {' '}
+                    · {accountLabel}
+                  </ThemedText>
+                </ThemedText>
+              </Tooltip>
+              <ThemedText type="small" themeColor="textSecondary">
+                Sold {formatDate(s.date)} · {formatWholeCurrency(s.proceeds)} proceeds, {formatWholeCurrency(s.costBasis)} est. cost · {term}
+                {s.rough ? ' · rough est.' : ''}
+              </ThemedText>
+              {s.rebuyClearDate && (
+                <ThemedText type="small" style={{ color: warnColor }}>
+                  Wash-sale window · don’t rebuy until {formatDate(s.rebuyClearDate)}
+                </ThemedText>
+              )}
+            </View>
+            <ThemedText type="smallBold" style={styles.num}>
+              {signed(s.gain)}
+            </ThemedText>
+          </View>
+        );
+      })}
+    </HarvestSection>
+  );
+}
+
+function Row({
+  item,
+  year,
+  harvest,
+  harvestedSales,
+  harvestSummary,
+  realizedRough,
+}: {
+  item: ChecklistItem;
+  year: number;
+  harvest?: HarvestCandidate[];
+  harvestedSales?: HarvestedSale[];
+  harvestSummary?: HarvestSummary;
+  realizedRough?: boolean;
+}) {
   const theme = useTheme();
   const green = useAccents().green;
   const { width: windowWidth } = useWindowDimensions();
@@ -354,15 +632,21 @@ function Row({ item, year, harvest }: { item: ChecklistItem; year: number; harve
   const chat = useStartChat();
   const [holdingsOpen, setHoldingsOpen] = useState(false);
 
-  const harvestSummary = harvest ? partitionHarvestCandidates(harvest) : null;
-  const showHoldings = item.id === 'harvest-losses' && !item.done && Boolean(harvestSummary && harvestSummary.totalCount > 0);
-  const toggleLabel = harvestSummary
-    ? harvestSummary.ready.length > 0 && harvestSummary.washRisk.length > 0
-      ? `${holdingsOpen ? 'Hide' : 'View'} ${plural(harvestSummary.totalCount, 'holding')} (${formatWholeCurrency(harvestSummary.readyTotal)} ready · ${formatWholeCurrency(harvestSummary.washTotal)} wash-sale)`
-      : harvestSummary.ready.length > 0
-        ? `${holdingsOpen ? 'Hide' : 'View'} ${plural(harvestSummary.totalCount, 'holding')} with losses`
-        : `${holdingsOpen ? 'Hide' : 'View'} ${plural(harvestSummary.totalCount, 'holding')} (wash-sale risk)`
-    : '';
+  const harvestPartition = harvest ? partitionHarvestCandidates(harvest) : null;
+  const harvestedTotal = (harvestedSales ?? []).reduce((s, x) => s + Math.max(0, -x.gain), 0);
+  const hasHarvestDetails = Boolean((harvestPartition && harvestPartition.totalCount > 0) || (harvestedSales && harvestedSales.length > 0));
+  const showHoldings = item.id === 'harvest-losses' && !item.done && hasHarvestDetails;
+  const harvestedSuffix = harvestedTotal > 0 ? ` · ${formatWholeCurrency(harvestedTotal)} harvested` : '';
+  const toggleLabel =
+    harvestPartition && harvestPartition.totalCount > 0
+      ? harvestPartition.ready.length > 0 && harvestPartition.washRisk.length > 0
+        ? `${holdingsOpen ? 'Hide' : 'View'} ${plural(harvestPartition.totalCount, 'holding')} (${formatWholeCurrency(harvestPartition.readyTotal)} ready · ${formatWholeCurrency(harvestPartition.washTotal)} wash-sale${harvestedSuffix})`
+        : harvestPartition.ready.length > 0
+          ? `${holdingsOpen ? 'Hide' : 'View'} ${plural(harvestPartition.totalCount, 'holding')} with losses (${formatWholeCurrency(harvestPartition.readyTotal)} ready${harvestedSuffix})`
+          : `${holdingsOpen ? 'Hide' : 'View'} ${plural(harvestPartition.totalCount, 'holding')} (wash-sale risk${harvestedSuffix})`
+      : harvestedSales && harvestedSales.length > 0
+        ? `${holdingsOpen ? 'Hide' : 'View'} harvesting summary (${formatWholeCurrency(harvestedTotal)} harvested)`
+        : '';
 
   return (
     <View style={[styles.rowWrap, { borderTopColor: theme.border }, item.done && styles.done]}>
@@ -440,14 +724,20 @@ function Row({ item, year, harvest }: { item: ChecklistItem; year: number; harve
           </Pressable>
         )}
       </View>
-      {showHoldings && holdingsOpen && harvest && (
+      {showHoldings && holdingsOpen && (
         <View
           style={[
             styles.holdingsDrawer,
             windowWidth >= 520 && styles.holdingsDrawerIndented,
             { backgroundColor: theme.background, borderColor: theme.border },
           ]}>
-          <HarvestHoldingsList candidates={harvest} />
+          <HarvestHoldingsList
+            candidates={harvest ?? []}
+            harvestedSales={harvestedSales}
+            summary={harvestSummary}
+            realizedRough={realizedRough}
+            year={year}
+          />
         </View>
       )}
     </View>
@@ -491,7 +781,20 @@ const styles = StyleSheet.create({
     padding: Spacing.three,
   },
   holdingsDrawerIndented: { marginLeft: 20 + Spacing.three },
-  harvestGroups: { gap: Spacing.two },
+  harvestGroups: { gap: Spacing.three },
+  summaryStrip: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  summaryBox: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 165,
+    minWidth: 0,
+    borderWidth: 1,
+    borderRadius: Spacing.two,
+    padding: Spacing.two + 2,
+    gap: 2,
+  },
+  summaryValue: { fontSize: 18, lineHeight: 24, fontVariant: ['tabular-nums'] },
+  summaryNote: { fontSize: 12, lineHeight: 16 },
   harvestGroup: { gap: Spacing.one },
   harvestGroupSpaced: { paddingTop: Spacing.three, borderTopWidth: StyleSheet.hairlineWidth },
   harvestGroupHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },

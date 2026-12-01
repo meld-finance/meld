@@ -134,8 +134,15 @@ export default function AccountDetailScreen() {
 
       <Card>
         <View style={styles.actions}>
-          <Link href={{ pathname: '/spending', params: { tab: 'transactions', accountId: account.id } }}>
-            <ThemedText type="linkPrimary">View transactions →</ThemedText>
+          <Link
+            href={
+              account.type === 'investment'
+                ? { pathname: '/accounts', params: { tab: 'investments', view: 'activity', accountId: account.id } }
+                : { pathname: '/spending', params: { tab: 'transactions', accountId: account.id } }
+            }>
+            <ThemedText type="linkPrimary">
+              {account.type === 'investment' ? 'View trades & activity →' : 'View transactions →'}
+            </ThemedText>
           </Link>
           <Button
             label={account.hidden ? 'Show in totals' : 'Hide from totals'}

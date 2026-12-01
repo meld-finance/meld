@@ -8,8 +8,8 @@ Holdings with cost basis, performance and exposure views, investment income, and
 
 ## Where to find it
 
-- **Accounts → Investments** — Overview, Performance, Exposure, Income, Holdings
-- Tap any account for details; loans and cards show payoff estimates
+- **Accounts → Investments** — Overview, Performance, Exposure, Income, Holdings, Activity, Equity
+- Tap any account for details; loans and cards show payoff estimates, and investment accounts link directly to filtered trades & activity
 - **Hide from totals** on an account's page
 
 ## What syncs
@@ -18,13 +18,14 @@ Holdings (with cost basis and gain/loss), investment transactions (2 years), and
 
 ## Investment views
 
-**Accounts → Investments** has six views:
+**Accounts → Investments** has seven views:
 
 - **Overview**: totals, asset allocation and accounts.
 - **Performance**: gains over 1M/3M/YTD/1Y/all and each calendar year, kept separate from deposits and withdrawals, with time-weighted growth rates (annualized past a year), in total and by account. History before Meld's first daily snapshot is estimated by replaying investment transactions backward from today's holdings against daily closes from Yahoo Finance (only tickers are sent; cached in `price_history`). Holdings without a public ticker (e.g. 401(k) pooled funds) are priced from their own transactions instead, and accounts with little transaction history are flagged.
 - **Exposure**: sector, region and bond-type breakdowns plus your largest positions, with an **Include unvested RSUs** toggle on Concentration to see combined single-stock risk.
 - **Income**: dividends, brokerage/bond interest, and reinvestment from investment transactions across investment accounts only, grouped by **Taxable** vs. **Retirement & tax-advantaged** with portfolio yield and yield on cost. Money-market and settlement fund payouts (such as `SPAXX` or `VMFXX`) report as dividends, while bank checking/savings interest lives under **Cash Flow → Income**. (By contrast, **Plan → Tax** counts taxable-account dividends and interest only.)
-- **Holdings**: every position, filterable by account or search.
+- **Holdings**: every open position, filterable by account or search.
+- **Activity**: stock, ETF, and fund trades (defaulting to **Trades** — buys and sells, excluding cash/money-market sweeps and dividend reinvestments) plus filterable **Buys**, **Sells**, **Dividends & interest**, **Transfers**, and **All** views across up to 2 years of synced investment transactions, filterable by account, year, and ticker or description.
 - **Equity**: track RSU grants and vesting schedules (with standard schedule presets, AI PDF/table extraction, and historical vest-date pricing from Yahoo Finance or manual prices for private companies). Unvested RSUs are excluded from net worth and portfolio totals until vested (including Plaid stock-plan holdings reporting unvested shares).
 
 All count only your ownership share of joint accounts.

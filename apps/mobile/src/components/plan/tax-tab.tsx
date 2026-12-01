@@ -1,4 +1,4 @@
-import { accountDisplayName, EMPTY_TAX_SETTINGS, stateName, type HarvestCandidate, type TaxPlan, type TaxSettings, type TaxSuggestion } from '@meld/shared';
+import { accountDisplayName, EMPTY_TAX_SETTINGS, stateName, type TaxPlan, type TaxSettings, type TaxSuggestion } from '@meld/shared';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -208,7 +208,7 @@ function TaxPlanView({
               </View>
             </Card>
           )}
-          {canHarvestThisYear && plan.harvest.length > 0 && <HarvestCard candidates={plan.harvest} />}
+          {canHarvestThisYear && (plan.harvest.length > 0 || plan.harvestedSales.length > 0) && <HarvestCard plan={plan} />}
           <TaxInputs
             key={JSON.stringify(plan.settings)}
             plan={plan}
@@ -320,7 +320,7 @@ function TaxPlanView({
                 <TaxCard plan={plan} style={styles.half} />
               </View>
 
-              {(plan.checklist.length > 0 || extraSuggestions.length > 0 || (canHarvestThisYear && plan.harvest.length > 0)) && (
+              {(plan.checklist.length > 0 || extraSuggestions.length > 0 || (canHarvestThisYear && (plan.harvest.length > 0 || plan.harvestedSales.length > 0))) && (
                 <ActionPlanPreview
                   plan={plan}
                   extraWarnings={extraWarnings}
@@ -354,8 +354,8 @@ function TaxPlanView({
                   }
                 />
               )}
-              {canHarvestThisYear && !hasHarvestChecklistItem && plan.harvest.length > 0 && <HarvestCard candidates={plan.harvest} />}
-              {!showsChecklist(plan) && extraSuggestions.length === 0 && (!canHarvestThisYear || plan.harvest.length === 0) && (
+              {canHarvestThisYear && !hasHarvestChecklistItem && (plan.harvest.length > 0 || plan.harvestedSales.length > 0) && <HarvestCard plan={plan} />}
+              {!showsChecklist(plan) && extraSuggestions.length === 0 && (!canHarvestThisYear || (plan.harvest.length === 0 && plan.harvestedSales.length === 0)) && (
                 <Card
                   title="Nothing left for this tax year"
                   subtitle={`All ${plan.year} planning deadlines have passed and no extra checks apply.`}>
@@ -405,14 +405,17 @@ function ActionPlanPreview({
   const canHarvestThisYear = plan.asOf <= `${plan.year}-12-31`;
   const hasHarvestChecklistItem = plan.checklist.some((c) => c.id === 'harvest-losses');
   const { readyTotal, washTotal, totalCount: harvestCount } = partitionHarvestCandidates(plan.harvest);
+  const harvestedTotal = plan.harvestSummary.harvestedLossesYtd;
   const harvestNote =
-    !canHarvestThisYear || harvestCount === 0
+    !canHarvestThisYear || (harvestCount === 0 && harvestedTotal === 0)
       ? null
       : hasHarvestChecklistItem
         ? washTotal > 0
           ? `${formatWholeCurrency(washTotal)} more in 30-day wash-sale window`
           : null
-        : `${formatWholeCurrency(readyTotal || washTotal)} unrealized losses to review`;
+        : harvestCount > 0
+          ? `${formatWholeCurrency(readyTotal || washTotal)} unrealized losses to review`
+          : `${formatWholeCurrency(harvestedTotal)} losses harvested YTD`;
 
   const subtitleParts: string[] = [];
   if (meta.toYearEnd >= 0) subtitleParts.push(`${meta.toYearEnd} day${meta.toYearEnd === 1 ? '' : 's'} left in ${plan.year}`);
@@ -860,15 +863,24 @@ function Line({ label, value, note, strong }: { label: string; value: string; no
   );
 }
 
-function HarvestCard({ candidates }: { candidates: HarvestCandidate[] }) {
-  const { readyTotal, washTotal, totalCount } = partitionHarvestCandidates(candidates);
-  if (totalCount === 0) return null;
+function HarvestCard({ plan }: { plan: TaxPlan }) {
+  const { readyTotal, washTotal, totalCount } = partitionHarvestCandidates(plan.harvest);
+  if (totalCount === 0 && plan.harvestedSales.length === 0) return null;
   const total = readyTotal + washTotal;
+  const title = totalCount > 0 ? 'Holdings with losses' : 'Tax-loss harvesting';
+  const subtitle =
+    totalCount > 0
+      ? `${formatWholeCurrency(total)} of unrealized losses in taxable accounts. Purchases or RSU vests within 30 days, in any account, would make a sale a wash sale.`
+      : `${formatWholeCurrency(plan.harvestSummary.harvestedLossesYtd)} of realized losses harvested in ${plan.year}.`;
   return (
-    <Card
-      title="Holdings with losses"
-      subtitle={`${formatWholeCurrency(total)} of unrealized losses in taxable accounts. Purchases or RSU vests within 30 days, in any account, would make a sale a wash sale.`}>
-      <HarvestHoldingsList candidates={candidates} />
+    <Card title={title} subtitle={subtitle}>
+      <HarvestHoldingsList
+        candidates={plan.harvest}
+        harvestedSales={plan.harvestedSales}
+        summary={plan.harvestSummary}
+        realizedRough={plan.detected.realizedRough}
+        year={plan.year}
+      />
     </Card>
   );
 }

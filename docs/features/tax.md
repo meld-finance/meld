@@ -21,7 +21,7 @@ If you set your US state under **Plan → Profile**, Meld estimates state tax fo
 Once an estimate is available, **Plan → Tax** splits into three tabs so key numbers stay at the top:
 
 - **Overview:** Headline tax KPIs, the interactive **Tax brackets & capital gains** explorer, side-by-side **Income** (grouped into ordinary vs. preferential long-term/qualified dividend streams) and **How it adds up** cards, a compact **Action plan** preview card, and collapsible assumptions/notes.
-- **Action plan:** Urgent **Needs attention** items when present, your dated year-end checklist (with progress bar, a **To do / All** filter once items are checked off, and an expandable **Holdings with losses** breakdown inside the tax-loss harvesting row grouped by ready-to-harvest vs. 30-day wash-sale risk with clear dates), and non-deadline **Good to know** context notes.
+- **Action plan:** Urgent **Needs attention** items when present, your dated year-end checklist (with progress bar, a **To do / All** filter once items are checked off, and an expandable tax-loss harvesting breakdown showing losses already harvested YTD, remaining room to offset gains and the $3,000/$1,500 ordinary-income deduction cap or carryforward, open **Ready to harvest** vs. **Wash-sale risk** holdings, and **Already harvested** taxable loss sales with 30-day rebuy lockout dates), and non-deadline **Good to know** context notes.
 - **Tax inputs:** Per-year overrides for W-2 pay, self-employment profit, pre-tax deferrals, withholding, estimated payments, itemized deductions, broker realized gains, and custom state/local tax rates.
 
 ## Tax brackets & capital gains
@@ -85,7 +85,7 @@ If any of these apply to your return, use dedicated tax software or a CPA.
 
 **Common planning checks** are simple rules for common W-2 and investment situations, each with an approximate tax impact—not personalized tax advice. They cover:
 
-- tax-loss harvesting, with wash-sale warnings for purchases or RSU vests within 30 days in any account
+- tax-loss harvesting progress and candidates (excluding closed `$0`/zero-share settlement rows), with wash-sale warnings for purchases or RSU vests within 30 days in any account and 30-day rebuy lockout dates on already-harvested loss sales
 - RSU supplemental withholding gaps and $0 cost-basis checks on vested RSU holdings
 - gain harvesting at 0%
 - 401(k)/403(b)/TSP room (counting both pre-tax and Roth workplace deferrals toward the shared employee cap), separate governmental 457(b) room (which stacks on top of your 401(k)/403(b) limit), HSA, and IRA room

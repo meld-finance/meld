@@ -87,6 +87,8 @@ export async function syncInvestments({ db, plaid, accessToken, accountIdByPlaid
       await tx.delete(holdings).where(inArray(holdings.accountId, investmentAccountIds));
     }
     const holdingRows = data.holdings.flatMap((h) => {
+      // Drop closed/settling ghost rows (0 shares and $0 value) that institutions leave behind right after a full sale.
+      if (Math.abs(h.quantity) <= 1e-6 && Math.abs(h.institution_value ?? 0) <= 0.005) return [];
       const accountId = accountIdByPlaidId.get(h.account_id);
       const securityId = securityIdByPlaidId.get(h.security_id);
       return accountId && securityId ? [toHoldingRow(h, accountId, securityId)] : [];
