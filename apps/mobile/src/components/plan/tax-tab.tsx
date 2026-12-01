@@ -1,6 +1,6 @@
 import { EMPTY_TAX_SETTINGS, type HarvestCandidate, type TaxPlan, type TaxSettings, type TaxSuggestion } from '@meld/shared';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { Button } from '@/components/button';
@@ -11,7 +11,8 @@ import { Field, Input, Row } from '@/components/form-fields';
 import { Icon } from '@/components/icon';
 import { InsightCallout, StatTile, TabHeading, TileRow } from '@/components/investments/common';
 import { TaxBracketExplorer } from '@/components/plan/tax-brackets';
-import { checklistMeta, showsChecklist, TaxChecklist } from '@/components/plan/tax-checklist';
+import { checklistMeta, HarvestHoldingsList, partitionHarvestCandidates, showsChecklist, TaxChecklist } from '@/components/plan/tax-checklist';
+import { useScreenScroll } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useAccents } from '@/hooks/use-accents';
@@ -67,11 +68,26 @@ function TaxPlanView({
   const accent = accents.orange;
   const { width: windowWidth } = useWindowDimensions();
   const narrowNav = windowWidth < 430;
+  const screenScroll = useScreenScroll();
+  const navBarY = useRef<number | null>(null);
+  const [scrollTrigger, setScrollTrigger] = useState(0);
   const { federal, state } = plan;
   const save = useSaveTaxSettings(plan.year);
   const [view, setView] = useState<TaxSubView>('overview');
   const [inputsOpen, setInputsOpen] = useState(() => JSON.stringify(plan.settings) === JSON.stringify(EMPTY_TAX_SETTINGS));
   const [inputsSaved, setInputsSaved] = useState(false);
+
+  const openSubView = (next: TaxSubView, scrollToNav = false) => {
+    setView(next);
+    if (scrollToNav) setScrollTrigger((n) => n + 1);
+  };
+
+  useEffect(() => {
+    if (scrollTrigger === 0) return;
+    const y = Math.max(0, (navBarY.current ?? 0) - Spacing.three);
+    const id = requestAnimationFrame(() => screenScroll.scrollTo(y, false));
+    return () => cancelAnimationFrame(id);
+  }, [scrollTrigger, screenScroll]);
 
   const contractorProjected = Math.round(plan.detected.projectedContractorDeposits);
   const showUseContractor = plan.missing.includes('income') && contractorProjected > 0;
@@ -84,10 +100,17 @@ function TaxPlanView({
         : 'Add your W-2 cash pay or self-employment profit under Cash Flow → Income (or enter them in Tax inputs below).';
 
   const checklistSuggestionIds = new Set(plan.checklist.map((c) => c.suggestionId).filter((id): id is string => Boolean(id)));
+  const doneChecklistSuggestionIds = new Set(
+    plan.checklist.filter((c) => c.done).map((c) => c.suggestionId).filter((id): id is string => Boolean(id)),
+  );
   const extraSuggestions = plan.suggestions.filter((s) => !checklistSuggestionIds.has(s.id));
+  const extraWarnings = extraSuggestions.filter((s) => s.kind === 'warning');
+  const extraNotes = extraSuggestions.filter((s) => s.kind !== 'warning');
   const openChecklistCount = plan.checklist.filter((c) => !c.done).length;
-  const openActionCount = openChecklistCount + extraSuggestions.length;
-  const hasUrgentAction = plan.suggestions.some((s) => s.kind === 'warning');
+  const openActionCount = plan.checklist.length > 0 ? openChecklistCount : extraWarnings.length;
+  const hasUrgentAction = plan.suggestions.some((s) => s.kind === 'warning' && !doneChecklistSuggestionIds.has(s.id));
+  const hasHarvestChecklistItem = plan.checklist.some((c) => c.id === 'harvest-losses');
+  const canHarvestThisYear = plan.asOf <= `${plan.year}-12-31`;
   const hasOverrides = JSON.stringify(plan.settings) !== JSON.stringify(EMPTY_TAX_SETTINGS);
   const meta = checklistMeta(plan);
   const countdownText =
@@ -185,7 +208,7 @@ function TaxPlanView({
               </View>
             </Card>
           )}
-          {plan.harvest.length > 0 && <HarvestCard candidates={plan.harvest} />}
+          {canHarvestThisYear && plan.harvest.length > 0 && <HarvestCard candidates={plan.harvest} />}
           <TaxInputs
             key={JSON.stringify(plan.settings)}
             plan={plan}
@@ -229,7 +252,7 @@ function TaxPlanView({
                       : undefined
               }
               caption={plan.balanceDue === null ? 'Tap to enter withholding' : 'After withholding at this pace'}
-              onPress={plan.balanceDue === null ? () => setView('inputs') : undefined}
+              onPress={plan.balanceDue === null ? () => openSubView('inputs', true) : undefined}
             />
           </TileRow>
 
@@ -242,7 +265,11 @@ function TaxPlanView({
             </View>
           )}
 
-          <View style={styles.navBar}>
+          <View
+            style={styles.navBar}
+            onLayout={(e) => {
+              navBarY.current = e.nativeEvent.layout.y;
+            }}>
             <Segmented<TaxSubView>
               scrollable
               size={narrowNav ? 'small' : 'default'}
@@ -257,12 +284,12 @@ function TaxPlanView({
                 { value: 'inputs', label: 'Tax inputs', showDot: hasOverrides },
               ]}
               value={view}
-              onChange={setView}
+              onChange={(next) => openSubView(next, false)}
             />
             {view === 'overview' && meta.totalCount > 0 && (
               <Pressable
                 accessibilityRole="button"
-                onPress={() => setView('actions')}
+                onPress={() => openSubView('actions', false)}
                 style={({ hovered, pressed }) => [
                   styles.statusPill,
                   {
@@ -287,17 +314,18 @@ function TaxPlanView({
                 <IncomeCard
                   plan={plan}
                   onShowIncome={onShowIncome}
-                  onEditInputs={() => setView('inputs')}
+                  onEditInputs={() => openSubView('inputs', true)}
                   style={styles.half}
                 />
                 <TaxCard plan={plan} style={styles.half} />
               </View>
 
-              {(plan.checklist.length > 0 || extraSuggestions.length > 0 || plan.harvest.length > 0) && (
+              {(plan.checklist.length > 0 || extraSuggestions.length > 0 || (canHarvestThisYear && plan.harvest.length > 0)) && (
                 <ActionPlanPreview
                   plan={plan}
-                  extraSuggestions={extraSuggestions}
-                  onOpenActions={() => setView('actions')}
+                  extraWarnings={extraWarnings}
+                  extraNotesCount={extraNotes.length}
+                  onOpenActions={() => openSubView('actions', true)}
                 />
               )}
 
@@ -307,10 +335,27 @@ function TaxPlanView({
 
           {view === 'actions' && (
             <>
+              {extraWarnings.length > 0 && (
+                <Suggestions
+                  suggestions={extraWarnings}
+                  title="Needs attention"
+                  subtitle="Items to review before filing — estimates only, not tax advice."
+                />
+              )}
               <TaxChecklist plan={plan} onShowProfile={onShowProfile} onShowIncome={onShowIncome} />
-              <Suggestions suggestions={extraSuggestions} hasChecklist={showsChecklist(plan)} />
-              {plan.harvest.length > 0 && <HarvestCard candidates={plan.harvest} />}
-              {!showsChecklist(plan) && extraSuggestions.length === 0 && plan.harvest.length === 0 && (
+              {extraNotes.length > 0 && (
+                <Suggestions
+                  suggestions={extraNotes}
+                  title={showsChecklist(plan) ? 'Good to know' : 'Common planning checks'}
+                  subtitle={
+                    showsChecklist(plan)
+                      ? 'Context and reminders without a checklist deadline — estimates only, not tax advice.'
+                      : 'Simple rules applied to your numbers for common W-2 and investment moves—estimates only, not tax advice. Confirm with tax software or a CPA before acting.'
+                  }
+                />
+              )}
+              {canHarvestThisYear && !hasHarvestChecklistItem && plan.harvest.length > 0 && <HarvestCard candidates={plan.harvest} />}
+              {!showsChecklist(plan) && extraSuggestions.length === 0 && (!canHarvestThisYear || plan.harvest.length === 0) && (
                 <Card
                   title="Nothing left for this tax year"
                   subtitle={`All ${plan.year} planning deadlines have passed and no extra checks apply.`}>
@@ -338,11 +383,13 @@ function TaxPlanView({
 
 function ActionPlanPreview({
   plan,
-  extraSuggestions,
+  extraWarnings,
+  extraNotesCount,
   onOpenActions,
 }: {
   plan: TaxPlan;
-  extraSuggestions: TaxSuggestion[];
+  extraWarnings: TaxSuggestion[];
+  extraNotesCount: number;
   onOpenActions: () => void;
 }) {
   const theme = useTheme();
@@ -350,19 +397,31 @@ function ActionPlanPreview({
   const toggle = useSetChecklistDone(plan.year);
   const meta = checklistMeta(plan);
   const openItems = plan.checklist.filter((c) => !c.done);
-  const warnings = extraSuggestions.filter((s) => s.kind === 'warning');
 
   const maxRows = 4;
-  const shownWarnings = warnings.slice(0, maxRows);
+  const shownWarnings = extraWarnings.slice(0, maxRows);
   const shownChecklist = openItems.slice(0, Math.max(0, maxRows - shownWarnings.length));
-  const remainingCount = Math.max(0, openItems.length - shownChecklist.length) + Math.max(0, extraSuggestions.length - shownWarnings.length);
-  const lossTotal = plan.harvest.reduce((sum, h) => sum + Math.max(0, -h.gain), 0);
+  const remainingCount = Math.max(0, openItems.length - shownChecklist.length) + Math.max(0, extraWarnings.length - shownWarnings.length);
+  const canHarvestThisYear = plan.asOf <= `${plan.year}-12-31`;
+  const hasHarvestChecklistItem = plan.checklist.some((c) => c.id === 'harvest-losses');
+  const { readyTotal, washTotal, totalCount: harvestCount } = partitionHarvestCandidates(plan.harvest);
+  const harvestNote =
+    !canHarvestThisYear || harvestCount === 0
+      ? null
+      : hasHarvestChecklistItem
+        ? washTotal > 0
+          ? `${formatWholeCurrency(washTotal)} more in 30-day wash-sale window`
+          : null
+        : `${formatWholeCurrency(readyTotal || washTotal)} unrealized losses to review`;
 
   const subtitleParts: string[] = [];
   if (meta.toYearEnd >= 0) subtitleParts.push(`${meta.toYearEnd} day${meta.toYearEnd === 1 ? '' : 's'} left in ${plan.year}`);
   else if (meta.nextDeadlineDays !== null) subtitleParts.push(`${meta.nextDeadlineDays} days to next deadline`);
   if (meta.totalCount > 0) subtitleParts.push(`${meta.doneCount} of ${meta.totalCount} done`);
-  else if (extraSuggestions.length > 0) subtitleParts.push(`${extraSuggestions.length} planning check${extraSuggestions.length === 1 ? '' : 's'}`);
+  else if (extraWarnings.length + extraNotesCount > 0) {
+    const n = extraWarnings.length + extraNotesCount;
+    subtitleParts.push(`${n} planning check${n === 1 ? '' : 's'}`);
+  }
 
   return (
     <Card
@@ -435,19 +494,16 @@ function ActionPlanPreview({
           <ThemedText type="small" themeColor="textSecondary">
             {meta.totalCount > 0 && meta.doneCount === meta.totalCount
               ? `All ${meta.totalCount} checklist items ticked off.`
-              : 'Review planning checks and harvestable holdings in the Action plan tab.'}
+              : canHarvestThisYear && harvestCount > 0
+                ? 'Review planning checks and harvestable holdings in the Action plan tab.'
+                : 'Review planning notes in the Action plan tab.'}
           </ThemedText>
         )}
       </View>
 
-      {(remainingCount > 0 || lossTotal > 0) && (
+      {(remainingCount > 0 || harvestNote !== null) && (
         <ThemedText type="small" themeColor="textSecondary">
-          {[
-            remainingCount > 0 ? `+${remainingCount} more item${remainingCount === 1 ? '' : 's'}` : null,
-            lossTotal > 0 ? `${formatWholeCurrency(lossTotal)} unrealized losses to review` : null,
-          ]
-            .filter(Boolean)
-            .join(' · ')}
+          {[remainingCount > 0 ? `+${remainingCount} more item${remainingCount === 1 ? '' : 's'}` : null, harvestNote].filter(Boolean).join(' · ')}
         </ThemedText>
       )}
     </Card>
@@ -457,15 +513,13 @@ function ActionPlanPreview({
 const ICONS = { warning: 'info', save: 'sparkles', info: 'info' } as const;
 const ACCENTS = { warning: 'orange', save: 'green', info: 'blue' } as const;
 
-function Suggestions({ suggestions, hasChecklist }: { suggestions: TaxSuggestion[]; hasChecklist: boolean }) {
+function Suggestions({ suggestions, title, subtitle }: { suggestions: TaxSuggestion[]; title: string; subtitle: string }) {
   if (!suggestions.length) return null;
   return (
     <View style={styles.suggestions}>
-      <ThemedText type="cardTitle">{hasChecklist ? 'Other planning checks' : 'Common planning checks'}</ThemedText>
+      <ThemedText type="cardTitle">{title}</ThemedText>
       <ThemedText type="small" themeColor="textSecondary">
-        {hasChecklist
-          ? 'Additional checks without a year-end checklist deadline — estimates only, not tax advice.'
-          : 'Simple rules applied to your numbers for common W-2 and investment moves—estimates only, not tax advice. Confirm with tax software or a CPA before acting.'}
+        {subtitle}
       </ThemedText>
       {suggestions.map((s) => (
         <InsightCallout
@@ -749,29 +803,14 @@ function Line({ label, value, note, strong }: { label: string; value: string; no
 }
 
 function HarvestCard({ candidates }: { candidates: HarvestCandidate[] }) {
-  const total = candidates.reduce((s, c) => s + c.gain, 0);
+  const { readyTotal, washTotal, totalCount } = partitionHarvestCandidates(candidates);
+  if (totalCount === 0) return null;
+  const total = readyTotal + washTotal;
   return (
     <Card
       title="Holdings with losses"
-      subtitle={`${formatWholeCurrency(-total)} of unrealized losses in taxable accounts. Purchases in the last 30 days, in any account, would make a sale a wash sale.`}>
-      <View>
-        {candidates.slice(0, 12).map((c) => (
-          <Line
-            key={`${c.accountName}|${c.ticker ?? c.name}`}
-            label={`${c.ticker ?? c.name ?? 'Unknown'} · ${c.accountName}`}
-            value={signed(c.gain)}
-            note={[
-              `${formatWholeCurrency(c.value)} now, ${formatWholeCurrency(c.costBasis)} cost`,
-              c.shortTermShare > 0 ? `${percent(c.shortTermShare)} short-term` : 'long-term',
-              c.recentPurchase ? `bought ${formatDate(c.recentPurchase)}: wash-sale risk` : null,
-              c.recentVest ? `RSU vested ${formatDate(c.recentVest)}: wash-sale risk` : null,
-              c.upcomingVest ? `RSU vests ${formatDate(c.upcomingVest)}: wash-sale risk` : null,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          />
-        ))}
-      </View>
+      subtitle={`${formatWholeCurrency(total)} of unrealized losses in taxable accounts. Purchases or RSU vests within 30 days, in any account, would make a sale a wash sale.`}>
+      <HarvestHoldingsList candidates={candidates} />
     </Card>
   );
 }

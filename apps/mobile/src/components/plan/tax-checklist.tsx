@@ -1,6 +1,6 @@
-import { daysBetween, type ChecklistItem, type TaxPlan } from '@meld/shared';
+import { addDays, daysBetween, type ChecklistItem, type HarvestCandidate, type TaxPlan } from '@meld/shared';
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
@@ -12,11 +12,49 @@ import { useAccents } from '@/hooks/use-accents';
 import { useStartChat } from '@/hooks/use-start-chat';
 import { useTheme } from '@/hooks/use-theme';
 import { useVizColors } from '@/hooks/use-viz-colors';
-import { countdown, formatWholeCurrency } from '@/lib/format';
+import { countdown, formatDate, formatWholeCurrency, plural } from '@/lib/format';
 import { useSaveTaxSettings, useSetChecklistDone } from '@/lib/queries';
+
+const INITIAL_HOLDINGS_LIMIT = 12;
 
 const longDate = (date: string) =>
   new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+const percent = (n: number) => `${(Math.round(n * 1000) / 10).toLocaleString('en-US')}%`;
+const signed = (n: number) => `${n < 0 ? '−' : ''}${formatWholeCurrency(Math.abs(n))}`;
+
+/** Whether selling a loss holding now would trigger a 30-day wash sale. */
+export function hasWashSaleRisk(c: HarvestCandidate): boolean {
+  return Boolean(c.recentPurchase || c.recentVest || c.upcomingVest);
+}
+
+/** First date outside the 30-day wash-sale window for a holding with a recent or upcoming acquisition. */
+export function washSaleClearDate(c: HarvestCandidate): string | null {
+  const latest = [c.recentPurchase, c.recentVest, c.upcomingVest]
+    .filter((d): d is string => Boolean(d))
+    .sort()
+    .at(-1);
+  return latest ? addDays(latest, 31) : null;
+}
+
+/** Splits unrealized loss candidates into immediately harvestable vs. wash-sale-flagged groups. */
+export function partitionHarvestCandidates(candidates: HarvestCandidate[]) {
+  const losses = candidates.filter((c) => c.gain < 0);
+  const ready: HarvestCandidate[] = [];
+  const washRisk: HarvestCandidate[] = [];
+  for (const c of losses) {
+    if (hasWashSaleRisk(c)) washRisk.push(c);
+    else ready.push(c);
+  }
+  const readyTotal = ready.reduce((s, c) => s + Math.max(0, -c.gain), 0);
+  const washTotal = washRisk.reduce((s, c) => s + Math.max(0, -c.gain), 0);
+  return {
+    ready,
+    washRisk,
+    readyTotal,
+    washTotal,
+    totalCount: ready.length + washRisk.length,
+  };
+}
 
 const MISSING: Record<TaxPlan['missing'][number], { label: string; why: string }> = {
   filingStatus: { label: 'Filing status', why: 'sets your brackets, standard deduction and contribution limits' },
@@ -174,7 +212,7 @@ export function TaxChecklist({
             {longDate(due)} · {countdown(daysBetween(plan.asOf, due))}
           </ThemedText>
           {group.map((item) => (
-            <Row key={item.id} item={item} year={plan.year} />
+            <Row key={item.id} item={item} year={plan.year} harvest={item.id === 'harvest-losses' ? plan.harvest : undefined} />
           ))}
         </View>
       ))}
@@ -182,65 +220,230 @@ export function TaxChecklist({
   );
 }
 
-function Row({ item, year }: { item: ChecklistItem; year: number }) {
+/** Displays taxable holdings with unrealized losses grouped into ready vs. wash-sale risk. */
+export function HarvestHoldingsList({ candidates }: { candidates: HarvestCandidate[] }) {
+  const accents = useAccents();
+  const { ready, washRisk, readyTotal, washTotal } = partitionHarvestCandidates(candidates);
+  if (ready.length === 0 && washRisk.length === 0) return null;
+
+  return (
+    <View style={styles.harvestGroups}>
+      {ready.length > 0 && (
+        <HarvestGroup
+          title="Ready to harvest"
+          total={readyTotal}
+          dotColor={accents.green.fg}
+          candidates={ready}
+          washColor={accents.orange.fg}
+        />
+      )}
+      {washRisk.length > 0 && (
+        <HarvestGroup
+          title="Wash-sale risk"
+          subtitle="Purchases or RSU vests within 30 days, in any account, would disallow the loss."
+          total={washTotal}
+          dotColor={accents.orange.fg}
+          candidates={washRisk}
+          washColor={accents.orange.fg}
+          spaced={ready.length > 0}
+        />
+      )}
+    </View>
+  );
+}
+
+function HarvestGroup({
+  title,
+  subtitle,
+  total,
+  dotColor,
+  candidates,
+  washColor,
+  spaced = false,
+}: {
+  title: string;
+  subtitle?: string;
+  total: number;
+  dotColor: string;
+  candidates: HarvestCandidate[];
+  washColor: string;
+  spaced?: boolean;
+}) {
+  const theme = useTheme();
+  const [showAll, setShowAll] = useState(false);
+  const visible = showAll ? candidates : candidates.slice(0, INITIAL_HOLDINGS_LIMIT);
+  const hasMore = candidates.length > INITIAL_HOLDINGS_LIMIT;
+
+  return (
+    <View style={[styles.harvestGroup, spaced && [styles.harvestGroupSpaced, { borderTopColor: theme.border }]]}>
+      <View style={styles.harvestGroupHeader}>
+        <View style={styles.harvestGroupTitleRow}>
+          <View style={[styles.harvestGroupDot, { backgroundColor: dotColor }]} />
+          <ThemedText type="smallBold">{title}</ThemedText>
+        </View>
+        <ThemedText type="smallBold" style={styles.num}>
+          {formatWholeCurrency(total)}
+        </ThemedText>
+      </View>
+      {subtitle && (
+        <ThemedText type="small" themeColor="textSecondary">
+          {subtitle}
+        </ThemedText>
+      )}
+      <View>
+        {visible.map((c, idx) => {
+          const triggers = [
+            c.recentPurchase ? `bought ${formatDate(c.recentPurchase)}` : null,
+            c.recentVest ? `RSU vested ${formatDate(c.recentVest)}` : null,
+            c.upcomingVest ? `RSU vests ${formatDate(c.upcomingVest)}` : null,
+          ].filter((s): s is string => Boolean(s));
+          const clears = washSaleClearDate(c);
+          const washDetail = [triggers.join(' · '), clears ? `clears ${formatDate(clears)}` : null].filter(Boolean).join(' · ');
+
+          return (
+            <View key={`${c.accountName}|${c.ticker ?? c.name ?? idx}|${idx}`} style={[styles.harvestRow, { borderTopColor: theme.border }]}>
+              <View style={styles.harvestRowMain}>
+                <ThemedText type="small">
+                  <ThemedText type="smallBold">{c.ticker ?? c.name ?? 'Unknown'}</ThemedText>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    {' '}
+                    · {c.accountName}
+                  </ThemedText>
+                </ThemedText>
+                <ThemedText type="small" themeColor="textSecondary">
+                  {formatWholeCurrency(c.value)} now, {formatWholeCurrency(c.costBasis)} cost ·{' '}
+                  {c.shortTermShare > 0 ? `${percent(c.shortTermShare)} short-term` : 'long-term'}
+                </ThemedText>
+                {washDetail.length > 0 && (
+                  <ThemedText type="small" style={{ color: washColor }}>
+                    {washDetail}
+                  </ThemedText>
+                )}
+              </View>
+              <ThemedText type="smallBold" style={styles.num}>
+                {signed(c.gain)}
+              </ThemedText>
+            </View>
+          );
+        })}
+      </View>
+      {hasMore && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setShowAll((prev) => !prev)}
+          style={({ hovered, pressed }) => [styles.showAllBtn, hovered && { opacity: 0.8 }, pressed && { opacity: 0.65 }]}>
+          <ThemedText type="small" themeColor="tint">
+            {showAll ? 'Show fewer' : `Show all ${candidates.length} holdings`}
+          </ThemedText>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+function Row({ item, year, harvest }: { item: ChecklistItem; year: number; harvest?: HarvestCandidate[] }) {
   const theme = useTheme();
   const green = useAccents().green;
+  const { width: windowWidth } = useWindowDimensions();
   const toggle = useSetChecklistDone(year);
   const chat = useStartChat();
+  const [holdingsOpen, setHoldingsOpen] = useState(false);
+
+  const harvestSummary = harvest ? partitionHarvestCandidates(harvest) : null;
+  const showHoldings = item.id === 'harvest-losses' && !item.done && Boolean(harvestSummary && harvestSummary.totalCount > 0);
+  const toggleLabel = harvestSummary
+    ? harvestSummary.ready.length > 0 && harvestSummary.washRisk.length > 0
+      ? `${holdingsOpen ? 'Hide' : 'View'} ${plural(harvestSummary.totalCount, 'holding')} (${formatWholeCurrency(harvestSummary.readyTotal)} ready · ${formatWholeCurrency(harvestSummary.washTotal)} wash-sale)`
+      : harvestSummary.ready.length > 0
+        ? `${holdingsOpen ? 'Hide' : 'View'} ${plural(harvestSummary.totalCount, 'holding')} with losses`
+        : `${holdingsOpen ? 'Hide' : 'View'} ${plural(harvestSummary.totalCount, 'holding')} (wash-sale risk)`
+    : '';
+
   return (
-    <View style={[styles.row, { borderTopColor: theme.border }, item.done && styles.done]}>
-      <Pressable
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: item.done }}
-        accessibilityLabel={item.title}
-        hitSlop={8}
-        onPress={() => toggle.mutate({ id: item.id, done: !item.done })}
-        style={[styles.box, { borderColor: item.done ? green.fg : theme.textSecondary, backgroundColor: item.done ? green.fg : 'transparent' }]}>
-        {item.done && <Icon name="check" size={14} color={theme.background} strokeWidth={2.5} />}
-      </Pressable>
-      <View style={styles.text}>
-        <ThemedText type="smallBold" style={item.done && styles.struck}>
-          {item.title}
-        </ThemedText>
-        {!item.done && (
-          <ThemedText type="small" themeColor="textSecondary">
-            {item.detail}
+    <View style={[styles.rowWrap, { borderTopColor: theme.border }, item.done && styles.done]}>
+      <View style={styles.rowTop}>
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: item.done }}
+          accessibilityLabel={item.title}
+          hitSlop={8}
+          onPress={() => toggle.mutate({ id: item.id, done: !item.done })}
+          style={[styles.box, { borderColor: item.done ? green.fg : theme.textSecondary, backgroundColor: item.done ? green.fg : 'transparent' }]}>
+          {item.done && <Icon name="check" size={14} color={theme.background} strokeWidth={2.5} />}
+        </Pressable>
+        <View style={styles.text}>
+          <ThemedText type="smallBold" style={item.done && styles.struck}>
+            {item.title}
           </ThemedText>
-        )}
-        <View style={styles.meta}>
-          <ThemedText type="small" themeColor="textSecondary">
-            {item.dueLabel}
-          </ThemedText>
-          {item.impact !== null && item.impact > 0 && (
-            <ThemedText type="small" style={{ color: green.fg }}>
-              Saves about {formatWholeCurrency(item.impact)}
-            </ThemedText>
-          )}
-          {item.general && (
+          {!item.done && (
             <ThemedText type="small" themeColor="textSecondary">
-              May not apply to you
+              {item.detail}
             </ThemedText>
           )}
-          {toggle.isError && (
-            <ThemedText type="small" themeColor="negative">
-              Couldn’t save: {toggle.error.message}
+          <View style={styles.meta}>
+            <ThemedText type="small" themeColor="textSecondary">
+              {item.dueLabel}
             </ThemedText>
+            {item.impact !== null && item.impact > 0 && (
+              <ThemedText type="small" style={{ color: green.fg }}>
+                Saves about {formatWholeCurrency(item.impact)}
+              </ThemedText>
+            )}
+            {item.general && (
+              <ThemedText type="small" themeColor="textSecondary">
+                May not apply to you
+              </ThemedText>
+            )}
+            {toggle.isError && (
+              <ThemedText type="small" themeColor="negative">
+                Couldn’t save: {toggle.error.message}
+              </ThemedText>
+            )}
+          </View>
+          {showHoldings && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: holdingsOpen }}
+              onPress={() => setHoldingsOpen((open) => !open)}
+              style={({ hovered, pressed }) => [
+                styles.holdingsToggle,
+                {
+                  backgroundColor: theme.backgroundElement,
+                  borderColor: hovered ? theme.tint : theme.border,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}>
+              <ThemedText type="small" style={styles.holdingsToggleText}>
+                {toggleLabel}
+              </ThemedText>
+              <Icon name={holdingsOpen ? 'chevronUp' : 'chevronDown'} size={14} themeColor="textSecondary" />
+            </Pressable>
           )}
         </View>
+        {!item.done && (
+          <Pressable accessibilityRole="button" accessibilityHint="Ask the assistant about this" disabled={chat.isPending} onPress={() => chat.start(item.question)} hitSlop={8}>
+            {chat.isPending ? (
+              <ActivityIndicator size="small" />
+            ) : (
+              <View style={styles.ask}>
+                <ThemedText type="small" themeColor="textSecondary">
+                  Ask
+                </ThemedText>
+                <Icon name="chevronRight" size={14} themeColor="textSecondary" />
+              </View>
+            )}
+          </Pressable>
+        )}
       </View>
-      {!item.done && (
-        <Pressable accessibilityRole="button" accessibilityHint="Ask the assistant about this" disabled={chat.isPending} onPress={() => chat.start(item.question)} hitSlop={8}>
-          {chat.isPending ? (
-            <ActivityIndicator size="small" />
-          ) : (
-            <View style={styles.ask}>
-              <ThemedText type="small" themeColor="textSecondary">
-                Ask
-              </ThemedText>
-              <Icon name="chevronRight" size={14} themeColor="textSecondary" />
-            </View>
-          )}
-        </Pressable>
+      {showHoldings && holdingsOpen && harvest && (
+        <View
+          style={[
+            styles.holdingsDrawer,
+            windowWidth >= 520 && styles.holdingsDrawerIndented,
+            { backgroundColor: theme.background, borderColor: theme.border },
+          ]}>
+          <HarvestHoldingsList candidates={harvest} />
+        </View>
       )}
     </View>
   );
@@ -256,11 +459,47 @@ const styles = StyleSheet.create({
   missing: { gap: Spacing.one, padding: Spacing.three, borderRadius: Spacing.three, borderWidth: 1 },
   missingActions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, paddingTop: Spacing.one },
   group: { gap: Spacing.one },
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.three, paddingVertical: Spacing.two, borderTopWidth: StyleSheet.hairlineWidth },
+  rowWrap: { gap: Spacing.two, paddingVertical: Spacing.two, borderTopWidth: StyleSheet.hairlineWidth },
+  rowTop: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.three },
   done: { opacity: 0.6 },
   box: { width: 20, height: 20, marginTop: 1, borderRadius: 5, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
-  text: { flex: 1, gap: Spacing.half },
+  text: { flex: 1, minWidth: 0, gap: Spacing.half },
   struck: { textDecorationLine: 'line-through' },
   meta: { flexDirection: 'row', flexWrap: 'wrap', columnGap: Spacing.three },
   ask: { flexDirection: 'row', alignItems: 'center', gap: Spacing.half, paddingTop: 1 },
+  holdingsToggle: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.one + 2,
+    marginTop: Spacing.one,
+    paddingHorizontal: Spacing.two + 2,
+    paddingVertical: Spacing.one,
+    borderRadius: Spacing.two,
+    borderWidth: 1,
+    maxWidth: '100%',
+  },
+  holdingsToggleText: { flexShrink: 1 },
+  holdingsDrawer: {
+    borderWidth: 1,
+    borderRadius: Spacing.three,
+    padding: Spacing.three,
+  },
+  holdingsDrawerIndented: { marginLeft: 20 + Spacing.three },
+  harvestGroups: { gap: Spacing.two },
+  harvestGroup: { gap: Spacing.one },
+  harvestGroupSpaced: { paddingTop: Spacing.three, borderTopWidth: StyleSheet.hairlineWidth },
+  harvestGroupHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
+  harvestGroupTitleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, flex: 1, minWidth: 0 },
+  harvestGroupDot: { width: 8, height: 8, borderRadius: 4 },
+  harvestRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.two,
+    paddingVertical: Spacing.two,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  harvestRowMain: { flex: 1, minWidth: 0, gap: 2 },
+  num: { minWidth: 84, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  showAllBtn: { alignSelf: 'flex-start', paddingTop: Spacing.half },
 });
