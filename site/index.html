@@ -207,6 +207,7 @@
   /* Feature rows */
   .feature { display: grid; gap: 28px; align-items: center; padding: 40px 0; }
   .feature + .feature { border-top: 1px solid var(--border); }
+  .shot-col { display: grid; gap: 20px; }
   @media (min-width: 900px) {
     .feature { grid-template-columns: 1.45fr 1fr; gap: 56px; padding: 52px 0; }
     .feature.flip { grid-template-columns: 1fr 1.45fr; }
@@ -544,7 +545,7 @@
   <section id="features" style="padding-bottom:16px">
     <div class="wrap center">
       <h2>What Meld covers</h2>
-      <p class="section-lede">Link your accounts once, and Meld syncs them every few hours so your daily spending, investments, retirement plan, and estate details stay current. All screenshots use Plaid's sandbox test bank, with sample data.</p>
+      <p class="section-lede">Link your accounts once, and Meld syncs them every few hours so your daily spending, investments, retirement plan, and estate details stay current. All screenshots use sample demo data or Plaid's sandbox test bank.</p>
       <nav class="feature-nav" aria-label="Feature areas">
         <a href="#everyday">Everyday money</a>
         <a href="#cash-investments">Cash &amp; investments</a>
@@ -730,20 +731,46 @@
         <div class="feature flip">
           <div class="shot-col">
             <div class="shot"><div class="stage">
-              <img src="images/tax.png" width="1192" height="1940" loading="lazy" alt="Tax tab: estimated 2026 federal and state tax, effective and marginal rates, interactive capital gains simulator, and proportional federal and California tax bracket charts with current and simulated bracket comparisons">
+              <img src="images/tax.png" width="1192" height="1940" loading="lazy" alt="Tax tab: estimated 2026 federal and state tax, effective and marginal rates, projected balance due from withholding, interactive capital gains simulator, and proportional federal and California tax bracket charts with current and simulated bracket comparisons">
               <span class="pin" data-n="1" style="left:21.8%;top:6.5%">1</span>
               <span class="pin" data-n="2" style="left:94.5%;top:34.5%">2</span>
               <span class="pin" data-n="3" style="left:60%;top:47.5%">3</span>
             </div></div>
           </div>
           <div class="copy">
-            <p class="kicker">Tax</p>
+            <p class="kicker">Tax · Brackets &amp; capital gains</p>
             <h3>Estimate this year's taxes and test capital gains</h3>
             <p>Get a ballpark estimate of this year's federal and state income tax across all 50 US states and DC using your income, trades, and accounts. It is built for straightforward W-2 and investment situations and does not handle complex returns.</p>
             <ol class="notes">
-              <li data-n="1"><span>See your projected tax bill alongside your effective and marginal rates, with a year-end action plan for moves that expire December 31.</span></li>
+              <li data-n="1"><span>See your projected tax bill, effective and marginal rates, and estimated balance due or refund from withholding at your current pace.</span></li>
               <li data-n="2"><span>Test taking extra long-term and short-term capital gains together to preview added federal, state, and NIIT tax before you sell.</span></li>
               <li data-n="3"><span>Follow how ordinary income and long-term gains stack across federal and state brackets, inspect bracket cutoffs, and compare current versus simulated amounts side by side.</span></li>
+            </ol>
+          </div>
+        </div>
+
+        <div class="feature">
+          <div class="shot-col">
+            <div class="shot"><div class="stage">
+              <img src="images/tax-breakdown.png" width="1192" height="715" loading="lazy" alt="Tax breakdown: side-by-side Income for 2026 grouped into ordinary income and long-term gains and qualified dividends, and How it adds up showing deductions, federal tax, NIIT, credits, and California tax with HSA add-back">
+              <span class="pin" data-n="1" style="left:24%;top:16%">1</span>
+              <span class="pin" data-n="2" style="left:67%;top:6.8%">2</span>
+            </div></div>
+            <div class="shot"><div class="stage">
+              <img src="images/tax-actions.png" width="1192" height="1478" loading="lazy" alt="Tax Action plan tab: 2026 year-end checklist with countdown, dated deadlines, estimated tax savings, Ask Meld shortcuts, and Holdings with losses for tax-loss harvesting">
+              <span class="pin" data-n="3" style="left:16.5%;top:12.5%">3</span>
+              <span class="pin" data-n="4" style="left:32%;top:95%">4</span>
+            </div></div>
+          </div>
+          <div class="copy">
+            <p class="kicker">Tax · Breakdown &amp; action plan</p>
+            <h3>Trace the math and act before year-end</h3>
+            <p>See every income stream and tax line side by side, then work through dated year-end moves priced off your own estimate.</p>
+            <ol class="notes">
+              <li data-n="1"><span>Ordinary income (wages, interest, short-term gains) and preferential long-term gains and qualified dividends are grouped separately so you can trace Federal AGI.</span></li>
+              <li data-n="2"><span>Follow deductions, ordinary and capital gains tax, NIIT, credits, and state rules—including HSA add-backs in nonconforming states like California.</span></li>
+              <li data-n="3"><span>Work through a dated year-end checklist with estimated savings for 401(k) and HSA room, Q4 estimated payments, and loss harvesting, and tap Ask to run the numbers with Ask Meld.</span></li>
+              <li data-n="4"><span>Spot taxable holdings with unrealized losses for tax-loss harvesting, with 30-day wash-sale checks across all your accounts.</span></li>
             </ol>
           </div>
         </div>

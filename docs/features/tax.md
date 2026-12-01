@@ -4,7 +4,7 @@
 
 Get a simple ballpark estimate of this year's (or last year's) US federal and state income tax across all 50 US states and DC, see where your income and capital gains land in federal and state brackets, test extra gains before you sell, and review common year-end planning checks.
 
-![Tax overview with headline rates, capital gains simulator, and federal and state bracket maps](../images/features/tax.png)
+![Tax overview with headline rates, projected balance due, capital gains simulator, and federal and state bracket maps](../images/features/tax.png)
 
 ## Where to find it
 
@@ -33,6 +33,8 @@ The **Tax brackets & capital gains** explorer shows how income stacks across fed
 - **Test capturing more gains:** Add simulated **Long-term (>1 yr)** and **Short-term (≤1 yr)** gains simultaneously (or use presets like **Fill 0% Fed**, **Before 3.8% NIIT**, or your current state bracket ceiling) to preview the live dollar/rate effect, plain-English explanations, and side-by-side **Current** vs. **With test** bracket comparison columns without changing your saved inputs.
 
 ## Income and gains
+
+![Tax income breakdown and How it adds up calculation showing ordinary vs. preferential income, deductions, NIIT, and state tax](../images/features/tax-breakdown.png)
 
 **Income** is strictly additive across your sources:
 
@@ -75,6 +77,8 @@ Treat Meld's figures as rough estimates rather than tax advice. Meld does **not*
 If any of these apply to your return, use dedicated tax software or a CPA.
 
 ## Common planning checks
+
+![Tax Action plan with dated year-end checklist, estimated savings, and Holdings with losses](../images/features/tax-actions.png)
 
 **Common planning checks** are simple rules for common W-2 and investment situations, each with an approximate tax impact—not personalized tax advice. They cover:
 

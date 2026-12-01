@@ -10,7 +10,7 @@ Download for Mac: [Apple silicon](https://github.com/meld-finance/meld/releases/
 
 ![Meld's Home screen: Ask Meld bar, net worth chart, cash and spending vitals, prioritized to-dos and upcoming bills](site/images/home.png)
 
-<sub>Screenshots use Plaid's sandbox test bank, not real data.</sub>
+<sub>Screenshots use sample demo data and Plaid's sandbox test bank, not real data.</sub>
 
 ## Why Meld
 
@@ -43,6 +43,10 @@ With Meld you link your accounts once and they sync automatically every few hour
   <tr>
     <td><img src="site/images/recurring.png" alt="Recurring: subscriptions, bills, and autopays checked as Covered"></td>
     <td><img src="site/images/retirement.png" alt="Retirement projection, on track, with life events and Social Security claiming options"></td>
+  </tr>
+  <tr>
+    <td><img src="site/images/tax.png" alt="Tax estimate with projected federal and state tax, interactive capital gains simulator, and proportional federal and state bracket maps"></td>
+    <td><img src="site/images/retirement-detailed.png" alt="Retirement Detailed view with estimated lifetime taxes, yearly cash flow drawdowns, withdrawal orders, and Roth conversions"></td>
   </tr>
 </table>
 
