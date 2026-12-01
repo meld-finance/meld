@@ -1,10 +1,12 @@
 import {
+  accountDisplayName,
   addDays,
   CASH_ETFS,
   CashSettings,
   daysBetween,
   DEFAULT_EMERGENCY_MONTHS,
   EMPTY_CASH_SETTINGS,
+  fromAccountRef,
   isCashSecurity,
   isMoneyMarketFund,
   isSweepSecurity,
@@ -119,7 +121,9 @@ export function isCashHolding(h: Pick<Holding, 'ticker' | 'securityType' | 'name
 // --- The plan --------------------------------------------------------------------------
 
 /** A position with whatever rate the data shows, before your settings apply. */
-export type DetectedPosition = Omit<CashPosition, 'earmarked' | 'apy' | 'apySource'> & {
+export type DetectedPosition = Omit<CashPosition, 'earmarked' | 'apy' | 'apySource' | 'accountOfficialName' | 'accountMask'> & {
+  accountOfficialName?: string | null;
+  accountMask?: string | null;
   apy: number | null;
   apySource: ApySource | null;
 };
@@ -145,6 +149,8 @@ export function buildCashPlan(input: CashInputs): CashPlan {
       const entered = settings.apyPercent[p.key];
       return {
         ...p,
+        accountOfficialName: p.accountOfficialName ?? null,
+        accountMask: p.accountMask ?? null,
         value: round2(p.value),
         apy: entered !== undefined ? entered / 100 : p.apy,
         apySource: entered !== undefined ? ('entered' as const) : p.apySource,
@@ -196,7 +202,8 @@ export function buildCashPlan(input: CashInputs): CashPlan {
       const movable = p.accountSubtype === 'checking' ? p.value - checkingBuffer : p.value;
       const gain = movable * (benchmarkApy - p.apy);
       if (movable < MIN_AMOUNT || gain < MIN_YEARLY_GAIN) continue;
-      const where = p.kind === 'bank' ? p.accountName : `${p.ticker ?? p.name ?? 'Cash'} in ${p.accountName}`;
+      const acct = accountDisplayName(fromAccountRef(p));
+      const where = p.kind === 'bank' ? acct : `${p.ticker ?? p.name ?? 'Cash'} in ${acct}`;
       lowYield.push({
         id: `low-yield:${p.key}`,
         kind: 'earn',
@@ -244,7 +251,7 @@ export function buildCashPlan(input: CashInputs): CashPlan {
   const idle = new Map<string, { name: string; value: number }>();
   for (const p of positions) {
     if (!p.taxAdvantaged || (p.kind === 'fund' && p.ticker && CASH_ETFS.has(p.ticker.toUpperCase()))) continue;
-    const a = idle.get(p.accountId) ?? { name: p.accountName, value: 0 };
+    const a = idle.get(p.accountId) ?? { name: accountDisplayName(fromAccountRef(p)), value: 0 };
     a.value += p.value;
     idle.set(p.accountId, a);
   }
@@ -264,7 +271,10 @@ export function buildCashPlan(input: CashInputs): CashPlan {
   // What Meld couldn't work out.
   const unknown = spendable.filter((p) => p.apy === null && p.value >= MIN_AMOUNT);
   if (unknown.length) {
-    const names = unknown.map((p) => (p.kind === 'bank' ? p.accountName : `${p.ticker ?? 'cash'} in ${p.accountName}`));
+    const names = unknown.map((p) => {
+      const acct = accountDisplayName(fromAccountRef(p));
+      return p.kind === 'bank' ? acct : `${p.ticker ?? 'cash'} in ${acct}`;
+    });
     suggestions.push({
       id: 'unknown-rate',
       kind: 'info',
@@ -468,7 +478,9 @@ export async function getCashPlan(
       kind: 'bank',
       accountId: a.id,
       accountName: a.name,
+      accountOfficialName: a.officialName,
       institutionName: a.institutionName,
+      accountMask: a.mask,
       accountSubtype: a.subtype,
       ticker: null,
       name: null,
@@ -509,7 +521,9 @@ export async function getCashPlan(
       kind: sweep ? 'sweep' : 'fund',
       accountId: h.accountId,
       accountName: h.accountName,
-      institutionName: account?.institutionName ?? null,
+      accountOfficialName: h.accountOfficialName,
+      institutionName: account?.institutionName ?? h.institutionName ?? null,
+      accountMask: h.accountMask,
       accountSubtype: h.accountSubtype,
       ticker: sweep ? null : h.ticker,
       name: h.name,

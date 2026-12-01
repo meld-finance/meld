@@ -42,7 +42,11 @@ export function Screen({ title, actions, children, scroll = true, refreshControl
   );
   const header = (title || actions) && (
     <View style={styles.header}>
-      {title && <ThemedText type="subtitle">{title}</ThemedText>}
+      {title && (
+        <ThemedText type="subtitle" style={styles.title}>
+          {title}
+        </ThemedText>
+      )}
       {actions && <View style={styles.actions}>{actions}</View>}
     </View>
   );
@@ -80,5 +84,6 @@ const styles = StyleSheet.create({
   },
   wide: { maxWidth: WideContentWidth },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.three },
-  actions: { flexDirection: 'row', gap: Spacing.two },
+  title: { flex: 1, flexShrink: 1, minWidth: 0 },
+  actions: { flexDirection: 'row', gap: Spacing.two, flexShrink: 0 },
 });

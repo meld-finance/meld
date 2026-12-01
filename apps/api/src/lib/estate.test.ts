@@ -72,6 +72,33 @@ describe('summarizeEstate', () => {
     expect(r.targets[0]).not.toHaveProperty('createdAt');
   });
 
+  it('includes institution and mask in estate issue titles for account targets', () => {
+    const ira = target({
+      name: 'Roth IRA',
+      institution: 'Fidelity',
+      subtype: 'roth',
+      mask: '6144',
+      category: 'retirement',
+      createdAt: '2025-01-01',
+    });
+    const checking = target({
+      name: 'Adv Plus Checking',
+      institution: 'Bank of America',
+      subtype: 'checking',
+      mask: '1234',
+      category: 'bank',
+    });
+    const trust = doc('revocable_trust', { name: 'Family Trust' });
+    const r = run({
+      targets: [ira, checking],
+      documents: [trust, doc('will'), doc('financial_poa'), doc('healthcare_directive')],
+    });
+    expect(r.issues.find((i) => i.id === `missing:${ira.id}`)?.title).toBe(
+      'Fidelity · Roth IRA ••6144 has no beneficiary recorded',
+    );
+    expect(r.issues.find((i) => i.id === 'probate')?.body).toContain('Bank of America · Adv Plus Checking ••1234');
+  });
+
   it('counts a trust as the beneficiary, and a designation with people as set up', () => {
     const trust = doc('revocable_trust', { name: 'Doe Family Trust' });
     const r = run({

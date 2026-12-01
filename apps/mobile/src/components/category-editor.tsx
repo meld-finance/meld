@@ -1,4 +1,4 @@
-import type { Transaction } from '@meld/shared';
+import { accountDisplayName, fromAccountRef, type Transaction } from '@meld/shared';
 import { Link } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
@@ -79,7 +79,7 @@ function EditorBody({ transaction, onClose }: { transaction: Transaction; onClos
       )}
       <ThemedText type="small" themeColor="textSecondary">
         {formatDate(transaction.date)} · {formatCurrency(Math.abs(transaction.amount), transaction.currency)} ·{' '}
-        {transaction.accountName}
+        {accountDisplayName(fromAccountRef(transaction))}
       </ThemedText>
       <ThemedText type="small" themeColor={transaction.categoryVerified ? 'positive' : 'textSecondary'}>
         {transaction.categoryVerified ? '✓ Category verified' : 'Not verified yet'}

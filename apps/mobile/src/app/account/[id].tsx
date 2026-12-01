@@ -1,5 +1,7 @@
 import {
+  accountTitle,
   estimatePayoff,
+  formatAccountSubtype,
   formatInvestmentSubtype,
   isLiabilityType,
   needsAccountSubtypeReview,
@@ -76,14 +78,14 @@ export default function AccountDetailScreen() {
   const owed = isLiabilityType(account.type);
   const needsSubtypeReview = needsAccountSubtypeReview(account);
   const displayedSubtype =
-    account.type === 'investment' ? formatInvestmentSubtype(account.subtype) : account.subtype;
+    account.type === 'investment' ? formatInvestmentSubtype(account.subtype) : formatAccountSubtype(account.subtype);
   const subtypeCard =
     account.type === 'investment' && !account.hidden ? (
       <SubtypeCard key={`${account.subtypeOverride ?? ''}:${account.plaidSubtype ?? ''}`} account={account} />
     ) : null;
 
   return (
-    <Screen title={account.name} actions={back}>
+    <Screen title={accountTitle(account)} actions={back}>
       <Card>
         <ThemedText type="small" themeColor="textSecondary">
           {[account.institutionName, displayedSubtype, account.mask && `••${account.mask}`].filter(Boolean).join(' · ')}

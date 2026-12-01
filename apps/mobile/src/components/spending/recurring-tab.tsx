@@ -2,6 +2,7 @@ import {
   accountDisplayName,
   AUTOPAY_AMOUNT_LABELS,
   CADENCE_LABELS,
+  fromAccountRef,
   type Account,
   type AutopayAmount,
   type AutopayHealth,
@@ -26,6 +27,7 @@ import { type Tip } from '@/components/info-tip';
 import { StatTile, TabHeading, TileRow } from '@/components/investments/common';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
+import { Tooltip } from '@/components/tooltip';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { formatCurrency, formatDate, formatWholeCurrency } from '@/lib/format';
@@ -240,21 +242,25 @@ function AutopayRow({ status: a, onEdit }: { status: AutopayStatus; onEdit: () =
               <ThemedText type="small" themeColor="textSecondary">
                 Before the due date, in {a.fundingName}:
               </ThemedText>
-              {a.before.map((o, i) => (
-                <View key={i} style={styles.beforeRow}>
-                  <ThemedText type="small" style={styles.beforeDate}>
-                    {formatDate(o.date)}
-                  </ThemedText>
-                  <ThemedText type="small" style={styles.grow} numberOfLines={1}>
-                    {o.name}
-                    {o.source === 'autopay' ? ' autopay' : ''}
-                  </ThemedText>
-                  <ThemedText type="small" themeColor={o.source === 'income' ? 'positive' : 'text'} style={styles.num}>
-                    {o.source === 'income' ? '+' : '−'}
-                    {formatCurrency(o.amount)}
-                  </ThemedText>
-                </View>
-              ))}
+              {a.before.map((o, i) => {
+                const line = `${o.name}${o.source === 'autopay' ? ' autopay' : ''}`;
+                return (
+                  <View key={i} style={styles.beforeRow}>
+                    <ThemedText type="small" style={styles.beforeDate}>
+                      {formatDate(o.date)}
+                    </ThemedText>
+                    <Tooltip text={line} style={styles.grow}>
+                      <ThemedText type="small" numberOfLines={2}>
+                        {line}
+                      </ThemedText>
+                    </Tooltip>
+                    <ThemedText type="small" themeColor={o.source === 'income' ? 'positive' : 'text'} style={styles.num}>
+                      {o.source === 'income' ? '+' : '−'}
+                      {formatCurrency(o.amount)}
+                    </ThemedText>
+                  </View>
+                );
+              })}
               {a.fundingBalance !== null && a.projectedAfter !== null && (
                 <ThemedText type="small" themeColor="textSecondary">
                   {formatCurrency(a.fundingBalance)} now → {formatCurrency(a.projectedAfter)} after this payment
@@ -371,9 +377,11 @@ function UpcomingCard({ items }: { items: UpcomingItem[] }) {
             <Icon name={u.kind === 'autopay' ? 'card' : u.kind === 'income' ? 'arrowDownRight' : 'repeat'} size={16} themeColor="textSecondary" />
             <View style={styles.grow}>
               <ThemedText numberOfLines={1}>{u.name}</ThemedText>
-              <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-                {u.accountName}
-              </ThemedText>
+              <Tooltip text={u.accountName}>
+                <ThemedText type="small" themeColor="textSecondary" numberOfLines={2}>
+                  {u.accountName}
+                </ThemedText>
+              </Tooltip>
             </View>
             <ThemedText themeColor={u.amount < 0 ? 'positive' : 'text'} style={styles.num}>
               {u.approximate ? '~' : ''}
@@ -420,11 +428,12 @@ function SeriesRow({ series: s }: { series: RecurringSeries }) {
   const save = useSaveRecurringOverride();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(s.name);
+  const accountLabel = accountDisplayName(fromAccountRef(s));
   const detail =
     s.status === 'active'
-      ? `${CADENCE_LABELS[s.cadence]} · ${s.accountName} · next ${formatDate(s.nextDate)}`
+      ? `${CADENCE_LABELS[s.cadence]} · ${accountLabel} · next ${formatDate(s.nextDate)}`
       : s.status === 'stopped'
-        ? `${CADENCE_LABELS[s.cadence]} · last charged ${formatDate(s.lastDate)}`
+        ? `${CADENCE_LABELS[s.cadence]} · ${accountLabel} · last charged ${formatDate(s.lastDate)}`
         : `${CADENCE_LABELS[s.cadence]} · marked not recurring`;
   return (
     <View style={[styles.series, { borderTopColor: theme.border }]}>
@@ -442,9 +451,11 @@ function SeriesRow({ series: s }: { series: RecurringSeries }) {
               </View>
             )}
           </View>
-          <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-            {detail}
-          </ThemedText>
+          <Tooltip text={detail}>
+            <ThemedText type="small" themeColor="textSecondary" numberOfLines={2}>
+              {detail}
+            </ThemedText>
+          </Tooltip>
         </View>
         <View style={styles.amounts}>
           <ThemedText style={styles.num}>

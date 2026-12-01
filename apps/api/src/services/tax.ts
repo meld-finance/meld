@@ -22,7 +22,7 @@ import {
 } from '@meld/shared';
 import { and, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { accounts, holdings, investmentTransactions, securities, taxSettings, transactions } from '../db/schema';
+import { accounts, holdings, institutions, investmentTransactions, securities, taxSettings, transactions } from '../db/schema';
 import { round2 } from '../lib/format';
 import { localDate } from '../lib/networth';
 import {
@@ -121,6 +121,9 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
       .select({
         id: accounts.id,
         name: accounts.name,
+        officialName: accounts.officialName,
+        institutionName: institutions.name,
+        mask: accounts.mask,
         type: accounts.type,
         subtype: effectiveAccountSubtype,
         subtypeOverride: accounts.subtypeOverride,
@@ -128,12 +131,19 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
         share: sql<number>`coalesce(${accounts.ownershipPercent}, 100)::float8 / 100`,
       })
       .from(accounts)
+      .leftJoin(institutions, eq(institutions.id, accounts.institutionId))
       .where(eq(accounts.hidden, false)),
   ]);
   const accountById = new Map(accountRows.map((a) => [a.id, a]));
   const unclearAccounts = accountRows
     .filter((a) => a.type === 'investment' && needsInvestmentSubtypeReview(a.subtype, a.subtypeOverride))
-    .map((a) => ({ id: a.id, name: a.name }));
+    .map((a) => ({
+      id: a.id,
+      name: a.name,
+      officialName: a.officialName,
+      institutionName: a.institutionName,
+      mask: a.mask,
+    }));
   const investmentIds = accountRows.filter((a) => a.type === 'investment').map((a) => a.id);
   const isTaxable = (id: string) => taxTreatment(accountById.get(id)?.subtype ?? null) === 'taxable';
 
@@ -322,8 +332,12 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
       const held = lots.reduce((sum, l) => sum + l.qty, 0);
       const recent = lots.filter((l) => l.date !== null && l.date > yearAgo).reduce((sum, l) => sum + l.qty, 0);
       const k = share(h.accountId);
+      const acct = accountById.get(h.accountId);
       return {
-        accountName: accountById.get(h.accountId)?.name ?? 'Account',
+        accountName: acct?.name ?? 'Account',
+        accountOfficialName: acct?.officialName ?? null,
+        institutionName: acct?.institutionName ?? null,
+        accountMask: acct?.mask ?? null,
         ticker: s?.ticker ?? null,
         name: s?.name ?? null,
         value: round2(h.value! * k),

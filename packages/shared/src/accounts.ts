@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { InvestmentSubtypeOverride, needsInvestmentSubtypeReview } from './account-subtypes';
+import { formatAccountSubtype, InvestmentSubtypeOverride, needsInvestmentSubtypeReview } from './account-subtypes';
 
 export const AccountType = z.enum([
   'depository',
@@ -69,17 +69,76 @@ export function isLiabilityType(type: AccountType): boolean {
   return type === 'credit' || type === 'loan' || type === 'mortgage';
 }
 
-/** Full human-readable account label: institution, official (or short) name, and last 4 digits. */
-export function accountDisplayName(a: {
+export type AccountLabelInput = {
   name: string;
   officialName?: string | null;
   institutionName?: string | null;
+  subtype?: string | null;
   mask?: string | null;
-}): string {
-  const base = a.officialName?.trim() || a.name.trim();
+};
+
+export type AccountRef = {
+  accountName: string;
+  accountOfficialName?: string | null;
+  institutionName?: string | null;
+  accountSubtype?: string | null;
+  accountMask?: string | null;
+};
+
+/** Adapts an API DTO's `account*` reference fields to `AccountLabelInput`. */
+export function fromAccountRef(r: AccountRef): AccountLabelInput {
+  return {
+    name: r.accountName,
+    officialName: r.accountOfficialName,
+    institutionName: r.institutionName,
+    subtype: r.accountSubtype,
+    mask: r.accountMask,
+  };
+}
+
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function isMaskOnly(text: string, mask?: string | null): boolean {
+  const t = text.trim();
+  if (!t) return true;
+  if (/^(?:[*•xX.]{2,}|#)\s*[-–—]?\s*[A-Za-z0-9]{2,6}$/.test(t)) return true;
+  if (/^\d{4,6}$/.test(t)) return true;
+  const m = mask?.trim();
+  if (m && new RegExp(`^[*•xX.#\\-–—\\s]*${escapeRegex(m)}$`, 'i').test(t)) return true;
+  return false;
+}
+
+function endsWithMask(text: string, mask: string): boolean {
+  const m = mask.trim();
+  if (!m) return false;
+  return new RegExp(`(?:^|[*•xX]{2,}|[-–—#]|\\.\\.\\.)\\s*${escapeRegex(m)}$`, 'i').test(text.trim());
+}
+
+/** Best descriptive name for an account, falling back from officialName → name → formatted subtype when Plaid puts just a mask in the name. */
+export function accountTitle(a: AccountLabelInput): string {
+  const official = a.officialName?.trim() ?? '';
+  const short = a.name.trim();
+  const mask = a.mask?.trim();
+  if (official && !isMaskOnly(official, mask)) return official;
+  if (short && !isMaskOnly(short, mask)) return short;
+  const sub = formatAccountSubtype(a.subtype ?? null);
+  if (sub) return sub;
+  return official || short || (mask ? `••${mask}` : 'Account');
+}
+
+/** Full human-readable account label: institution, official (or short) name, and last 4 digits. */
+export function accountDisplayName(a: AccountLabelInput): string {
+  const title = accountTitle(a);
   const inst = a.institutionName?.trim();
-  const withInst = inst && !base.toLowerCase().includes(inst.toLowerCase()) ? `${inst} · ${base}` : base;
-  return a.mask ? `${withInst} ••${a.mask}` : withInst;
+  const mask = a.mask?.trim();
+  if (isMaskOnly(title, mask)) {
+    const tail = mask ? `••${mask}` : title;
+    return inst ? `${inst} · ${tail}` : tail;
+  }
+  const withInst = inst && !title.toLowerCase().includes(inst.toLowerCase()) ? `${inst} · ${title}` : title;
+  return mask && !endsWithMask(withInst, mask) ? `${withInst} ••${mask}` : withInst;
 }
 
 /** Shared validator for sensitive account or policy numbers stored encrypted and masked in the UI. */

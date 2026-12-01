@@ -4,6 +4,9 @@ export const Transaction = z.object({
   id: z.string().uuid(),
   accountId: z.string().uuid(),
   accountName: z.string(),
+  accountOfficialName: z.string().nullable().default(null),
+  institutionName: z.string().nullable().default(null),
+  accountMask: z.string().nullable().default(null),
   /** Plaid convention: positive = money out, negative = money in. */
   amount: z.number(),
   currency: z.string(),

@@ -170,6 +170,9 @@ export type StateTax = z.infer<typeof StateTax>;
 
 export const HarvestCandidate = z.object({
   accountName: z.string(),
+  accountOfficialName: z.string().nullable().default(null),
+  institutionName: z.string().nullable().default(null),
+  accountMask: z.string().nullable().default(null),
   ticker: z.string().nullable(),
   name: z.string().nullable(),
   value: z.number(),
@@ -281,7 +284,17 @@ export const TaxPlan = z.object({
     profileSelfEmployment: z.number().nullable(),
   }),
   /** Visible investment accounts whose Plaid subtype is unclear and not yet overridden. */
-  unclearAccounts: z.array(z.object({ id: z.string().uuid(), name: z.string() })).default([]),
+  unclearAccounts: z
+    .array(
+      z.object({
+        id: z.string().uuid(),
+        name: z.string(),
+        officialName: z.string().nullable().default(null),
+        institutionName: z.string().nullable().default(null),
+        mask: z.string().nullable().default(null),
+      }),
+    )
+    .default([]),
   income: TaxIncome.nullable(),
   federal: FederalTax.nullable(),
   state: StateTax.nullable(),

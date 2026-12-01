@@ -1,9 +1,10 @@
-import { addDays, daysBetween, type Alert, type AlertList, type AlertSettings, type AlertSeverity, type AlertType } from '@meld/shared';
+import { accountDisplayName, addDays, daysBetween, fromAccountRef, type Alert, type AlertList, type AlertSettings, type AlertSeverity, type AlertType } from '@meld/shared';
 import { and, desc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { accounts, alerts, institutions, plaidItems, transactions } from '../db/schema';
 import { dollars } from '../lib/format';
 import { localDate } from '../lib/networth';
+import { effectiveAccountSubtype } from './accounts';
 import { getAlertSettings } from './alert-settings';
 import { getEstateSummary } from './estate';
 import { getAutopayStatuses, getRecurringSeries } from './recurring';
@@ -62,19 +63,30 @@ export async function alertCandidates(db: Db, settings: AlertSettings, today = l
   const minimums = Object.entries(settings.lowBalance);
   if (minimums.length) {
     const rows = await db
-      .select({ id: accounts.id, name: accounts.name, current: accounts.currentBalance, available: accounts.availableBalance })
+      .select({
+        id: accounts.id,
+        name: accounts.name,
+        officialName: accounts.officialName,
+        institutionName: institutions.name,
+        mask: accounts.mask,
+        subtype: effectiveAccountSubtype,
+        current: accounts.currentBalance,
+        available: accounts.availableBalance,
+      })
       .from(accounts)
+      .leftJoin(institutions, eq(institutions.id, accounts.institutionId))
       .where(and(inArray(accounts.id, minimums.map(([id]) => id)), eq(accounts.hidden, false)));
     for (const r of rows) {
       const min = settings.lowBalance[r.id]!;
       const balance = r.available ?? r.current;
       if (balance === null || balance >= min) continue;
+      const label = accountDisplayName(r);
       out.push({
         type: 'low_balance',
         severity: 'warning',
         key: `low:${r.id}`,
-        title: `${r.name} is below ${dollars(min)}`,
-        body: `${r.name} has ${exactDollars(balance)}, under the ${dollars(min)} you want to keep in it.`,
+        title: `${label} is below ${dollars(min)}`,
+        body: `${label} has ${exactDollars(balance)}, under the ${dollars(min)} you want to keep in it.`,
         href: `/account/${r.id}`,
       });
     }
@@ -108,12 +120,17 @@ export async function alertCandidates(db: Db, settings: AlertSettings, today = l
         id: transactions.id,
         accountId: transactions.accountId,
         accountName: accounts.name,
+        accountOfficialName: accounts.officialName,
+        institutionName: institutions.name,
+        accountMask: accounts.mask,
+        accountSubtype: effectiveAccountSubtype,
         date: transactions.date,
         amount: transactions.amount,
         name: sql<string>`coalesce(${transactions.merchantName}, ${transactions.name})`,
       })
       .from(transactions)
       .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+      .leftJoin(institutions, eq(institutions.id, accounts.institutionId))
       .where(
         and(
           countsTowardCashflow,
@@ -128,7 +145,7 @@ export async function alertCandidates(db: Db, settings: AlertSettings, today = l
         severity: 'warning',
         key: `large:${t.id}`,
         title: `${exactDollars(t.amount)} at ${t.name}`,
-        body: `${t.accountName} was charged ${exactDollars(t.amount)} at ${t.name} on ${shortDate(t.date)}.`,
+        body: `${accountDisplayName(fromAccountRef(t))} was charged ${exactDollars(t.amount)} at ${t.name} on ${shortDate(t.date)}.`,
         href: `/account/${t.accountId}`,
       });
     }
@@ -155,7 +172,7 @@ export async function alertCandidates(db: Db, settings: AlertSettings, today = l
         severity: 'info',
         key: `new:${s.key}`,
         title: `New recurring charge: ${s.name}`,
-        body: `${s.name} has charged ${s.accountName} ${s.occurrences} times since ${shortDate(s.firstDate)}, about ${exactDollars(s.amount)} each time. If you didn’t sign up for it, look into it.`,
+        body: `${s.name} has charged ${accountDisplayName(fromAccountRef(s))} ${s.occurrences} times since ${shortDate(s.firstDate)}, about ${exactDollars(s.amount)} each time. If you didn’t sign up for it, look into it.`,
         href: '/spending?tab=recurring',
       });
     }
@@ -169,7 +186,11 @@ async function estateCandidates(db: Db, today: string): Promise<AlertCandidate[]
   const estate = await getEstateSummary(db, today);
   const missing = estate.targets.filter((t) => t.status === 'missing');
   if (missing.length) {
-    const names = missing.map((t) => t.name);
+    const names = missing.map((t) =>
+      t.kind === 'account'
+        ? accountDisplayName({ name: t.name, institutionName: t.institution, subtype: t.subtype, mask: t.mask })
+        : t.name,
+    );
     out.push({
       type: 'estate',
       severity: 'info',

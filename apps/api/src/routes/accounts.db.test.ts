@@ -119,7 +119,9 @@ describe.skipIf(!testDatabaseUrl)('account subtype overrides (Postgres)', () => 
 
     // Before override: unclear 'other' subtype shows as unknown/taxable and flags unclearAccounts.
     const taxBefore = (await app.inject({ method: 'GET', url: `/tax?year=${year}`, headers })).json<TaxPlan>();
-    expect(taxBefore.unclearAccounts).toEqual([{ id: invId, name: 'Employer Plan' }]);
+    expect(taxBefore.unclearAccounts).toEqual([
+      { id: invId, name: 'Employer Plan', officialName: null, institutionName: null, mask: null },
+    ]);
     expect(taxBefore.detected.k457bAccounts).toBe(0);
 
     const retBefore = (await app.inject({ method: 'GET', url: '/retirement', headers })).json<RetirementSummary>();

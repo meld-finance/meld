@@ -121,8 +121,71 @@ describe('computePerformance', () => {
       ['Brokerage', 900],
       ['Joint', 900],
     ]);
-    expect(p.limitedHistory).toEqual([{ accountName: 'Joint', since: null }]);
+    expect(p.limitedHistory).toEqual([
+      {
+        accountName: 'Joint',
+        accountOfficialName: null,
+        institutionName: null,
+        accountMask: null,
+        accountSubtype: null,
+        since: null,
+      },
+    ]);
     expect(p.periods.map((x) => x.key)).toEqual(['1m', '3m', 'ytd', 'all', '2025']);
+  });
+
+  it('propagates institution, officialName, mask, and subtype to byAccount and limitedHistory', () => {
+    const p = computePerformance(
+      input({
+        accounts: [
+          {
+            id: A,
+            name: 'Brokerage',
+            officialName: 'Individual Brokerage',
+            institutionName: 'Vanguard',
+            mask: '1111',
+            subtype: 'brokerage',
+            share: 1,
+            balance: 1000,
+          },
+          {
+            id: B,
+            name: '****9988',
+            officialName: 'Individual Brokerage',
+            institutionName: 'Fidelity',
+            mask: '9988',
+            subtype: 'brokerage',
+            share: 1,
+            balance: 2000,
+          },
+        ],
+        holdings: [
+          { accountId: A, securityId: 'fund', quantity: 10, price: 100, value: 1000 },
+          { accountId: B, securityId: 'fund', quantity: 20, price: 100, value: 2000 },
+        ],
+        transactions: [txn({ accountId: A, date: '2025-10-01', type: 'cash', subtype: 'interest', amount: 0 })],
+        snapshots: [{ date: '2026-03-30', balances: { [A]: 1010, [B]: 1005 } }],
+      }),
+    );
+    const ytd = p.periods.find((x) => x.key === 'ytd')!;
+    expect(ytd.byAccount.find((a) => a.accountId === B)).toMatchObject({
+      accountId: B,
+      accountName: '****9988',
+      accountOfficialName: 'Individual Brokerage',
+      institutionName: 'Fidelity',
+      accountMask: '9988',
+      accountSubtype: 'brokerage',
+    });
+    expect(p.limitedHistory).toEqual([
+      {
+        accountName: '****9988',
+        accountOfficialName: 'Individual Brokerage',
+        institutionName: 'Fidelity',
+        accountMask: '9988',
+        accountSubtype: 'brokerage',
+        since: null,
+      },
+    ]);
   });
 
   it('treats $0-cash share arrivals (RSU vests) as inflows rather than market gains, without affecting splits or dividends', () => {

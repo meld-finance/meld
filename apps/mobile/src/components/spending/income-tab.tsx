@@ -1,5 +1,8 @@
 import {
+  accountDisplayName,
+  accountTitle,
   formatInvestmentSubtype,
+  fromAccountRef,
   householdGrossIncome,
   type IncomeBucketTotals,
   type IncomeSummary,
@@ -26,6 +29,7 @@ import { Field, Input, Row } from '@/components/form-fields';
 import { StatTile, TabHeading, TileRow } from '@/components/investments/common';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
+import { Tooltip } from '@/components/tooltip';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { periodFor, today, type PeriodMode } from '@/lib/cashflow';
@@ -639,16 +643,20 @@ function BucketCard({
           </View>
           {accounts.map((a) => {
             const interest = a.bankInterest + a.settlementInterest + a.bondInterest;
+            const ref = fromAccountRef(a);
+            const subtitleText = [a.institutionName, formatAccountKind(a), a.accountMask && `••${a.accountMask}`]
+              .filter(Boolean)
+              .join(' · ');
             return (
               <View key={a.accountId} style={[styles.accountRow, { borderTopColor: theme.border }]}>
-                <View style={styles.grow}>
-                  <ThemedText type="small" numberOfLines={1}>
-                    {a.accountName}
+                <Tooltip text={accountDisplayName(ref)} style={styles.grow}>
+                  <ThemedText type="small" numberOfLines={2}>
+                    {accountTitle(ref)}
                   </ThemedText>
-                  <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-                    {formatAccountKind(a)}
+                  <ThemedText type="small" themeColor="textSecondary" numberOfLines={2}>
+                    {subtitleText}
                   </ThemedText>
-                </View>
+                </Tooltip>
                 <ThemedText type="small" style={styles.tableNumInterest}>
                   {formatWholeCurrency(interest)}
                 </ThemedText>

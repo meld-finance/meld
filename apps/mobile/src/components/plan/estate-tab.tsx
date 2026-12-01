@@ -1,4 +1,5 @@
 import {
+  accountDisplayName,
   ESTATE_CATEGORY_LABELS,
   ESTATE_DOCUMENT_LABELS,
   ESTATE_METHOD_LABELS,
@@ -19,6 +20,7 @@ import { InfoTip } from '@/components/info-tip';
 import { ContactsCard } from '@/components/plan/estate-contacts';
 import { ESTATE_TIPS, estateTodoTip } from '@/components/plan/estate-tips';
 import { ThemedText } from '@/components/themed-text';
+import { Tooltip } from '@/components/tooltip';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDate, formatRelativeTime, formatWholeCurrency, plural } from '@/lib/format';
@@ -216,6 +218,16 @@ function TargetRow({ target: t, hasTrust, reserveTipSlot }: { target: EstateTarg
   const theme = useTheme();
   const needsWork = t.status === 'missing' || t.status === 'review';
   const tip = estateTodoTip(t, hasTrust);
+  const fullName =
+    t.kind === 'account'
+      ? accountDisplayName({
+          name: t.name,
+          institutionName: t.institution,
+          subtype: t.subtype,
+          mask: t.mask,
+        })
+      : t.name;
+  const description = describe(t);
   return (
     <View style={styles.rowWrap}>
       <Pressable
@@ -227,10 +239,14 @@ function TargetRow({ target: t, hasTrust, reserveTipSlot }: { target: EstateTarg
         ]}>
         <Mark done={!needsWork} />
         <View style={styles.shrink}>
-          <ThemedText numberOfLines={1}>{t.name}</ThemedText>
-          <ThemedText type="small" themeColor="textSecondary" numberOfLines={2}>
-            {describe(t)}
-          </ThemedText>
+          <Tooltip text={fullName}>
+            <ThemedText numberOfLines={2}>{t.name}</ThemedText>
+          </Tooltip>
+          <Tooltip text={description}>
+            <ThemedText type="small" themeColor="textSecondary" numberOfLines={2}>
+              {description}
+            </ThemedText>
+          </Tooltip>
           {t.todo && (
             <ThemedText type="small" themeColor={t.status === 'missing' ? 'negative' : needsWork ? 'warning' : 'textSecondary'}>
               {t.todo}

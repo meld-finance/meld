@@ -10,10 +10,11 @@ import {
 } from '@meld/shared';
 import { and, asc, eq, gte, inArray, lt, or, sql, type SQL } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { accounts, balanceSnapshots, holdings, investmentTransactions, priceHistory, securities } from '../db/schema';
+import { accounts, balanceSnapshots, holdings, institutions, investmentTransactions, priceHistory, securities } from '../db/schema';
 import { pushMap, round2 } from '../lib/format';
 import { localDate } from '../lib/networth';
 import { fetchYahooCloses, type FetchCloses, type PriceRefreshMode } from '../lib/prices';
+import { effectiveAccountSubtype } from './accounts';
 
 /** Plaid keeps about two years of investment transactions. */
 const HISTORY_YEARS = 2;
@@ -34,6 +35,10 @@ export type PerfSecurity = { id: string; ticker: string | null; name: string | n
 export type PerfAccount = {
   id: string;
   name: string;
+  officialName?: string | null;
+  institutionName?: string | null;
+  mask?: string | null;
+  subtype?: string | null;
   /** Your ownership share, 0–1. */
   share: number;
   /** The institution's balance today (whole account), or null. */
@@ -321,7 +326,15 @@ export function computePerformance(input: PerformanceInput): InvestmentPerforman
       ...t,
       annualized: t.return !== null && span >= 365 ? (1 + t.return) ** (365 / span) - 1 : null,
       byAccount: accountSeries
-        .map(({ account, series, index }) => ({ accountId: account.id, accountName: account.name, ...totals(series, index, s, e) }))
+        .map(({ account, series, index }) => ({
+          accountId: account.id,
+          accountName: account.name,
+          accountOfficialName: account.officialName ?? null,
+          institutionName: account.institutionName ?? null,
+          accountMask: account.mask ?? null,
+          accountSubtype: account.subtype ?? null,
+          ...totals(series, index, s, e),
+        }))
         .filter((a) => a.startValue || a.endValue || a.contributions || a.withdrawals)
         .sort((a, b) => b.endValue - a.endValue),
     };
@@ -362,7 +375,14 @@ export function computePerformance(input: PerformanceInput): InvestmentPerforman
         const since = firstTxn.get(account.id);
         return series.value.some((v) => v > MIN_BASE) && (!since || daysBetween(from, since) > LATE_HISTORY_DAYS);
       })
-      .map(({ account }) => ({ accountName: account.name, since: firstTxn.get(account.id) ?? null })),
+      .map(({ account }) => ({
+        accountName: account.name,
+        accountOfficialName: account.officialName ?? null,
+        institutionName: account.institutionName ?? null,
+        accountMask: account.mask ?? null,
+        accountSubtype: account.subtype ?? null,
+        since: firstTxn.get(account.id) ?? null,
+      })),
   };
 }
 
@@ -460,10 +480,15 @@ export async function getInvestmentPerformance(
     .select({
       id: accounts.id,
       name: accounts.name,
+      officialName: accounts.officialName,
+      institutionName: institutions.name,
+      mask: accounts.mask,
+      subtype: effectiveAccountSubtype,
       ownershipPercent: accounts.ownershipPercent,
       balance: accounts.currentBalance,
     })
     .from(accounts)
+    .leftJoin(institutions, eq(institutions.id, accounts.institutionId))
     .where(and(eq(accounts.hidden, false), eq(accounts.type, 'investment')));
   const ids = accountRows.map((a) => a.id);
   if (!ids.length) {
@@ -504,7 +529,16 @@ export async function getInvestmentPerformance(
 
   return computePerformance({
     today,
-    accounts: accountRows.map((a) => ({ id: a.id, name: a.name, share: (a.ownershipPercent ?? 100) / 100, balance: a.balance })),
+    accounts: accountRows.map((a) => ({
+      id: a.id,
+      name: a.name,
+      officialName: a.officialName,
+      institutionName: a.institutionName,
+      mask: a.mask,
+      subtype: a.subtype,
+      share: (a.ownershipPercent ?? 100) / 100,
+      balance: a.balance,
+    })),
     securities: new Map(securityRows.map((s) => [s.id, s])),
     holdings: holdingRows,
     transactions: txnRows,

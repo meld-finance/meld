@@ -16,6 +16,10 @@ Meld pulls balances, transactions, investments and loans through [Plaid](https:/
 
 Use **Accounts → Link account**. Accounts and balances sync immediately; transaction history (up to 2 years) arrives over the next minute or so and is fetched automatically. Every linked connection also re-syncs every 6 hours while the API is running, or on demand with **Refresh**.
 
+### Account labels
+
+Across balances, transactions, investments, cash, bills, and planning views, Meld displays the institution name alongside the account name and last 4 digits. When a bank reports only a masked number in the short name (such as `****1234`), Meld uses the official account name or account type instead so accounts remain recognizable. In compact tables and dropdowns, long names wrap or reveal the full bank and account label on hover.
+
 ### Account types & overrides
 
 For investment accounts, Meld uses Plaid's reported account subtype—such as 401(k), 403(b), 457(b), Roth 401(k), Traditional/Roth IRA, HSA, 529, or brokerage—to sort accounts in Retirement, Tax, and Estate.

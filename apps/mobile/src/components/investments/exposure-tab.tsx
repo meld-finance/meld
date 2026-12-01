@@ -1,4 +1,13 @@
-import { lookThrough, normalizeWeights, positionsBySecurity, type EquityTickerBreakdown, type Holding, type InvestmentsSummary, type Sector } from '@meld/shared';
+import {
+  accountDisplayName,
+  lookThrough,
+  normalizeWeights,
+  positionsBySecurity,
+  type EquityTickerBreakdown,
+  type Holding,
+  type InvestmentsSummary,
+  type Sector,
+} from '@meld/shared';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
@@ -231,7 +240,10 @@ export function ExposureTab({ data }: { data: InvestmentsSummary }) {
                 accessibilityLabel="Account"
                 value={account}
                 onChange={setAccount}
-                options={[{ value: ALL, label: 'Total portfolio' }, ...data.accounts.map((a) => ({ value: a.id, label: a.name }))]}
+                options={[
+                  { value: ALL, label: 'Total portfolio' },
+                  ...data.accounts.map((a) => ({ value: a.id, label: accountDisplayName(a) })),
+                ]}
               />
             </View>
           }>

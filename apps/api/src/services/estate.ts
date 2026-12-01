@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   accountEstateCategory,
+  accountTitle,
   assetEstateCategory,
   EMPTY_ESTATE_SETTINGS,
   EstateSettings,
@@ -247,7 +248,7 @@ async function loadTargets(db: Db, today: string): Promise<TargetDraft[]> {
       return {
         kind: 'account',
         id: a.id,
-        name: a.name,
+        name: accountTitle(a),
         detail: [a.institutionName, subtype, a.mask && `••${a.mask}`].filter(Boolean).join(' · '),
         institution: a.institutionName ?? null,
         subtype,

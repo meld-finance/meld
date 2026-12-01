@@ -20,7 +20,7 @@ import {
 import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { AIProvider } from '../ai/provider';
 import type { Db } from '../db/client';
-import { accounts, balanceSnapshots, holdings, investmentTransactions, securities } from '../db/schema';
+import { accounts, balanceSnapshots, holdings, institutions, investmentTransactions, securities } from '../db/schema';
 import { round2 } from '../lib/format';
 import { localDate } from '../lib/networth';
 import { effectiveAccountSubtype, listAccounts, listHoldings, unvestedAmountsByAccount, unvestedHoldingAmount } from './accounts';
@@ -127,11 +127,14 @@ export async function getInvestmentsSummary(db: Db, ai: AIProvider | null, today
     .map(([id, value]) => {
       // Holdings in a non-investment account (rare) still list, under their own account name.
       const a = accountById.get(id);
-      const subtype = a ? a.subtype : owned.find((h) => h.accountId === id)!.accountSubtype;
+      const h = owned.find((x) => x.accountId === id);
+      const subtype = a ? a.subtype : h!.accountSubtype;
       return {
         id,
-        name: a?.name ?? owned.find((h) => h.accountId === id)!.accountName,
-        institutionName: a?.institutionName ?? null,
+        name: a?.name ?? h!.accountName,
+        officialName: a?.officialName ?? h?.accountOfficialName ?? null,
+        institutionName: a?.institutionName ?? h?.institutionName ?? null,
+        mask: a?.mask ?? h?.accountMask ?? null,
         subtype,
         taxTreatment: taxTreatment(subtype),
         value: round2(value),
@@ -225,6 +228,9 @@ export function fetchInvestmentIncomeRows(db: Db, dateFilter: SQL) {
     .select({
       accountId: accounts.id,
       accountName: accounts.name,
+      accountOfficialName: accounts.officialName,
+      institutionName: institutions.name,
+      accountMask: accounts.mask,
       accountSubtype: effectiveAccountSubtype,
       securityId: investmentTransactions.securityId,
       ticker: securities.tickerSymbol,
@@ -237,6 +243,7 @@ export function fetchInvestmentIncomeRows(db: Db, dateFilter: SQL) {
     })
     .from(investmentTransactions)
     .innerJoin(accounts, eq(accounts.id, investmentTransactions.accountId))
+    .leftJoin(institutions, eq(institutions.id, accounts.institutionId))
     .leftJoin(securities, eq(securities.id, investmentTransactions.securityId))
     .where(
       and(
@@ -297,7 +304,18 @@ export async function getInvestmentIncome(db: Db, today = localDate()): Promise<
   const previousYtd = zero();
   const trailing12 = zero();
   const byMonth = new Map(months.map((m) => [m, zero()]));
-  const byAccount = new Map<string, IncomeTotals & { accountId: string; accountName: string; taxTreatment: TaxTreatment }>();
+  const byAccount = new Map<
+    string,
+    IncomeTotals & {
+      accountId: string;
+      accountName: string;
+      accountOfficialName: string | null;
+      institutionName: string | null;
+      accountMask: string | null;
+      accountSubtype: string | null;
+      taxTreatment: TaxTreatment;
+    }
+  >();
   const byHolding = new Map<string, { accountId: string; securityId: string; income: number }>();
 
   for (const r of rows) {
@@ -326,6 +344,10 @@ export async function getInvestmentIncome(db: Db, today = localDate()): Promise<
         account = {
           accountId: r.accountId,
           accountName: r.accountName,
+          accountOfficialName: r.accountOfficialName,
+          institutionName: r.institutionName,
+          accountMask: r.accountMask,
+          accountSubtype: r.accountSubtype,
           taxTreatment: taxTreatment(r.accountSubtype),
           ...zero(),
         };

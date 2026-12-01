@@ -93,6 +93,9 @@ export const Holding = z.object({
   accountId: z.string().uuid(),
   securityId: z.string().uuid(),
   accountName: z.string(),
+  accountOfficialName: z.string().nullable().default(null),
+  institutionName: z.string().nullable().default(null),
+  accountMask: z.string().nullable().default(null),
   accountSubtype: z.string().nullable(),
   taxTreatment: TaxTreatment,
   ticker: z.string().nullable(),
@@ -125,7 +128,9 @@ export type AccountDetail = z.infer<typeof AccountDetail>;
 export const InvestmentAccount = z.object({
   id: z.string().uuid(),
   name: z.string(),
+  officialName: z.string().nullable().default(null),
   institutionName: z.string().nullable(),
+  mask: z.string().nullable().default(null),
   subtype: z.string().nullable(),
   taxTreatment: TaxTreatment,
   /** Sum of the account's holdings (your share). */
@@ -256,7 +261,17 @@ export const InvestmentIncome = z.object({
   /** The last 24 months including this one, oldest first. */
   months: z.array(IncomeTotals.extend({ month: Month })),
   /** Year to date, largest first. */
-  byAccount: z.array(IncomeTotals.extend({ accountId: z.string().uuid(), accountName: z.string(), taxTreatment: TaxTreatment })),
+  byAccount: z.array(
+    IncomeTotals.extend({
+      accountId: z.string().uuid(),
+      accountName: z.string(),
+      accountOfficialName: z.string().nullable().default(null),
+      institutionName: z.string().nullable().default(null),
+      accountMask: z.string().nullable().default(null),
+      accountSubtype: z.string().nullable().default(null),
+      taxTreatment: TaxTreatment,
+    }),
+  ),
   /**
    * Dividends and interest per security in each account over the last 12 months, scaled to a year
    * when the account's transactions start later than that. Only securities that paid something.
@@ -298,7 +313,16 @@ export const PerformancePeriod = PerformanceTotals.extend({
   end: z.string(),
   /** The return as a yearly rate; null for stretches under a year. */
   annualized: z.number().nullable(),
-  byAccount: z.array(PerformanceTotals.extend({ accountId: z.string().uuid(), accountName: z.string() })),
+  byAccount: z.array(
+    PerformanceTotals.extend({
+      accountId: z.string().uuid(),
+      accountName: z.string(),
+      accountOfficialName: z.string().nullable().default(null),
+      institutionName: z.string().nullable().default(null),
+      accountMask: z.string().nullable().default(null),
+      accountSubtype: z.string().nullable().default(null),
+    }),
+  ),
 });
 export type PerformancePeriod = z.infer<typeof PerformancePeriod>;
 
@@ -323,6 +347,15 @@ export const InvestmentPerformance = z.object({
   /** Holdings with no market price history, valued from prices in their own transactions instead. */
   approximated: z.array(z.string()),
   /** Accounts whose transactions start well after the rest (or never do); earlier values assume no trades or deposits. */
-  limitedHistory: z.array(z.object({ accountName: z.string(), since: z.string().nullable() })),
+  limitedHistory: z.array(
+    z.object({
+      accountName: z.string(),
+      accountOfficialName: z.string().nullable().default(null),
+      institutionName: z.string().nullable().default(null),
+      accountMask: z.string().nullable().default(null),
+      accountSubtype: z.string().nullable().default(null),
+      since: z.string().nullable(),
+    }),
+  ),
 });
 export type InvestmentPerformance = z.infer<typeof InvestmentPerformance>;

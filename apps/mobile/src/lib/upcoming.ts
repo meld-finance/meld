@@ -1,4 +1,5 @@
 import {
+  accountDisplayName,
   addMonths,
   isDisabilityPolicy,
   isLapsed,
@@ -67,7 +68,13 @@ export function upcomingPayments(
       (l): UpcomingPayment => ({
         key: `loan-${l.accountId}`,
         label: LIABILITY_LABELS[l.kind],
-        detail: l.accountName,
+        detail: accountDisplayName({
+          name: l.accountName,
+          officialName: l.accountOfficialName,
+          institutionName: l.institutionName,
+          subtype: l.kind === 'credit' ? 'credit card' : l.kind === 'line_of_credit' ? 'line of credit' : l.kind,
+          mask: l.accountMask,
+        }),
         amount: l.minimumPayment,
         dueDate: l.nextPaymentDueDate!,
         icon: l.kind === 'mortgage' ? 'home' : l.kind === 'credit' ? 'card' : 'bank',

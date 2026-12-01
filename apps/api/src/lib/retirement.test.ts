@@ -298,7 +298,7 @@ describe('resolvePlan', () => {
       { value: 9_000, included: false },
     ],
     properties: [{ id: RENTAL, name: 'Rental', address: null, value: 500_000 }],
-    mortgages: [{ id: LOAN, name: 'Mortgage', institutionName: null, balance: 200_000, interestRatePct: null, monthlyPayment: null }],
+    mortgages: [{ id: LOAN, name: 'Mortgage', officialName: null, institutionName: null, mask: null, balance: 200_000, interestRatePct: null, monthlyPayment: null }],
   } as Parameters<typeof resolvePlan>[1];
 
   it('fills defaults and counts only included accounts plus other savings', () => {
@@ -458,7 +458,9 @@ describe('withPlan', () => {
   const account = (id: string, excludedReason: RetirementAccount['excludedReason']): RetirementAccount => ({
     id,
     name: id,
+    officialName: null,
     institutionName: null,
+    mask: null,
     subtype: excludedReason === 'education' ? '529' : '401k',
     plaidSubtype: null,
     subtypeOverride: null,
@@ -657,7 +659,9 @@ describe('staggered partner retirement', () => {
       {
         id: '00000000-0000-4000-8000-000000000010',
         name: '401k',
+        officialName: null,
         institutionName: null,
+        mask: null,
         subtype: '401k',
         plaidSubtype: null,
         subtypeOverride: null,
@@ -1115,7 +1119,9 @@ describe('retirementLevers', () => {
         {
           id: '00000000-0000-4000-8000-000000000010',
           name: '401k',
+          officialName: null,
           institutionName: null,
+          mask: null,
           subtype: '401k',
           plaidSubtype: null,
           subtypeOverride: null,
@@ -1217,7 +1223,9 @@ describe('Detailed mode (3-bucket tax-aware retirement engine)', () => {
   const acct = (id: string, subtype: string, value: number): RetirementAccount => ({
     id,
     name: subtype,
+    officialName: null,
     institutionName: 'Vanguard',
+    mask: null,
     subtype,
     plaidSubtype: null,
     subtypeOverride: null,

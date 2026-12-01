@@ -1,6 +1,16 @@
-import { DEFAULT_EMERGENCY_MONTHS, type CashPlan, type CashPosition, type CashSettings, type CashSuggestion } from '@meld/shared';
+import {
+  accountDisplayName,
+  accountTitle,
+  DEFAULT_EMERGENCY_MONTHS,
+  formatAccountSubtype,
+  fromAccountRef,
+  type CashPlan,
+  type CashPosition,
+  type CashSettings,
+  type CashSuggestion,
+} from '@meld/shared';
 import { useState, type ReactNode } from 'react';
-import { RefreshControl, StyleSheet, View } from 'react-native';
+import { RefreshControl, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { InstitutionAvatar } from '@/components/accounts/institution-avatar';
 import { Button } from '@/components/button';
@@ -10,6 +20,7 @@ import { Field, Input, Row } from '@/components/form-fields';
 import { InsightCallout, StatTile, TabHeading, TileRow } from '@/components/investments/common';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
+import { Tooltip } from '@/components/tooltip';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useVizColors } from '@/hooks/use-viz-colors';
@@ -168,15 +179,24 @@ const SOURCE_LABELS: Record<NonNullable<CashPosition['apySource']>, string> = {
 };
 
 function positionLabel(p: CashPosition) {
-  if (p.kind === 'bank') return p.accountName;
-  if (p.kind === 'sweep') return `Cash in ${p.accountName}`;
-  return `${p.ticker ?? p.name ?? 'Fund'} in ${p.accountName}`;
+  const title = accountTitle(fromAccountRef(p));
+  if (p.kind === 'bank') return title;
+  if (p.kind === 'sweep') return `Cash in ${title}`;
+  return `${p.ticker ?? p.name ?? 'Fund'} in ${title}`;
+}
+
+function positionTooltip(p: CashPosition) {
+  const fullAccount = accountDisplayName(fromAccountRef(p));
+  if (p.kind === 'bank') return fullAccount;
+  if (p.kind === 'sweep') return `Cash in ${fullAccount}`;
+  return `${p.ticker ?? p.name ?? 'Fund'} in ${fullAccount}`;
 }
 
 function positionDetail(p: CashPosition) {
   return [
     p.institutionName,
-    p.kind === 'bank' ? p.accountSubtype : p.kind === 'sweep' ? 'uninvested cash' : p.name,
+    p.accountMask && `••${p.accountMask}`,
+    p.kind === 'bank' ? formatAccountSubtype(p.accountSubtype) : p.kind === 'sweep' ? 'uninvested cash' : p.name,
     p.taxAdvantaged ? 'retirement account' : p.earmarked ? 'set aside' : null,
   ]
     .filter(Boolean)
@@ -186,6 +206,7 @@ function positionDetail(p: CashPosition) {
 /** Every cash position; in edit mode, its rate and whether it's set aside. */
 function PositionsCard({ plan }: { plan: CashPlan }) {
   const theme = useTheme();
+  const compact = useWindowDimensions().width < 560;
   const save = useSaveCashSettings();
   const [editing, setEditing] = useState(false);
   const [rates, setRates] = useState<Record<string, string>>(() =>
@@ -220,16 +241,23 @@ function PositionsCard({ plan }: { plan: CashPlan }) {
       }>
       <View>
         {plan.positions.map((p) => (
-          <View key={p.key} style={[styles.position, { borderTopColor: theme.border }]}>
+          <View
+            key={p.key}
+            style={[
+              styles.position,
+              compact && styles.positionCompact,
+              editing && compact && styles.positionWrap,
+              { borderTopColor: theme.border },
+            ]}>
             <InstitutionAvatar name={p.institutionName} icon={p.kind === 'bank' ? 'bank' : 'chart'} />
-            <View style={styles.grow}>
-              <ThemedText numberOfLines={1}>{positionLabel(p)}</ThemedText>
-              <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+            <Tooltip text={positionTooltip(p)} style={styles.grow}>
+              <ThemedText numberOfLines={2}>{positionLabel(p)}</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary" numberOfLines={2}>
                 {positionDetail(p)}
               </ThemedText>
-            </View>
+            </Tooltip>
             {editing ? (
-              <View style={styles.editRow}>
+              <View style={[styles.editRow, compact && styles.editRowCompact]}>
                 {!p.taxAdvantaged && (
                   <Chip
                     label="Set aside"
@@ -253,17 +281,26 @@ function PositionsCard({ plan }: { plan: CashPlan }) {
                   style={[styles.rateInput, invalid(p.key) && { borderColor: theme.negative }]}
                 />
               </View>
-            ) : (
-              <View style={styles.rate}>
-                <ThemedText type="smallBold" style={styles.num}>
-                  {rate(p.apy)}
-                </ThemedText>
-                <ThemedText type="small" themeColor="textSecondary" style={styles.num} numberOfLines={1}>
-                  {p.apySource ? SOURCE_LABELS[p.apySource] : 'rate unknown'}
+            ) : compact ? (
+              <View style={styles.compactNumbers}>
+                <ThemedText style={styles.num}>{formatWholeCurrency(p.value)}</ThemedText>
+                <ThemedText type="small" themeColor="textSecondary" style={styles.num} numberOfLines={2}>
+                  {rate(p.apy)} · {p.apySource ? SOURCE_LABELS[p.apySource] : 'rate unknown'}
                 </ThemedText>
               </View>
+            ) : (
+              <>
+                <View style={styles.rate}>
+                  <ThemedText type="smallBold" style={styles.num}>
+                    {rate(p.apy)}
+                  </ThemedText>
+                  <ThemedText type="small" themeColor="textSecondary" style={styles.num} numberOfLines={1}>
+                    {p.apySource ? SOURCE_LABELS[p.apySource] : 'rate unknown'}
+                  </ThemedText>
+                </View>
+                <ThemedText style={[styles.num, styles.value]}>{formatWholeCurrency(p.value)}</ThemedText>
+              </>
             )}
-            <ThemedText style={[styles.num, styles.value]}>{formatWholeCurrency(p.value)}</ThemedText>
           </View>
         ))}
       </View>
@@ -389,11 +426,15 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.two + Spacing.one,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
+  positionCompact: { gap: Spacing.two },
+  positionWrap: { flexWrap: 'wrap' },
   grow: { flex: 1, minWidth: 0 },
+  compactNumbers: { alignItems: 'flex-end', flexShrink: 0, maxWidth: 128 },
   rate: { alignItems: 'flex-end', maxWidth: 200 },
   num: { textAlign: 'right', fontVariant: ['tabular-nums'] },
   value: { minWidth: 96 },
   editRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  editRowCompact: { width: '100%', justifyContent: 'flex-end', paddingTop: Spacing.one },
   rateInput: { width: 96 },
   targetRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
   buttons: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
