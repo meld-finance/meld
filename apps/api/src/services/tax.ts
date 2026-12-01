@@ -13,6 +13,7 @@ import {
   shiftYears,
   stateName,
   stateTables,
+  tableStatus,
   taxTreatment,
   TaxSettings,
   type HarvestCandidate,
@@ -526,6 +527,8 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
     qualifiedDividends: project(buckets.qualified),
     shortTermGains: (settings.realizedGainsOverride?.shortTerm ?? realizedShort),
     longTermGains: (settings.realizedGainsOverride?.longTerm ?? realizedLong) + project(buckets.longTerm),
+    shortTermLossCarryforward: settings.capitalLossCarryforward?.shortTerm ?? 0,
+    longTermLossCarryforward: settings.capitalLossCarryforward?.longTerm ?? 0,
     propertyTax: settings.propertyTax ?? 0,
     otherItemized: settings.otherItemized ?? 0,
     stateFlatRate: settings.stateFlatRate,
@@ -574,6 +577,11 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
     if (stateTables(profile.state, year)?.hsaTaxable && inputs.hsa > 0) {
       notes.push(`${stateName(profile.state) ?? profile.state} does not deduct HSA contributions, so they are added back to state taxable income.`);
     }
+    if (base.state.capitalLossAddedBack > 0) {
+      notes.push(
+        `${stateName(profile.state) ?? profile.state} does not allow net capital losses to offset ordinary income or prior-year capital loss carryforwards, so ${money(base.state.capitalLossAddedBack)} is added back to state taxable income.`,
+      );
+    }
   }
   if (wagesSource === 'estimated') {
     notes.push(
@@ -600,6 +608,16 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
       `Realized gains are rebuilt from ${sales} sale${sales === 1 ? '' : 's'} using average cost${
         realizedRough ? ', and some transactions didn’t add up, so treat them as rough' : ''
       }. Your broker may use specific lots; enter their figures in Tax inputs to replace Meld's.`,
+    );
+  }
+  if (base.income.capitalLossCarryforward > 0) {
+    const lossLimit = tableStatus(profile.filingStatus) === 'married_separate' ? 1_500 : 3_000;
+    const parts = [
+      base.income.shortTermLossCarryforwardOut > 0 ? `${money(base.income.shortTermLossCarryforwardOut)} short-term` : null,
+      base.income.longTermLossCarryforwardOut > 0 ? `${money(base.income.longTermLossCarryforwardOut)} long-term` : null,
+    ].filter(Boolean);
+    notes.push(
+      `Net capital losses exceed the ${money(lossLimit)} annual deduction against ordinary income; ${money(base.income.capitalLossCarryforward)}${parts.length ? ` (${parts.join(', ')})` : ''} carries forward to ${year + 1}.`,
     );
   }
   if (settings.pretax401k === null && k401Contributions > 0) {
@@ -637,7 +655,12 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
       employerBenefits: profile.employerBenefits,
     }),
     notes,
-    calcInputs: { ...inputs, rsuVesting: rsuTotal },
+    calcInputs: {
+      ...inputs,
+      rsuVesting: rsuTotal,
+      shortTermLossCarryforward: inputs.shortTermLossCarryforward ?? 0,
+      longTermLossCarryforward: inputs.longTermLossCarryforward ?? 0,
+    },
   };
 }
 

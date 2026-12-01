@@ -34,6 +34,11 @@ export const TaxSettings = z.object({
   stateFlatRate: z.number().min(0).max(20).nullable(),
   /** Realized gains from your broker's statements, in place of Meld's estimate. */
   realizedGainsOverride: z.object({ shortTerm: z.number(), longTerm: z.number() }).nullable(),
+  /** Prior-year capital loss carryforward from last year's Schedule D (positive dollar amounts), applied before current-year netting. */
+  capitalLossCarryforward: z
+    .object({ shortTerm: z.number().nonnegative(), longTerm: z.number().nonnegative() })
+    .nullable()
+    .default(null),
 });
 export type TaxSettings = z.infer<typeof TaxSettings>;
 
@@ -57,6 +62,8 @@ export const TaxCalcInputs = z.object({
   qualifiedDividends: z.number(),
   shortTermGains: z.number(),
   longTermGains: z.number(),
+  shortTermLossCarryforward: z.number().nonnegative().default(0),
+  longTermLossCarryforward: z.number().nonnegative().default(0),
   propertyTax: z.number(),
   otherItemized: z.number(),
   stateFlatRate: z.number().nullable(),
@@ -79,6 +86,7 @@ export const EMPTY_TAX_SETTINGS: TaxSettings = {
   otherItemized: null,
   stateFlatRate: null,
   realizedGainsOverride: null,
+  capitalLossCarryforward: null,
 };
 
 export const WagesSource = z.enum(['override', 'profile', 'estimated', 'none']);
@@ -99,6 +107,14 @@ export const TaxIncome = z.object({
   /** Net short- and long-term capital gains, after netting; a net loss shows as negative. */
   shortTermGains: z.number(),
   longTermGains: z.number(),
+  /** Net capital loss deducted against ordinary income this year (0 to $3,000, or $1,500 MFS). */
+  capitalLossDeduction: z.number().default(0),
+  /** Excess net capital loss carrying forward to next year (shortTermLossCarryforwardOut + longTermLossCarryforwardOut). */
+  capitalLossCarryforward: z.number().default(0),
+  /** Short-term portion of capital loss carrying forward to next year (consumed before long-term by the annual deduction). */
+  shortTermLossCarryforwardOut: z.number().default(0),
+  /** Long-term portion of capital loss carrying forward to next year. */
+  longTermLossCarryforwardOut: z.number().default(0),
   other: z.number(),
   /** Pre-tax retirement and HSA money that never shows up in taxable income. */
   pretax401k: z.number(),
@@ -159,6 +175,8 @@ export const StateTax = z.object({
   brackets: z.array(BracketSlice),
   /** HSA contributions added back into state AGI in nonconforming states (CA, NJ). */
   hsaAddedBack: z.number(),
+  /** Disallowed federal capital loss deduction and prior-year carryforward added back in nonconforming states (PA, NJ). */
+  capitalLossAddedBack: z.number().default(0),
   /** Combined state standard/itemized deduction and personal/dependent exemptions subtracted from state AGI. */
   deduction: z.number(),
   /** State personal/dependent/deduction credits subtracted after bracket tax. */

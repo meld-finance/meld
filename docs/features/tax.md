@@ -30,7 +30,7 @@ The **Tax brackets & capital gains** explorer shows how income stacks across fed
 
 - **Proportional federal bracket map:** Ordinary income (wages, RSU vesting, self-employment, interest, ordinary dividends, and short-term capital gains) fills the 10%–37% brackets from left to right. Long-term capital gains and qualified dividends stack on top and are taxed on the aligned **0% / 15% / 20%** federal tiers (plus the **3.8% NIIT** surtax above $250K MAGI joint / $200K single, shown as **18.8%** / **23.8%**). Hover or tap any bar segment, vertical bracket boundary pin, or track label to inspect exact cutoffs and rules.
 - **State bracket map:** Shows your state taxable income (including HSA add-backs in nonconforming states like CA and NJ and state deductions/exemptions) across state brackets, noting when your state taxes capital gains as ordinary income, at a flat rate, or not at all.
-- **Test capturing more gains:** Add simulated **Long-term (>1 yr)** and **Short-term (≤1 yr)** gains simultaneously (or use presets like **Fill 0% Fed**, **Before 3.8% NIIT**, or your current state bracket ceiling) to preview the live dollar/rate effect, plain-English explanations, and side-by-side **Current** vs. **With test** bracket comparison columns without changing your saved inputs.
+- **Test capturing more gains:** Add simulated **Long-term (>1 yr)** and **Short-term (≤1 yr)** gains simultaneously (or use presets like **Absorb carryforward**, **Fill 0% Fed**, **Before 3.8% NIIT**, or your current state bracket ceiling) to preview the live dollar/rate effect, plain-English explanations, and side-by-side **Current** vs. **With test** bracket comparison columns without changing your saved inputs. When you have excess net capital losses, the explorer also surfaces your carryforward loss-offset buffer.
 
 ## Income and gains
 
@@ -45,6 +45,8 @@ The **Tax brackets & capital gains** explorer shows how income stacks across fed
 
 **Realized gains** are rebuilt from buys and sells with average cost, because Plaid reports one cost basis per holding and no lots. Holding periods follow shares in the order they were bought. Enter your broker's figures to replace the estimate.
 
+- **Net capital losses & carryforwards:** Short-term and long-term gains/losses net against each other first (including any prior-year short-term or long-term capital loss carryforwards you enter in **Tax inputs**). Up to **$3,000** per year (**$1,500** for married filing separately) of any remaining net loss deducts against ordinary income (consuming short-term losses before long-term losses), and the excess carries forward to the next year and is shown on the **Income** card.
+
 ## Tax inputs
 
 **Tax inputs** (per year, in `tax_settings`) let you override Profile baselines for one year and enter what Meld can't see:
@@ -55,6 +57,7 @@ The **Tax brackets & capital gains** explorer shows how income stacks across fed
 - pre-tax 401(k) and HSA contribution overrides
 - withholding and estimated payments
 - property tax and other itemized deductions
+- broker realized gains and prior-year short-term and long-term capital loss carryforwards
 - HSA coverage
 - whether you have a workplace plan
 - a custom state & local rate (%) override (for example, to include NYC, county, or municipal income taxes on top of your state rate)
@@ -62,7 +65,7 @@ The **Tax brackets & capital gains** explorer shows how income stacks across fed
 ## Tables
 
 - **Federal:** Brackets, standard deductions, capital gains rates, NIIT, additional Medicare and self-employment tax, the SALT cap and the child tax credit for 2025 and 2026, plus contribution limits and Roth/IRA phase-outs (2025 figures include One Big Beautiful Bill changes).
-- **All 50 US states + DC (2025 & 2026):** 9 no-income-tax states, 15 flat-rate states, and 27 progressive jurisdictions (26 states + DC), with state standard deductions, personal/dependent exemptions or credits, CA and NJ HSA add-backs, and CA/MA high-earner surtaxes.
+- **All 50 US states + DC (2025 & 2026):** 9 no-income-tax states, 15 flat-rate states, and 27 progressive jurisdictions (26 states + DC), with state standard deductions, personal/dependent exemptions or credits, CA and NJ HSA add-backs, PA and NJ capital-loss non-conformity (no ordinary-income offset or capital loss carryforward), and CA/MA high-earner surtaxes.
 - Tables live in `packages/shared/src/tax-tables.ts`; add future years there when published.
 
 ## What's not covered
@@ -70,7 +73,7 @@ The **Tax brackets & capital gains** explorer shows how income stacks across fed
 Treat Meld's figures as rough estimates rather than tax advice. Meld does **not** model complex tax situations, including:
 
 - **Pass-through & business filings:** K-1s (partnerships, S-corps, trusts), Schedule C business expenses, QBI (§199A), and rental depreciation or passive loss rules.
-- **Complex investments & equity:** REIT §199A or return-of-capital splits, AMT, ISOs / ESPP dispositions, prior-year capital loss carryforwards, and specific broker tax lots.
+- **Complex investments & equity:** REIT §199A or return-of-capital splits, AMT, ISOs / ESPP dispositions, and specific broker tax lots.
 - **Local & specialized state rules:** City and county income taxes (NYC, Maryland counties, PA/OH/IN locals—use **Custom state & local rate (%)** to approximate them), multi-state returns, state-specific credits/deductions, and Washington's capital gains tax.
 - **Non-US tax systems:** US federal and state income taxes only.
 

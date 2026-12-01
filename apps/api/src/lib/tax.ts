@@ -361,15 +361,19 @@ export function buildSuggestions(ctx: SuggestionContext): TaxSuggestion[] {
       .join(', ');
     const washed = losses.length - clean.length;
     const rsuWashed = losses.filter((h) => !h.recentPurchase && (h.recentVest || h.upcomingVest)).length;
+    const lossLimit = status === 'married_separate' ? 1_500 : 3_000;
+    const atLossCap = base.income.capitalLossDeduction >= lossLimit && impact <= 0;
+    const washNote = washed
+      ? ` ${washed} more ${washed === 1 ? 'was' : 'were'} bought or vested within 30 days${rsuWashed ? ' (including an RSU vest)' : ''}, so selling now would be a wash sale.`
+      : '';
+    const lead = `${pool.length} taxable holding${pool.length === 1 ? ' is' : 's are'} worth less than you paid, led by ${top}.`;
     out.push({
       id: 'harvest-losses',
       kind: 'save',
       title: `Harvest ${money(-total)} of losses`,
-      detail: `${pool.length} taxable holding${pool.length === 1 ? ' is' : 's are'} worth less than you paid, led by ${top}. Selling locks in the loss to offset this year's gains and up to $3,000 of other income, with the rest carried forward. Buy something similar but not substantially identical to stay invested, and don't rebuy the same fund within 30 days in any account, IRAs included.${
-        washed
-          ? ` ${washed} more ${washed === 1 ? 'was' : 'were'} bought or vested within 30 days${rsuWashed ? ' (including an RSU vest)' : ''}, so selling now would be a wash sale.`
-          : ''
-      }`,
+      detail: atLossCap
+        ? `${lead} You've already reached the ${money(lossLimit)} annual deduction against ordinary income for ${inputs.year}, so harvesting now won't lower this year's tax unless you realize gains, and will instead carry forward to future years. Buy something similar but not substantially identical to stay invested, and don't rebuy the same fund within 30 days in any account, IRAs included.${washNote}`
+        : `${lead} Selling locks in the loss to offset this year's gains and up to ${money(lossLimit)} of other income, with the rest carried forward. Buy something similar but not substantially identical to stay invested, and don't rebuy the same fund within 30 days in any account, IRAs included.${washNote}`,
       impact,
       question: `Which of my taxable holdings with losses should I sell to harvest losses this year, and what could I replace them with?`,
     });

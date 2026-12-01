@@ -38,6 +38,9 @@ export type TaxInputs = {
   /** Realized gains plus capital gain distributions, before netting. */
   shortTermGains: number;
   longTermGains: number;
+  /** Prior-year capital loss carryforward (positive dollar amounts), applied before current-year netting. */
+  shortTermLossCarryforward?: number;
+  longTermLossCarryforward?: number;
   propertyTax: number;
   otherItemized: number;
   /** Percent, for states without tables or custom local rate. */
@@ -54,7 +57,7 @@ export type TaxEstimate = {
   deductions: { itemized: number; standard: number };
 };
 
-/** Nets short- against long-term, and caps a net loss at what can offset ordinary income. */
+/** Nets short- against long-term, caps net loss at the annual ordinary deduction (ST first), and tracks carryforward out. */
 function netCapital(st: number, lt: number, lossLimit: number) {
   if (st < 0 && lt > 0) {
     const m = Math.min(-st, lt);
@@ -65,8 +68,23 @@ function netCapital(st: number, lt: number, lossLimit: number) {
     lt += m;
     st -= m;
   }
-  const loss = Math.min(0, st) + Math.min(0, lt);
-  return { st, lt, preferential: Math.max(0, lt), ordinary: Math.max(0, st) + Math.max(loss, -lossLimit) };
+  const stLoss = Math.max(0, -st);
+  const ltLoss = Math.max(0, -lt);
+  const stUsed = Math.min(stLoss, lossLimit);
+  const ltUsed = Math.min(ltLoss, lossLimit - stUsed);
+  const deduction = stUsed + ltUsed;
+  const stCarryOut = stLoss - stUsed;
+  const ltCarryOut = ltLoss - ltUsed;
+  return {
+    st,
+    lt,
+    preferential: Math.max(0, lt),
+    ordinary: Math.max(0, st) - deduction,
+    deduction,
+    carryforward: stCarryOut + ltCarryOut,
+    stCarryOut,
+    ltCarryOut,
+  };
 }
 
 /** Computes state tax liability and bracket slices from resolved federal AGI. */
@@ -77,6 +95,7 @@ export function computeStateTax({
   stateFlatRate,
   federalAgi,
   hsa,
+  capitalLossAddBack = 0,
   itemizedNonSalt,
   dependents,
 }: {
@@ -86,6 +105,7 @@ export function computeStateTax({
   stateFlatRate: number | null;
   federalAgi: number;
   hsa: number;
+  capitalLossAddBack?: number;
   itemizedNonSalt: number;
   dependents: number;
 }): StateTax | null {
@@ -105,6 +125,7 @@ export function computeStateTax({
       bracketRoom: null,
       brackets: [{ rate, from: 0, upTo: null, taxed: round2(taxable) }],
       hsaAddedBack: 0,
+      capitalLossAddedBack: 0,
       deduction: 0,
       credits: 0,
       surcharge: null,
@@ -121,6 +142,7 @@ export function computeStateTax({
       bracketRoom: null,
       brackets: [],
       hsaAddedBack: 0,
+      capitalLossAddedBack: 0,
       deduction: 0,
       credits: 0,
       surcharge: null,
@@ -134,6 +156,7 @@ export function computeStateTax({
     status,
     federalAgi,
     hsa,
+    capitalLossAddBack,
     itemizedNonSalt,
     dependents,
   });
@@ -147,6 +170,7 @@ export function computeStateTax({
     bracketRoom: res.bracketRoom,
     brackets: res.brackets,
     hsaAddedBack: round2(res.hsaAddedBack),
+    capitalLossAddedBack: round2(res.capitalLossAddedBack),
     deduction: round2(res.deduction),
     credits: round2(res.credits),
     surcharge: res.surcharge,
@@ -165,7 +189,10 @@ export function estimateTax(inputs: TaxInputs): TaxEstimate {
   const seEarnings = inputs.selfEmployment * 0.9235;
   const selfEmploymentTax = seEarnings >= 400 ? 0.124 * Math.min(seEarnings, t.socialSecurityWageBase) + 0.029 * seEarnings : 0;
 
-  const capital = netCapital(inputs.shortTermGains, inputs.longTermGains, status === 'married_separate' ? 1_500 : 3_000);
+  const stCarryIn = Math.max(0, inputs.shortTermLossCarryforward ?? 0);
+  const ltCarryIn = Math.max(0, inputs.longTermLossCarryforward ?? 0);
+  const lossLimit = status === 'married_separate' ? 1_500 : 3_000;
+  const capital = netCapital(inputs.shortTermGains - stCarryIn, inputs.longTermGains - ltCarryIn, lossLimit);
   const agi =
     wages +
     rsuVesting +
@@ -181,6 +208,10 @@ export function estimateTax(inputs: TaxInputs): TaxEstimate {
     inputs.hsa -
     inputs.iraDeduction;
 
+  const currentYearNetCapital = inputs.shortTermGains + inputs.longTermGains;
+  const federalCapitalInAgi = capital.ordinary + capital.preferential;
+  const capitalLossAddBack = Math.max(0, Math.max(0, currentYearNetCapital) - federalCapitalInAgi);
+
   const state = computeStateTax({
     year: inputs.year,
     filingStatus: inputs.filingStatus,
@@ -188,6 +219,7 @@ export function estimateTax(inputs: TaxInputs): TaxEstimate {
     stateFlatRate: inputs.stateFlatRate,
     federalAgi: agi,
     hsa: inputs.hsa,
+    capitalLossAddBack,
     itemizedNonSalt: inputs.propertyTax + inputs.otherItemized,
     dependents: inputs.dependents,
   });
@@ -259,6 +291,8 @@ export function estimateTax(inputs: TaxInputs): TaxEstimate {
     niitThreshold,
     niitRoom: round2(Math.max(0, niitThreshold - agi)),
   };
+  const stCarryOut = round2(capital.stCarryOut);
+  const ltCarryOut = round2(capital.ltCarryOut);
   const income: TaxIncome = {
     wages: round2(wages),
     rsuVesting: round2(rsuVesting),
@@ -268,6 +302,10 @@ export function estimateTax(inputs: TaxInputs): TaxEstimate {
     qualifiedDividends: round2(inputs.qualifiedDividends),
     shortTermGains: round2(capital.st),
     longTermGains: round2(capital.lt),
+    capitalLossDeduction: round2(capital.deduction),
+    capitalLossCarryforward: round2(stCarryOut + ltCarryOut),
+    shortTermLossCarryforwardOut: stCarryOut,
+    longTermLossCarryforwardOut: ltCarryOut,
     other: round2(inputs.otherIncome),
     pretax401k: round2(inputs.pretax401k),
     hsa: round2(inputs.hsa),

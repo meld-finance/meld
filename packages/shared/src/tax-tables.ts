@@ -173,6 +173,8 @@ export type StateYearTable = {
   allowsItemized?: boolean;
   /** State does not conform to federal HSA deduction (CA, NJ): add HSA contributions back into state AGI. */
   hsaTaxable?: boolean;
+  /** State does not allow net capital losses to offset ordinary income or carry forward to future years (PA, NJ). */
+  noCapitalLossOffset?: boolean;
   /** State has widespread local/city/county income taxes not modeled in built-in tables (NY, MD, PA, OH, IN, KY, MI, MO, OR). */
   localTaxNote?: boolean;
 };
@@ -451,6 +453,7 @@ const STATE_TABLES: Record<string, StateYearTable[]> = {
     personalExemption: std(1_000, 2_000, 1_000),
     dependentExemption: 1_500,
     hsaTaxable: true,
+    noCapitalLossOffset: true,
   }),
   NM: bothYears({
     brackets: byStatus([0.015, 0.032, 0.043, 0.047, 0.049, 0.059], {
@@ -509,7 +512,7 @@ const STATE_TABLES: Record<string, StateYearTable[]> = {
       standardDeduction: std(2_910, 5_820, 4_685),
     },
   ),
-  PA: bothYears({ brackets: flat(0.0307), standardDeduction: same(0), allowsItemized: false, localTaxNote: true }),
+  PA: bothYears({ brackets: flat(0.0307), standardDeduction: same(0), allowsItemized: false, noCapitalLossOffset: true, localTaxNote: true }),
   RI: bothYears(
     { brackets: same(brackets([0.0375, 0.0475, 0.0599], [79_900, 181_650])), standardDeduction: std(10_900, 21_800, 16_350) },
     { brackets: same(brackets([0.0375, 0.0475, 0.0599], [82_050, 186_450])), standardDeduction: std(11_200, 22_400, 16_800) },
@@ -596,6 +599,7 @@ export function calculateStateTax({
   status,
   federalAgi,
   hsa = 0,
+  capitalLossAddBack = 0,
   itemizedNonSalt = 0,
   dependents = 0,
 }: {
@@ -604,6 +608,7 @@ export function calculateStateTax({
   status: TableStatus;
   federalAgi: number;
   hsa?: number;
+  capitalLossAddBack?: number;
   itemizedNonSalt?: number;
   dependents?: number;
 }): {
@@ -613,12 +618,14 @@ export function calculateStateTax({
   bracketRoom: number | null;
   brackets: { rate: number; from: number; upTo: number | null; taxed: number }[];
   hsaAddedBack: number;
+  capitalLossAddedBack: number;
   deduction: number;
   credits: number;
   surcharge: { rate: number; from: number } | null;
 } {
   const hsaAddedBack = table.hsaTaxable ? hsa : 0;
-  const stateAgi = federalAgi + hsaAddedBack;
+  const capitalLossAddedBack = table.noCapitalLossOffset ? Math.max(0, capitalLossAddBack) : 0;
+  const stateAgi = federalAgi + hsaAddedBack + capitalLossAddedBack;
   const fedStd = federalTables(year).standardDeduction[status];
   const stdDed = table.standardDeduction === 'federal' ? fedStd : table.standardDeduction[status];
   const canItemize = table.allowsItemized ?? stdDed > 0;
@@ -674,6 +681,7 @@ export function calculateStateTax({
     bracketRoom,
     brackets,
     hsaAddedBack,
+    capitalLossAddedBack,
     deduction: deduction + exemptions,
     credits,
     surcharge: table.surcharge ?? null,
