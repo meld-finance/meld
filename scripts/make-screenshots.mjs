@@ -789,11 +789,30 @@ async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
           const minTop = tileBottoms.length ? Math.max(...tileBottoms) + 6 : 0;
           const yStart = Math.round(Math.max(minTop, tabTop - 12));
 
-          const checklistHead = items.find((i) => i.text.includes('year-end checklist'));
-          const checklistCard = h.findCard(checklistHead.el, 500, true);
-          const harvestHead = items.find((i) => i.text === 'Holdings with losses');
+          const holdingsToggle = h
+            .texts()
+            .find((x) => /^View \d+ holding/.test(x.el.closest('[role="button"]')?.textContent?.trim() ?? ''))
+            ?.el.closest('[role="button"]');
+          if (holdingsToggle) {
+            holdingsToggle.click();
+            await h.sleep(250);
+          }
+
+          const updated = h.texts();
+          const checklistHead = updated.find((i) => i.text.includes('year-end checklist'));
+          const checklistCard = checklistHead ? h.findCard(checklistHead.el, 500, true) : null;
+          const harvestHead = updated.find((i) => i.text === 'Holdings with losses');
           const harvestCard = harvestHead ? h.findCard(harvestHead.el, 500, true) : null;
-          const yEnd = Math.round(Math.max(checklistCard.getBoundingClientRect().bottom, harvestCard ? harvestCard.getBoundingClientRect().bottom : 0)) + 18;
+          const notesHead = updated.find((i) => i.text === 'Good to know' || i.text === 'Common planning checks');
+          const notesBottom = notesHead ? notesHead.el.parentElement.getBoundingClientRect().bottom : 0;
+          const yEnd =
+            Math.round(
+              Math.max(
+                checklistCard ? checklistCard.getBoundingClientRect().bottom : 0,
+                harvestCard ? harvestCard.getBoundingClientRect().bottom : 0,
+                notesBottom,
+              ),
+            ) + 18;
           return { x: 248, y: yStart, width: 1192, height: yEnd - yStart };
         },
       },

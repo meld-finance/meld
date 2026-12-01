@@ -1,11 +1,22 @@
-import type { ReactNode } from 'react';
-import { Platform, ScrollView, StyleSheet, View, type ScrollViewProps } from 'react-native';
+import { createContext, useContext, useMemo, useRef, type ReactNode } from 'react';
+import { Platform, ScrollView, StyleSheet, View, type ScrollViewInstance, type ScrollViewProps } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing, WideContentWidth } from '@/constants/theme';
 import { useSetupStatus } from '@/lib/setup';
+
+export type ScreenScroll = {
+  scrollTo: (y: number, animated?: boolean) => void;
+};
+
+const ScreenScrollContext = createContext<ScreenScroll>({ scrollTo: () => {} });
+
+/** Returns a helper to scroll the nearest ancestor `<Screen>` ScrollView. */
+export function useScreenScroll(): ScreenScroll {
+  return useContext(ScreenScrollContext);
+}
 
 type Props = {
   /** Omit to render the screen's own header inside `children`. */
@@ -22,6 +33,13 @@ type Props = {
 
 export function Screen({ title, actions, children, scroll = true, refreshControl, wide }: Props) {
   const demo = useSetupStatus().data?.demo ?? false;
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const screenScroll = useMemo<ScreenScroll>(
+    () => ({
+      scrollTo: (y, animated = false) => scrollRef.current?.scrollTo({ y: Math.max(0, y), animated }),
+    }),
+    [],
+  );
   const header = (title || actions) && (
     <View style={styles.header}>
       {title && <ThemedText type="subtitle">{title}</ThemedText>}
@@ -31,21 +49,23 @@ export function Screen({ title, actions, children, scroll = true, refreshControl
   const content = [styles.content, wide && styles.wide];
 
   return (
-    <ThemedView style={styles.fill}>
-      <SafeAreaView style={styles.fill} edges={Platform.OS !== 'web' && demo ? ['left', 'right'] : ['top', 'left', 'right']}>
-        {scroll ? (
-          <ScrollView contentContainerStyle={content} refreshControl={refreshControl}>
-            {header}
-            {children}
-          </ScrollView>
-        ) : (
-          <View style={[content, styles.fill]}>
-            {header}
-            {children}
-          </View>
-        )}
-      </SafeAreaView>
-    </ThemedView>
+    <ScreenScrollContext.Provider value={screenScroll}>
+      <ThemedView style={styles.fill}>
+        <SafeAreaView style={styles.fill} edges={Platform.OS !== 'web' && demo ? ['left', 'right'] : ['top', 'left', 'right']}>
+          {scroll ? (
+            <ScrollView ref={scrollRef} contentContainerStyle={content} refreshControl={refreshControl}>
+              {header}
+              {children}
+            </ScrollView>
+          ) : (
+            <View style={[content, styles.fill]}>
+              {header}
+              {children}
+            </View>
+          )}
+        </SafeAreaView>
+      </ThemedView>
+    </ScreenScrollContext.Provider>
   );
 }
 
