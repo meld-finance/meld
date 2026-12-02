@@ -1,9 +1,22 @@
-import { EMPTY_TAX_SETTINGS } from '@meld/shared';
+import { EMPTY_TAX_SETTINGS, type RealizedGainsImportResult, type RealizedGainsPreview, type TaxPlan } from '@meld/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { accounts, holdings, investmentTransactions, securities, transactions, userProfile } from '../db/schema';
+import type { PlaidApi } from 'plaid';
+import { accounts, holdings, investmentTransactions, realizedGainImports, realizedGainLots, securities, transactions, userProfile } from '../db/schema';
+import { loadEnv } from '../env';
+import { buildServer } from '../server';
+import type { DocumentStorage } from '../storage';
 import { setupTestDb, testDatabaseUrl } from '../test/db';
-import { getChecklistDone, getTaxPlan, getTaxSettings, saveTaxSettings, setChecklistDone } from './tax';
+import {
+  deleteRealizedGainsImport,
+  getChecklistDone,
+  getTaxPlan,
+  getTaxSettings,
+  importRealizedGainsCsv,
+  previewRealizedGainsCsv,
+  saveTaxSettings,
+  setChecklistDone,
+} from './tax';
 
 const TODAY = '2026-06-30';
 
@@ -285,6 +298,7 @@ describe.skipIf(!testDatabaseUrl)('tax plan (Postgres)', () => {
       ordinaryDeductionUsed: 1_000,
       carryforwardToNextYear: 0,
       usingBrokerOverride: false,
+      verifiedByCsv: false,
     });
 
     // Realized gain offsets harvested losses and raises remaining room for the year.
@@ -340,5 +354,202 @@ describe.skipIf(!testDatabaseUrl)('tax plan (Postgres)', () => {
       netRealizedGainsYtd: 1_500,
       remainingForThisYear: 3_000,
     });
+  });
+
+  it('previews, imports, scales, re-uploads idempotently, deletes, and handles routes for broker realized-gains CSVs', async () => {
+    const [brokerage] = await ctx.db.select({ id: accounts.id }).from(accounts).where(eq(accounts.name, 'Joint brokerage'));
+    await ctx.db.update(accounts).set({ mask: '4321' }).where(eq(accounts.id, brokerage!.id));
+
+    // Add a second taxable brokerage account and a Specific-ID-like ACME position (bought 100 @ 100, 100 @ 200; sold 100 @ 180 on May 2 settlement).
+    const [fidelityBrokerage] = await ctx.db
+      .insert(accounts)
+      .values({ source: 'manual', name: 'Individual Brokerage', type: 'investment', subtype: 'brokerage', mask: '9876' })
+      .returning({ id: accounts.id });
+    const [acme] = await ctx.db
+      .insert(securities)
+      .values({ tickerSymbol: 'ACME', name: 'ACME Corp', type: 'equity' })
+      .returning({ id: securities.id });
+    await ctx.db.insert(holdings).values({
+      accountId: fidelityBrokerage!.id,
+      securityId: acme!.id,
+      quantity: 100,
+      institutionValue: 18_000,
+      costBasis: 10_000,
+    });
+    await ctx.db.insert(investmentTransactions).values([
+      { accountId: fidelityBrokerage!.id, securityId: acme!.id, date: '2026-01-10', name: 'Buy ACME', type: 'buy', subtype: 'buy', quantity: 100, price: 100, amount: 10_000 },
+      { accountId: fidelityBrokerage!.id, securityId: acme!.id, date: '2026-02-10', name: 'Buy ACME', type: 'buy', subtype: 'buy', quantity: 100, price: 200, amount: 20_000 },
+      // Settlement date May 4 vs trade date May 1 in CSV.
+      { accountId: fidelityBrokerage!.id, securityId: acme!.id, date: '2026-05-04', name: 'Sell ACME', type: 'sell', subtype: 'sell', quantity: -100, price: 180, amount: -18_000 },
+    ]);
+
+    // Before CSV upload: ACME has a basis mismatch and BND (in Joint brokerage) is estimated.
+    const before = await getTaxPlan(ctx.db, 2026, TODAY);
+    expect(before.detected).toMatchObject({ verifiedSales: 0, estimatedSales: 2, basisMismatch: true, realizedRough: true });
+
+    // Upload CSV for Individual Brokerage (9876) only, leaving Joint brokerage (4321) estimated.
+    const acmeCsv = [
+      'Account,Symbol(CUSIP),Security Description,Quantity,Date Acquired,Date Sold,Proceeds,Cost Basis,Short Term Gain/Loss,Long Term Gain/Loss',
+      '"\tX11119876",ACME(000111222),ACME CORP,100.0000,02/10/2026,05/01/2026,"$18,000.00","$20,000.00"," -$2,000.00", --,',
+    ].join('\n');
+
+    const preview = await previewRealizedGainsCsv(ctx.db, 2026, {
+      filename: 'Realized_Gain_Loss_X11119876.csv',
+      csv: acmeCsv,
+    });
+    expect(preview.broker).toBe('fidelity');
+    expect(preview.availableAccounts.map((a) => a.id).sort()).toEqual([brokerage!.id, fidelityBrokerage!.id].sort());
+    expect(preview.accounts[0]).toMatchObject({
+      accountMask: '9876',
+      suggestedAccountId: fidelityBrokerage!.id,
+      lotCount: 1,
+      saleCount: 1,
+      matchedPlaidSales: 1,
+    });
+
+    const imported = await importRealizedGainsCsv(ctx.db, 2026, {
+      filename: 'Realized_Gain_Loss_X11119876.csv',
+      csv: acmeCsv,
+      accountMap: { [preview.accounts[0]!.accountKey]: fidelityBrokerage!.id },
+    });
+    expect(imported).toMatchObject({ broker: 'fidelity', lotCount: 1, saleCount: 1, matchedPlaidSales: 1, shortTermGain: -2_000 });
+
+    const mixed = await getTaxPlan(ctx.db, 2026, TODAY);
+    // ACME (-2,000 ST verified) + BND (-500 ST owned share estimated) = -2,500 ST; basisMismatch clears!
+    expect(mixed.detected).toMatchObject({
+      verifiedSales: 1,
+      estimatedSales: 1,
+      sales: 2,
+      realizedShortTerm: -2_500,
+      realizedLongTerm: 0,
+      basisMismatch: false,
+      realizedRough: false,
+    });
+    expect(mixed.realizedImports).toHaveLength(1);
+    expect(mixed.realizedImports[0]!.filename).toBe('Realized_Gain_Loss_X••••9876.csv');
+    expect(mixed.realizedSales.find((s) => s.ticker === 'ACME')).toMatchObject({
+      source: 'verified',
+      matchedPlaid: true,
+      date: '2026-05-01',
+      costBasis: 20_000,
+      gain: -2_000,
+    });
+    expect(mixed.harvestedSales.find((s) => s.ticker === 'ACME')).toMatchObject({
+      source: 'verified',
+      costBasis: 20_000,
+      gain: -2_000,
+    });
+
+    // Re-uploading a CSV that also covers Joint brokerage (4321, 50% ownership) replaces ACME lots cleanly (no duplicates) and verifies BND too.
+    const combinedCsv = [
+      'Account,Symbol(CUSIP),Security Description,Quantity,Date Acquired,Date Sold,Proceeds,Cost Basis,Short Term Gain/Loss,Long Term Gain/Loss',
+      '"\tX11119876",ACME(000111222),ACME CORP,100.0000,02/10/2026,05/01/2026,"$18,000.00","$20,000.00"," -$2,000.00", --,',
+      '"\t55554321",BND(921937835),TOTAL BOND MARKET,100.0000,02/01/2026,05/01/2026,"$9,000.00","$10,000.00"," -$1,000.00", --,',
+    ].join('\n');
+    const p2 = await previewRealizedGainsCsv(ctx.db, 2026, { filename: 'Combined_2026.csv', csv: combinedCsv });
+    expect(p2.accounts.find((a) => a.accountMask === '9876')?.replacesExistingLots).toBe(1);
+    await importRealizedGainsCsv(ctx.db, 2026, {
+      filename: 'Combined_2026.csv',
+      csv: combinedCsv,
+      accountMap: Object.fromEntries(p2.accounts.map((a) => [a.accountKey, a.suggestedAccountId])),
+    });
+    // Orphaned first import batch was dropped; 2 lots exist total.
+    expect(await ctx.db.select().from(realizedGainImports)).toHaveLength(1);
+    expect(await ctx.db.select().from(realizedGainLots)).toHaveLength(2);
+
+    const allVerified = await getTaxPlan(ctx.db, 2026, TODAY);
+    expect(allVerified.detected).toMatchObject({ verifiedSales: 2, estimatedSales: 0, realizedShortTerm: -2_500 });
+    expect(allVerified.harvestSummary.verifiedByCsv).toBe(true);
+
+    // Manual realizedGainsOverride still takes precedence over CSV imports.
+    await saveTaxSettings(ctx.db, 2026, { ...EMPTY_TAX_SETTINGS, realizedGainsOverride: { shortTerm: 500, longTerm: 250 } });
+    const withOverride = await getTaxPlan(ctx.db, 2026, TODAY);
+    expect(withOverride.income).toMatchObject({ shortTermGains: 500, longTermGains: 250 });
+    expect(withOverride.harvestSummary.usingBrokerOverride).toBe(true);
+    expect(withOverride.harvestSummary.verifiedByCsv).toBe(false);
+    await saveTaxSettings(ctx.db, 2026, EMPTY_TAX_SETTINGS);
+
+    // Route-level HTTP checks via Fastify inject.
+    const env = loadEnv({
+      SESSION_SECRET: 'test-session-secret-0123456789abcdef',
+      ENCRYPTION_KEY: 'AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=',
+      APP_PASSPHRASE: 'test-passphrase-123',
+      ...process.env,
+      DATABASE_URL: testDatabaseUrl,
+    });
+    const plaid = {} as PlaidApi;
+    const app = await buildServer({
+      env,
+      db: ctx.db,
+      plaid,
+      sync: { db: ctx.db, plaid, encryptionKey: env.ENCRYPTION_KEY },
+      ai: null,
+      storage: {} as DocumentStorage,
+    });
+    try {
+      const login = await app.inject({ method: 'POST', url: '/auth/login', payload: { passphrase: env.APP_PASSPHRASE } });
+      const headers = { authorization: `Bearer ${login.json().token}` };
+
+      const badOfx = [
+        'Account Number,Trade Date,Settlement Date,Transaction Type,Transaction Description,Investment Name,Symbol,Shares,Share Price,Principal Amount',
+        '12345678,2026-05-01,2026-05-04,Sell,Sell,VTI,VTI,-5,250,1250',
+      ].join('\n');
+      const ofxRes = await app.inject({
+        method: 'POST',
+        url: '/tax/realized-gains/preview?year=2026',
+        headers,
+        payload: { filename: 'OfxDownload.csv', csv: badOfx },
+      });
+      expect(ofxRes.statusCode).toBe(400);
+      expect(ofxRes.json().error).toContain('Cost Basis');
+
+      const previewRes = await app.inject({
+        method: 'POST',
+        url: '/tax/realized-gains/preview?year=2026',
+        headers,
+        payload: { filename: 'Combined.csv', csv: combinedCsv },
+      });
+      expect(previewRes.statusCode).toBe(200);
+      const previewJson = previewRes.json() as RealizedGainsPreview;
+      expect(previewJson.totals.saleCount).toBe(2);
+
+      const importRes = await app.inject({
+        method: 'POST',
+        url: '/tax/realized-gains/import?year=2026',
+        headers,
+        payload: {
+          filename: 'Combined.csv',
+          csv: combinedCsv,
+          accountMap: Object.fromEntries(previewJson.accounts.map((a) => [a.accountKey, a.suggestedAccountId])),
+        },
+      });
+      expect(importRes.statusCode).toBe(200);
+      const importedJson = importRes.json() as RealizedGainsImportResult;
+
+      const delRes = await app.inject({
+        method: 'DELETE',
+        url: `/tax/realized-gains/imports/${importedJson.importId}`,
+        headers,
+      });
+      expect(delRes.statusCode).toBe(200);
+
+      const notFoundRes = await app.inject({
+        method: 'DELETE',
+        url: `/tax/realized-gains/imports/${importedJson.importId}`,
+        headers,
+      });
+      expect(notFoundRes.statusCode).toBe(404);
+
+      const taxRes = await app.inject({ method: 'GET', url: '/tax?year=2026', headers });
+      expect(taxRes.statusCode).toBe(200);
+      const afterDelete = taxRes.json() as TaxPlan;
+      expect(afterDelete.detected.verifiedSales).toBe(0);
+      expect(afterDelete.detected.estimatedSales).toBe(2);
+      expect(afterDelete.detected.basisMismatch).toBe(true);
+    } finally {
+      await app.close();
+    }
+
+    await expect(deleteRealizedGainsImport(ctx.db, '00000000-0000-0000-0000-000000000000')).rejects.toThrow(/Import not found/);
   });
 });

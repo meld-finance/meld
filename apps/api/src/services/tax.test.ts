@@ -15,6 +15,8 @@ import {
   buildSuggestions,
   businessDay,
   estimateGrossFromTakeHome,
+  groupVerifiedLots,
+  matchVerifiedSalesToPlaid,
   paychecksLeft,
   estimateTax,
   marginalRate,
@@ -540,6 +542,258 @@ describe('replayPositions', () => {
     expect(r!.rough).toBe(true);
     expect(r!.sales[0]).toMatchObject({ proceeds: 500, cost: 500 });
   });
+
+  it('uses verified Specific-ID basis so subsequent unverified sales stay accurate, and detects basisMismatch', () => {
+    // Bought 100 @ $100 ($10,000) and 100 @ $200 ($20,000); sold 100 @ $180 from the $200 lot.
+    const baseTxns = [
+      lot({ date: '2026-01-10', quantity: 100, amount: 10_000 }),
+      lot({ date: '2026-02-10', quantity: 100, amount: 20_000 }),
+      lot({ date: '2026-06-15', quantity: -100, amount: -18_000 }),
+    ];
+    const remainingHolding = [{ accountId: A, securityId: 'fund', quantity: 100, costBasis: 10_000, price: 180 }];
+
+    // Without CSV verification: average cost removes $15,000 (leaving $15,000 != $10,000) -> basisMismatch!
+    const [unverified] = replayPositions(baseTxns, remainingHolding);
+    expect(unverified!.basisMismatch).toBe(true);
+    expect(unverified!.rough).toBe(true);
+    expect(unverified!.sales[0]).toMatchObject({ cost: 15_000, shortTerm: 3_000, verified: false });
+
+    // With CSV verification on the Specific-ID $20,000 lot: exact -$2,000 loss and remaining basis = $10,000!
+    const verifiedFirstSell = baseTxns.map((t, i) =>
+      i === 2
+        ? {
+            ...t,
+            verified: { proceeds: 18_000, costBasis: 20_000, shortTerm: -2_000, longTerm: 0, broker: 'fidelity' as const, lotCount: 2 },
+          }
+        : t,
+    );
+    const [verified] = replayPositions(verifiedFirstSell, remainingHolding);
+    expect(verified!.basisMismatch).toBe(false);
+    expect(verified!.rough).toBe(false);
+    expect(verified!.sales[0]).toMatchObject({ cost: 20_000, shortTerm: -2_000, verified: true, lotCount: 2 });
+
+    // Subsequent unverified sale of 50 shares after CSV upload uses the remaining $100/sh basis ($5,000)!
+    const withFollowUp = [
+      ...verifiedFirstSell,
+      lot({ date: '2026-11-20', quantity: -50, amount: -9_500 }),
+    ];
+    const [hybrid] = replayPositions(withFollowUp, [{ accountId: A, securityId: 'fund', quantity: 50, costBasis: 5_000, price: 190 }]);
+    expect(hybrid!.basisMismatch).toBe(false);
+    expect(hybrid!.sales[1]).toMatchObject({ proceeds: 9_500, cost: 5_000, shortTerm: 4_500, verified: false });
+  });
+
+  it('solves startCost cleanly when startQty > 0 includes a verified sale', () => {
+    const [r] = replayPositions(
+      [
+        lot({ date: '2026-02-01', quantity: 10, amount: 2_000 }),
+        {
+          ...lot({ date: '2026-06-01', quantity: -10, amount: -1_800 }),
+          verified: { proceeds: 1_800, costBasis: 2_000, shortTerm: -200, longTerm: 0, broker: 'schwab', lotCount: 1 },
+        },
+      ],
+      [{ accountId: A, securityId: 'fund', quantity: 10, costBasis: 1_000, price: 180 }],
+    );
+    expect(r!.basisMismatch).toBe(false);
+    expect(r!.rough).toBe(false);
+    expect(r!.sales[0]).toMatchObject({ proceeds: 1_800, cost: 2_000, shortTerm: -200, verified: true });
+  });
+});
+
+describe('matchVerifiedSalesToPlaid', () => {
+  it('groups multi-lot rows, matches across T+1..T+3 settlement, normalizes ticker punctuation, and preserves unmatched sales', () => {
+    const secMap = new Map([
+      ['s-brk', { id: 's-brk', ticker: 'BRK/B', name: 'Berkshire', type: 'equity' }],
+      ['s-vti', { id: 's-vti', ticker: 'VTI', name: 'Total Stock', type: 'etf' }],
+    ]);
+    const plaidTxns: LotTransaction[] = [
+      // Partial fills on Plaid settlement date (Dec 29 trade -> Jan 2 settlement across New Year weekend!).
+      { accountId: A, securityId: 's-brk', date: '2027-01-02', type: 'sell', quantity: -6, price: 400, amount: -2_400 },
+      { accountId: A, securityId: 's-brk', date: '2027-01-02', type: 'sell', quantity: -4, price: 400, amount: -1_600 },
+      // Split settlement across 2 Plaid days for VTI (10 shares sold Nov 12 -> 4 on Nov 13, 6 on Nov 14).
+      { accountId: A, securityId: 's-vti', date: '2026-11-13', type: 'sell', quantity: -4, price: 250, amount: -1_000 },
+      { accountId: A, securityId: 's-vti', date: '2026-11-14', type: 'sell', quantity: -6, price: 250, amount: -1_500 },
+    ];
+    const groups = groupVerifiedLots([
+      // Two lots on Dec 29 using dot notation BRK.B
+      {
+        accountId: A,
+        accountMask: '1234',
+        symbol: 'BRK.B',
+        securityName: 'Berkshire Hathaway',
+        quantity: 6,
+        dateSold: '2026-12-29',
+        proceeds: 2_400,
+        costBasis: 1_800,
+        shortTermGain: 0,
+        longTermGain: 600,
+        broker: 'fidelity',
+      },
+      {
+        accountId: A,
+        accountMask: '1234',
+        symbol: 'BRK.B',
+        securityName: 'Berkshire Hathaway',
+        quantity: 4,
+        dateSold: '2026-12-29',
+        proceeds: 1_600,
+        costBasis: 1_400,
+        shortTermGain: 200,
+        longTermGain: 0,
+        broker: 'fidelity',
+      },
+      // VTI split-settled sale
+      {
+        accountId: A,
+        accountMask: '1234',
+        symbol: 'VTI',
+        securityName: 'VTI',
+        quantity: 10,
+        dateSold: '2026-11-12',
+        proceeds: 2_500,
+        costBasis: 2_200,
+        shortTermGain: 300,
+        longTermGain: 0,
+        broker: 'fidelity',
+      },
+      // Unlinked broker account sale
+      {
+        accountId: null,
+        accountMask: '9999',
+        symbol: 'VXUS',
+        securityName: 'VXUS',
+        quantity: 20,
+        dateSold: '2026-08-01',
+        proceeds: 1_400,
+        costBasis: 1_600,
+        shortTermGain: -200,
+        longTermGain: 0,
+        broker: 'schwab',
+      },
+    ]);
+
+    const { annotatedTxns, matchedGroupKeys, unmatchedVerifiedGroups } = matchVerifiedSalesToPlaid(plaidTxns, secMap, groups);
+    expect(matchedGroupKeys.size).toBe(2);
+    expect(unmatchedVerifiedGroups).toHaveLength(1);
+    expect(unmatchedVerifiedGroups[0]!.symbol).toBe('VXUS');
+
+    // Replay preserves Dec 29 trade date on BRK/B despite Jan 2 settlement!
+    const replays = replayPositions(annotatedTxns, []);
+    const brkReplay = replays.find((r) => r.securityId === 's-brk')!;
+    expect(brkReplay.sales.every((s) => s.date === '2026-12-29' && s.verified)).toBe(true);
+    expect(brkReplay.sales.reduce((s, x) => s + x.cost, 0)).toBeCloseTo(3_200);
+    expect(brkReplay.sales.reduce((s, x) => s + x.longTerm, 0)).toBeCloseTo(600);
+    expect(brkReplay.sales.reduce((s, x) => s + x.shortTerm, 0)).toBeCloseTo(200);
+
+    const vtiReplay = replays.find((r) => r.securityId === 's-vti')!;
+    expect(vtiReplay.sales.reduce((s, x) => s + x.cost, 0)).toBeCloseTo(2_200);
+    expect(vtiReplay.sales.reduce((s, x) => s + x.shortTerm, 0)).toBeCloseTo(300);
+  });
+
+  it('merges standalone wash-sale lots and matches CUSIP or missing-ticker securities in Pass 3', () => {
+    const A = 'acc-vg';
+    const secMap = new Map([
+      ['s-vti', { id: 's-vti', ticker: 'VTI', name: 'VTI', type: 'etf' }],
+      ['s-missing', { id: 's-missing', ticker: null, name: 'Unnamed Fund', type: 'mutual fund' }],
+      ['s-other', { id: 's-other', ticker: null, name: 'Other Unnamed Fund', type: 'mutual fund' }],
+      ['s-aapl', { id: 's-aapl', ticker: 'AAPL', name: 'Apple', type: 'equity' }],
+    ]);
+    const plaidTxns: LotTransaction[] = [
+      { accountId: A, securityId: 's-vti', date: '2026-10-16', type: 'sell', quantity: -10, price: 150, amount: -1_500 },
+      { accountId: A, securityId: 's-missing', date: '2026-11-05', type: 'sell', quantity: -25, price: 40, amount: -1_000 },
+      { accountId: A, securityId: 's-other', date: '2026-11-05', type: 'sell', quantity: -50, price: 40, amount: -2_000 },
+      { accountId: A, securityId: 's-aapl', date: '2026-11-10', type: 'sell', quantity: -10, price: 200, amount: -2_000 },
+    ];
+    const groups = groupVerifiedLots([
+      // Closed sale + standalone wash-sale adjustment row on same date/symbol (Pass 1)
+      {
+        accountId: A,
+        accountMask: '3344',
+        symbol: 'VTI',
+        securityName: 'VTI',
+        quantity: 10,
+        dateSold: '2026-10-15',
+        proceeds: 1_500,
+        costBasis: 2_000,
+        shortTermGain: 0,
+        longTermGain: -500,
+        broker: 'vanguard',
+      },
+      {
+        accountId: A,
+        accountMask: '3344',
+        symbol: 'VTI',
+        securityName: 'VTI',
+        quantity: 0,
+        dateSold: '2026-10-15',
+        proceeds: 0,
+        costBasis: 0,
+        shortTermGain: 0,
+        longTermGain: 125.5,
+        broker: 'vanguard',
+      },
+      // CUSIP in CSV matching Plaid security with null ticker on tight qty AND proceeds (Pass 3)
+      {
+        accountId: A,
+        accountMask: '3344',
+        symbol: '922908769',
+        securityName: 'Unnamed Fund',
+        quantity: 25,
+        dateSold: '2026-11-04',
+        proceeds: 1_000,
+        costBasis: 800,
+        shortTermGain: 0,
+        longTermGain: 200,
+        broker: 'vanguard',
+      },
+      // Same qty as s-other (50) but wrong proceeds -> must NOT match s-other in Pass 3
+      {
+        accountId: A,
+        accountMask: '3344',
+        symbol: '111222333',
+        securityName: 'Mismatched Proceeds Fund',
+        quantity: 50,
+        dateSold: '2026-11-04',
+        proceeds: 1_500,
+        costBasis: 1_400,
+        shortTermGain: 100,
+        longTermGain: 0,
+        broker: 'vanguard',
+      },
+      // Two distinct standard tickers (CSV MSFT vs Plaid AAPL) with same date, qty, and proceeds -> must NOT match
+      {
+        accountId: A,
+        accountMask: '3344',
+        symbol: 'MSFT',
+        securityName: 'Microsoft',
+        quantity: 10,
+        dateSold: '2026-11-10',
+        proceeds: 2_000,
+        costBasis: 1_500,
+        shortTermGain: 0,
+        longTermGain: 500,
+        broker: 'vanguard',
+      },
+    ]);
+
+    const { annotatedTxns, matchedGroupKeys, unmatchedVerifiedGroups } = matchVerifiedSalesToPlaid(plaidTxns, secMap, groups);
+    expect(matchedGroupKeys.size).toBe(2);
+    expect(unmatchedVerifiedGroups).toHaveLength(2);
+    expect(unmatchedVerifiedGroups.map((u) => u.symbol)).toEqual(['111222333', 'MSFT']);
+
+    const replays = replayPositions(annotatedTxns, []);
+    const vtiReplay = replays.find((r) => r.securityId === 's-vti')!;
+    expect(vtiReplay.sales[0]).toMatchObject({ verified: true, quantity: 10, proceeds: 1_500, cost: 2_000 });
+    expect(vtiReplay.sales[0]!.longTerm).toBeCloseTo(-374.5);
+
+    const missingReplay = replays.find((r) => r.securityId === 's-missing')!;
+    expect(missingReplay.sales[0]).toMatchObject({ verified: true, cost: 800, longTerm: 200 });
+
+    const otherReplay = replays.find((r) => r.securityId === 's-other')!;
+    expect(otherReplay.sales[0]!.verified).toBe(false);
+
+    const aaplReplay = replays.find((r) => r.securityId === 's-aapl')!;
+    expect(aaplReplay.sales[0]!.verified).toBe(false);
+  });
 });
 
 describe('investment income helpers', () => {
@@ -571,6 +825,9 @@ const DETECTED: TaxPlan['detected'] = {
   realizedLongTerm: 0,
   realizedRough: false,
   sales: 0,
+  verifiedSales: 0,
+  estimatedSales: 0,
+  basisMismatch: false,
   k401Contributions: 0,
   k401Accounts: 0,
   roth401kContributions: 0,

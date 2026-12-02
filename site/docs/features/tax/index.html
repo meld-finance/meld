@@ -113,7 +113,7 @@
         <h1>Tax</h1>
         <p class="doc-summary">Federal and state estimates, interactive bracket maps, capital gains simulator, and year-end checks.</p>
         <div class="doc-meta">
-          <span class="doc-meta-pill">7 min read</span>
+          <span class="doc-meta-pill">9 min read</span>
           <a class="edit-link" href="https://github.com/meld-finance/meld/blob/main/docs/features/tax.md">View docs/features/tax.md on GitHub ↗</a>
         </div>
       </div>
@@ -152,9 +152,9 @@
 <p>Once an estimate is available, <strong>Plan → Tax</strong> splits into three tabs so key numbers stay at the top:</p>
 
 <ul>
-<li><strong>Overview:</strong> Headline tax KPIs, the interactive <strong>Tax brackets &amp; capital gains</strong> explorer, side-by-side <strong>Income</strong> (grouped into ordinary vs. preferential long-term/qualified dividend streams) and <strong>How it adds up</strong> cards, a compact <strong>Action plan</strong> preview card, and collapsible assumptions/notes.</li>
+<li><strong>Overview:</strong> Headline tax KPIs, an unverified-sales warning banner when any realized sales still rely on Plaid average-cost estimates, the interactive <strong>Tax brackets &amp; capital gains</strong> explorer, side-by-side <strong>Income</strong> (grouped into ordinary vs. preferential long-term/qualified dividend streams) and <strong>How it adds up</strong> cards, a <strong>Realized sales</strong> breakdown showing <strong>Verified</strong> (broker CSV) vs. <strong>Estimated</strong> (average cost) sales, a compact <strong>Action plan</strong> preview card, and collapsible assumptions/notes.</li>
 <li><strong>Action plan:</strong> Urgent <strong>Needs attention</strong> items when present, your dated year-end checklist (with progress bar, a <strong>To do / All</strong> filter once items are checked off, and an expandable tax-loss harvesting breakdown showing losses already harvested YTD, remaining room to offset gains and the $3,000/$1,500 ordinary-income deduction cap or carryforward, open <strong>Ready to harvest</strong> vs. <strong>Wash-sale risk</strong> holdings, and <strong>Already harvested</strong> taxable loss sales with 30-day rebuy lockout dates), and non-deadline <strong>Good to know</strong> context notes.</li>
-<li><strong>Tax inputs:</strong> Per-year overrides for W-2 pay, self-employment profit, pre-tax deferrals, withholding, estimated payments, itemized deductions, broker realized gains, and custom state/local tax rates.</li>
+<li><strong>Tax inputs:</strong> Per-year overrides for W-2 pay, self-employment profit, pre-tax deferrals, withholding, estimated payments, itemized deductions, broker realized-gains CSV uploads or manual realized-gain totals, and custom state/local tax rates.</li>
 </ul>
 
 <h2 id="tax-brackets--capital-gains">Tax brackets &amp; capital gains<a class="heading-anchor" href="#tax-brackets--capital-gains" aria-label="Link to Tax brackets &amp; capital gains">#</a></h2>
@@ -180,9 +180,12 @@
 <li><strong>Pre-tax savings &amp; investment income:</strong> Pre-tax 401(k) deferrals and HSA contributions are projected from what your 401(k) and HSA accounts report. Dividends, interest and fund distributions come from taxable accounts and bank interest. Account classification uses Plaid's reported subtype or any <strong>Account type</strong> override set on the account's page, and Meld flags imported investment accounts whose plan type isn't clear. The year is projected as this year so far plus whatever came in over the rest of last year, so December distributions count. A dividend's qualified share comes from what the fund holds: its stocks, apart from REITs.</li>
 </ul>
 
-<p><strong>Realized gains</strong> are rebuilt from buys and sells with average cost, because Plaid reports one cost basis per holding and no lots. Holding periods follow shares in the order they were bought. Enter your broker's figures to replace the estimate.</p>
+<p><strong>Realized gains</strong> combine broker CSV verification with a Plaid average-cost fallback:</p>
 
 <ul>
+<li><strong>Broker realized-gains CSV upload:</strong> Plaid only reports one aggregate cost basis per holding and no individual tax lots, so specific-lot (Specific ID), FIFO, or wash-sale-adjusted sales can swing your estimated tax substantially. Click <strong>Upload CSV</strong> / <strong>Upload broker CSV</strong> in <strong>Plan → Tax</strong> to upload a YTD realized-gains CSV at any point in the year from <strong>Fidelity</strong> (<em>Accounts &amp; Trade → Tax Info YTD → Realized Gain/Loss</em>), <strong>Vanguard</strong> (<em>Portfolio → Cost Basis → Realized Gains/Losses → Export</em> — not the Activity/OFX <code>OfxDownload.csv</code> download, which lacks cost basis), <strong>Charles Schwab</strong> (<em>Accounts → History → Realized Gain/Loss → Export Details</em>), **E\*TRADE<strong>, or a generic realized-gains CSV. If your broker exports one CSV per account (such as Vanguard), click </strong>Import &amp; add another** to upload multiple account CSVs back-to-back; standalone wash-sale adjustment rows (such as Vanguard's Cost Basis Realized Summary) are folded into the corresponding sale.</li>
+<li><strong>Sale-level Plaid matching:</strong> Meld strips full account numbers to their last 4 digits (<code>••••1234</code>), maps each CSV account to your linked taxable account (or counts unlinked accounts separately), and matches CSV sale groups against Plaid sells across settlement-date windows. Matched sales use the broker's exact proceeds, cost basis, and short-term/long-term classification, and subsequent unverified sales in the same ticker build from the updated remaining basis. Re-uploading a newer YTD CSV later in the year replaces prior imported lots for the same year and account without duplicating sales.</li>
+<li><strong>Unverified sales &amp; basis-mismatch warnings:</strong> Any remaining sales (such as from another broker or trades after your last CSV upload) fall back to average cost with FIFO holding periods. When unverified sales exist—or when Plaid's current holding cost basis diverges from the average-cost replay—Meld shows a prominent warning banner and flags each row in the <strong>Realized sales</strong> card as <strong>Verified</strong> or <strong>Estimated</strong>. You can also enter manual short-term and long-term totals in <strong>Tax inputs</strong> to override all realized-gain figures at once.</li>
 <li><strong>Net capital losses &amp; carryforwards:</strong> Short-term and long-term gains/losses net against each other first (including any prior-year short-term or long-term capital loss carryforwards you enter in <strong>Tax inputs</strong>). Up to <strong>$3,000</strong> per year (<strong>$1,500</strong> for married filing separately) of any remaining net loss deducts against ordinary income (consuming short-term losses before long-term losses), and the excess carries forward to the next year and is shown on the <strong>Income</strong> card.</li>
 </ul>
 
@@ -197,7 +200,7 @@
 <li>pre-tax 401(k) and HSA contribution overrides</li>
 <li>withholding and estimated payments</li>
 <li>property tax and other itemized deductions</li>
-<li>broker realized gains and prior-year short-term and long-term capital loss carryforwards</li>
+<li>broker realized-gains CSV uploads (per-sale verification) or manual broker realized-gain totals (top-level override) and prior-year short-term and long-term capital loss carryforwards</li>
 <li>HSA coverage</li>
 <li>whether you have a workplace plan</li>
 <li>a custom state &amp; local rate (%) override (for example, to include NYC, county, or municipal income taxes on top of your state rate)</li>
@@ -217,7 +220,7 @@
 
 <ul>
 <li><strong>Pass-through &amp; business filings:</strong> K-1s (partnerships, S-corps, trusts), Schedule C business expenses, QBI (§199A), and rental depreciation or passive loss rules.</li>
-<li><strong>Complex investments &amp; equity:</strong> REIT §199A or return-of-capital splits, AMT, ISOs / ESPP dispositions, and specific broker tax lots.</li>
+<li><strong>Complex investments &amp; equity:</strong> REIT §199A or return-of-capital splits, AMT, ISOs / ESPP dispositions, and unverified specific broker tax lots (upload a broker realized-gains CSV to verify sales; otherwise Meld estimates average cost).</li>
 <li><strong>Local &amp; specialized state rules:</strong> City and county income taxes (NYC, Maryland counties, PA/OH/IN locals—use <strong>Custom state &amp; local rate (%)</strong> to approximate them), multi-state returns, state-specific credits/deductions, and Washington's capital gains tax.</li>
 <li><strong>Non-US tax systems:</strong> US federal and state income taxes only.</li>
 </ul>

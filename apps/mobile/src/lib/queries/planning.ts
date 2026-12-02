@@ -1,5 +1,9 @@
 import type {
   CreateScenario,
+  RealizedGainsImportRequest,
+  RealizedGainsImportResult,
+  RealizedGainsPreview,
+  RealizedGainsPreviewRequest,
   RetirementPlan,
   RetirementScenario,
   RetirementSummary,
@@ -48,6 +52,37 @@ export function useSaveTaxSettings(year: number) {
     mutationFn: (settings: TaxSettings) =>
       api<TaxSettings>(`/tax/settings?year=${year}`, { method: 'PUT', body: JSON.stringify(settings) }),
     onSuccess: () => qc.invalidateQueries({ queryKey: [...keys.tax, year] }),
+  });
+}
+
+export function usePreviewRealizedGainsCsv(year: number) {
+  return useMutation({
+    mutationFn: (req: RealizedGainsPreviewRequest) =>
+      api<RealizedGainsPreview>(`/tax/realized-gains/preview?year=${year}`, {
+        method: 'POST',
+        body: JSON.stringify(req),
+      }),
+  });
+}
+
+export function useImportRealizedGainsCsv(year: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (req: RealizedGainsImportRequest) =>
+      api<RealizedGainsImportResult>(`/tax/realized-gains/import?year=${year}`, {
+        method: 'POST',
+        body: JSON.stringify(req),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.tax }),
+  });
+}
+
+export function useDeleteRealizedGainsImport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (importId: string) =>
+      api<{ ok: boolean }>(`/tax/realized-gains/imports/${importId}`, { method: 'DELETE' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.tax }),
   });
 }
 

@@ -208,6 +208,121 @@ export const HarvestCandidate = z.object({
 });
 export type HarvestCandidate = z.infer<typeof HarvestCandidate>;
 
+export const BrokerCsvFormat = z.enum(['fidelity', 'schwab', 'vanguard', 'etrade', 'generic']);
+export type BrokerCsvFormat = z.infer<typeof BrokerCsvFormat>;
+
+export const RealizedGainsPreviewRequest = z.object({
+  filename: z.string().min(1).max(255),
+  csv: z.string().min(1).max(5_000_000),
+});
+export type RealizedGainsPreviewRequest = z.infer<typeof RealizedGainsPreviewRequest>;
+
+export const RealizedGainsImportRequest = RealizedGainsPreviewRequest.extend({
+  accountMap: z.record(z.string(), z.string().uuid().nullable()),
+});
+export type RealizedGainsImportRequest = z.infer<typeof RealizedGainsImportRequest>;
+
+export const RealizedGainsPreviewAccount = z.object({
+  accountKey: z.string(),
+  accountMask: z.string().nullable(),
+  suggestedAccountId: z.string().uuid().nullable(),
+  matchReason: z.string().nullable(),
+  lotCount: z.number().int(),
+  saleCount: z.number().int(),
+  matchedPlaidSales: z.number().int(),
+  proceeds: z.number(),
+  costBasis: z.number(),
+  shortTermGain: z.number(),
+  longTermGain: z.number(),
+  replacesExistingLots: z.number().int(),
+});
+export type RealizedGainsPreviewAccount = z.infer<typeof RealizedGainsPreviewAccount>;
+
+export const RealizedGainsPreview = z.object({
+  broker: BrokerCsvFormat,
+  targetYear: z.number().int(),
+  detectedYears: z.array(z.number().int()),
+  rowCount: z.number().int(),
+  skippedOtherYearCount: z.number().int(),
+  accounts: z.array(RealizedGainsPreviewAccount),
+  availableAccounts: z.array(
+    z.object({
+      id: z.string().uuid(),
+      name: z.string(),
+      officialName: z.string().nullable(),
+      institutionName: z.string().nullable(),
+      mask: z.string().nullable(),
+      subtype: z.string().nullable(),
+    }),
+  ),
+  totals: z.object({
+    lotCount: z.number().int(),
+    saleCount: z.number().int(),
+    proceeds: z.number(),
+    costBasis: z.number(),
+    shortTermGain: z.number(),
+    longTermGain: z.number(),
+    washSaleDisallowed: z.number(),
+  }),
+  warnings: z.array(z.string()),
+});
+export type RealizedGainsPreview = z.infer<typeof RealizedGainsPreview>;
+
+export const RealizedGainsImportResult = z.object({
+  importId: z.string().uuid(),
+  broker: BrokerCsvFormat,
+  year: z.number().int(),
+  lotCount: z.number().int(),
+  saleCount: z.number().int(),
+  matchedPlaidSales: z.number().int(),
+  shortTermGain: z.number(),
+  longTermGain: z.number(),
+});
+export type RealizedGainsImportResult = z.infer<typeof RealizedGainsImportResult>;
+
+export const RealizedGainImportSummary = z.object({
+  id: z.string().uuid(),
+  broker: BrokerCsvFormat,
+  filename: z.string(),
+  createdAt: z.string(),
+  lotCount: z.number().int(),
+  saleCount: z.number().int(),
+  shortTermGain: z.number(),
+  longTermGain: z.number(),
+  accounts: z.array(
+    z.object({
+      accountId: z.string().uuid().nullable(),
+      accountName: z.string(),
+      accountMask: z.string().nullable(),
+      lotCount: z.number().int(),
+    }),
+  ),
+});
+export type RealizedGainImportSummary = z.infer<typeof RealizedGainImportSummary>;
+
+export const RealizedSaleItem = z.object({
+  accountId: z.string().uuid().nullable(),
+  accountName: z.string(),
+  accountOfficialName: z.string().nullable().default(null),
+  institutionName: z.string().nullable().default(null),
+  accountMask: z.string().nullable().default(null),
+  ticker: z.string().nullable(),
+  name: z.string().nullable(),
+  date: z.iso.date(),
+  quantity: z.number().nullable(),
+  proceeds: z.number(),
+  costBasis: z.number(),
+  shortTerm: z.number(),
+  longTerm: z.number(),
+  gain: z.number(),
+  source: z.enum(['verified', 'estimated']),
+  matchedPlaid: z.boolean().default(false),
+  broker: BrokerCsvFormat.nullable().default(null),
+  lotCount: z.number().int().default(0),
+  rough: z.boolean().default(false),
+});
+export type RealizedSaleItem = z.infer<typeof RealizedSaleItem>;
+
 export const HarvestedSale = z.object({
   accountName: z.string(),
   accountOfficialName: z.string().nullable().default(null),
@@ -221,6 +336,7 @@ export const HarvestedSale = z.object({
   /** Negative: the realized loss. */
   gain: z.number(),
   shortTermShare: z.number(),
+  source: z.enum(['verified', 'estimated']).default('estimated'),
   rough: z.boolean().default(false),
   rebuyClearDate: z.iso.date().nullable().default(null),
 });
@@ -236,6 +352,7 @@ export const HarvestSummary = z.object({
   ordinaryDeductionUsed: z.number(),
   carryforwardToNextYear: z.number(),
   usingBrokerOverride: z.boolean(),
+  verifiedByCsv: z.boolean().default(false),
 });
 export type HarvestSummary = z.infer<typeof HarvestSummary>;
 
@@ -302,6 +419,12 @@ export const TaxPlan = z.object({
     /** The realized gains rest on transactions that didn't add up, so treat them as rough. */
     realizedRough: z.boolean(),
     sales: z.number(),
+    /** Sales verified from an uploaded broker realized-gains CSV. */
+    verifiedSales: z.number().int().default(0),
+    /** Remaining taxable sales estimated with average cost. */
+    estimatedSales: z.number().int().default(0),
+    /** True when Plaid's current holding cost basis diverges from average-cost replay on unverified sales. */
+    basisMismatch: z.boolean().default(false),
     k401Contributions: z.number(),
     k401Accounts: z.number(),
     /** Roth 401(k)/403(b)/TSP contributions (share the employee deferral limit with pre-tax 401(k)/403(b)). */
@@ -357,6 +480,10 @@ export const TaxPlan = z.object({
   harvest: z.array(HarvestCandidate),
   harvestedSales: z.array(HarvestedSale).default([]),
   harvestSummary: HarvestSummary,
+  /** Verified and estimated realized sales for the tax year, newest first. */
+  realizedSales: z.array(RealizedSaleItem).default([]),
+  /** Uploaded broker realized-gains CSV imports for the tax year. */
+  realizedImports: z.array(RealizedGainImportSummary).default([]),
   suggestions: z.array(TaxSuggestion),
   /** Dated moves still ahead for this tax year, soonest first; empty once every deadline has passed. */
   checklist: z.array(ChecklistItem),

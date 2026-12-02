@@ -605,6 +605,7 @@ export function createChatTools(db: Db): ChatTool[] {
         const { calcInputs: _ci, ...summaryPlan } = plan;
         return {
           ...summaryPlan,
+          realizedSales: plan.realizedSales.slice(0, 20),
           federal,
           state,
           suggestions: plan.suggestions.map(({ id, kind, title, impact }) => ({ id, kind, title, impact })),
