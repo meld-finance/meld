@@ -8,7 +8,7 @@
  *   - Equity grants & vesting (equityGrants, equityVests)
  *   - Liabilities (liabilities)
  *   - Insurance & documents (documents, insurancePolicies)
- *   - Manual assets, snapshots, budgets, profile (manualAssets, balanceSnapshots, budgets, userProfile, taxSettings, cashSettings, retirementScenarios, retirementSimulations)
+ *   - Manual assets, snapshots, budgets, profile (manualAssets, balanceSnapshots, budgets, userProfile, taxSettings, realizedGainImports, realizedGainLots, cashSettings, retirementScenarios, retirementSimulations)
  *   - Recurring payments, autopay, alerts (recurringOverrides, autopayLinks, alerts, alertSettings)
  *   - Estate (estateDocuments, estateDesignations, estateSettings)
  *   - AI chat (chatSessions, chatMessages, chatAttachments)
@@ -16,6 +16,7 @@
 import type {
   AlertSettings,
   Beneficiary,
+  BrokerCsvFormat,
   CashSettings,
   Child,
   Contact,
@@ -419,6 +420,51 @@ export const taxSettings = pgTable('tax_settings', {
   settings: jsonb('settings').$type<TaxSettings>().notNull(),
   ...timestamps,
 });
+
+/** Uploaded broker realized-gain/loss CSV batches, one row per uploaded file. */
+export const realizedGainImports = pgTable(
+  'realized_gain_imports',
+  {
+    id: id(),
+    year: integer('year').notNull(),
+    broker: text('broker').$type<BrokerCsvFormat>().notNull(),
+    /** Account numbers masked to last 4 digits before persisting. */
+    filename: text('filename').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('realized_gain_imports_year_idx').on(t.year)],
+);
+
+/** Individual closed tax-lot rows parsed from a broker CSV upload (never stores full account numbers). */
+export const realizedGainLots = pgTable(
+  'realized_gain_lots',
+  {
+    id: id(),
+    importId: uuid('import_id')
+      .notNull()
+      .references(() => realizedGainImports.id, { onDelete: 'cascade' }),
+    year: integer('year').notNull(),
+    accountId: uuid('account_id').references(() => accounts.id, { onDelete: 'set null' }),
+    accountMask: text('account_mask'),
+    accountLabel: text('account_label'),
+    symbol: text('symbol').notNull(),
+    securityName: text('security_name'),
+    quantity: numeric('quantity', { precision: 24, scale: 8, mode: 'number' }).notNull(),
+    dateAcquired: date('date_acquired'),
+    dateSold: date('date_sold').notNull(),
+    proceeds: money('proceeds').notNull(),
+    costBasis: money('cost_basis').notNull(),
+    shortTermGain: money('short_term_gain').notNull(),
+    longTermGain: money('long_term_gain').notNull(),
+    washSaleDisallowed: money('wash_sale_disallowed').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('realized_gain_lots_year_idx').on(t.year),
+    index('realized_gain_lots_year_account_idx').on(t.year, t.accountId),
+    index('realized_gain_lots_import_idx').on(t.importId),
+  ],
+);
 
 /** Single-row table holding the cash page's settings. */
 export const cashSettings = pgTable('cash_settings', {

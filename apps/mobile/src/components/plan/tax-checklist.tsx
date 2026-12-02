@@ -294,7 +294,13 @@ export function HarvestHoldingsList({
       {harvestedSales.length > 0 && (
         <HarvestedSalesGroup
           title={year ? `Already harvested in ${year}` : 'Already harvested'}
-          subtitle="Taxable sales at a loss this year, rebuilt from synced transactions using average cost."
+          subtitle={
+            harvestedSales.every((s) => s.source === 'verified')
+              ? 'Taxable sales at a loss this year, verified from your uploaded broker CSV.'
+              : harvestedSales.some((s) => s.source === 'verified')
+                ? 'Taxable sales at a loss this year (broker-verified CSV lots plus average-cost estimates).'
+                : 'Taxable sales at a loss this year, rebuilt from synced transactions using average cost.'
+          }
           total={harvestedTotal}
           dotColor={accents.blue.fg}
           sales={harvestedSales}
@@ -591,8 +597,9 @@ function HarvestedSalesGroup({
                 </ThemedText>
               </Tooltip>
               <ThemedText type="small" themeColor="textSecondary">
-                Sold {formatDate(s.date)} · {formatWholeCurrency(s.proceeds)} proceeds, {formatWholeCurrency(s.costBasis)} est. cost · {term}
-                {s.rough ? ' · rough est.' : ''}
+                Sold {formatDate(s.date)} · {formatWholeCurrency(s.proceeds)} proceeds, {formatWholeCurrency(s.costBasis)}{' '}
+                {s.source === 'verified' ? 'verified basis' : 'est. cost'} · {term}
+                {s.source !== 'verified' && s.rough ? ' · rough est.' : ''}
               </ThemedText>
               {s.rebuyClearDate && (
                 <ThemedText type="small" style={{ color: warnColor }}>

@@ -12,6 +12,8 @@ import { Icon } from '@/components/icon';
 import { WithTip } from '@/components/info-tip';
 import { InsightCallout, StatTile, TabHeading, TileRow } from '@/components/investments/common';
 import { TaxBracketExplorer } from '@/components/plan/tax-brackets';
+import { RealizedGainsImportModal } from '@/components/plan/realized-gains-import-modal';
+import { BROKER_LABELS, RealizedSalesCard } from '@/components/plan/realized-sales-card';
 import { checklistMeta, HarvestHoldingsList, partitionHarvestCandidates, showsChecklist, TaxChecklist } from '@/components/plan/tax-checklist';
 import { useScreenScroll } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
@@ -19,8 +21,8 @@ import { Spacing } from '@/constants/theme';
 import { useAccents } from '@/hooks/use-accents';
 import { useTheme } from '@/hooks/use-theme';
 import { useVizColors } from '@/hooks/use-viz-colors';
-import { formatDate, formatWholeCurrency } from '@/lib/format';
-import { useSaveTaxSettings, useSetChecklistDone, useTaxPlan } from '@/lib/queries';
+import { formatDate, formatWholeCurrency, plural } from '@/lib/format';
+import { useDeleteRealizedGainsImport, useSaveTaxSettings, useSetChecklistDone, useTaxPlan } from '@/lib/queries';
 
 const thisYear = new Date().getFullYear();
 const YEARS = [
@@ -77,6 +79,7 @@ function TaxPlanView({
   const [view, setView] = useState<TaxSubView>('overview');
   const [inputsOpen, setInputsOpen] = useState(() => JSON.stringify(plan.settings) === JSON.stringify(EMPTY_TAX_SETTINGS));
   const [inputsSaved, setInputsSaved] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
 
   const openSubView = (next: TaxSubView, scrollToNav = false) => {
     setView(next);
@@ -210,11 +213,15 @@ function TaxPlanView({
             </Card>
           )}
           {canHarvestThisYear && (plan.harvest.length > 0 || plan.harvestedSales.length > 0) && <HarvestCard plan={plan} />}
+          {(plan.realizedSales.length > 0 || plan.realizedImports.length > 0) && (
+            <RealizedSalesCard plan={plan} onUploadCsv={() => setImportOpen(true)} />
+          )}
           <TaxInputs
             key={JSON.stringify(plan.settings)}
             plan={plan}
             open={inputsOpen}
             onToggle={() => setInputsOpen((o) => !o)}
+            onUploadCsv={() => setImportOpen(true)}
             saved={inputsSaved}
             onSaved={setInputsSaved}
           />
@@ -309,6 +316,39 @@ function TaxPlanView({
 
           {view === 'overview' && (
             <>
+              {plan.settings.realizedGainsOverride === null && plan.detected.estimatedSales > 0 && (
+                <Card style={{ borderColor: accent.fg }}>
+                  <View style={styles.unclearBanner}>
+                    <View style={[styles.unclearIcon, { backgroundColor: accent.bg }]}>
+                      <Icon name="info" size={18} color={accent.fg} />
+                    </View>
+                    <View style={styles.unclearBody}>
+                      <ThemedText type="smallBold">
+                        {plan.detected.basisMismatch
+                          ? `Cost basis mismatch on ${plural(plan.detected.estimatedSales, 'estimated sale')}`
+                          : plan.detected.verifiedSales > 0
+                            ? `${plural(plan.detected.estimatedSales, 'sale')} still estimated with average cost`
+                            : 'Realized gains are estimated with average cost'}
+                      </ThemedText>
+                      <ThemedText type="small" themeColor="textSecondary">
+                        {plan.detected.basisMismatch
+                          ? 'Plaid’s current holding cost basis doesn’t match average cost, so specific lots were likely sold. '
+                          : ''}
+                        Plaid doesn’t report which tax lots were sold
+                        {plan.detected.verifiedSales > 0
+                          ? ` (${plan.detected.verifiedSales} of ${plan.detected.sales} sales verified by CSV)`
+                          : ''}
+                        , which can swing your tax estimate dramatically. Upload a YTD realized-gains CSV from your broker or enter broker totals.
+                      </ThemedText>
+                      <View style={styles.buttons}>
+                        <Button label="Upload broker CSV" variant="secondary" size="small" onPress={() => setImportOpen(true)} />
+                        <Button label="Enter broker totals" variant="secondary" size="small" onPress={() => openSubView('inputs', true)} />
+                      </View>
+                    </View>
+                  </View>
+                </Card>
+              )}
+
               <TaxBracketExplorer plan={plan} onShowProfile={onShowProfile} />
 
               <View style={styles.columns}>
@@ -320,6 +360,8 @@ function TaxPlanView({
                 />
                 <TaxCard plan={plan} style={styles.half} />
               </View>
+
+              <RealizedSalesCard plan={plan} onUploadCsv={() => setImportOpen(true)} />
 
               {(plan.checklist.length > 0 || extraSuggestions.length > 0 || (canHarvestThisYear && (plan.harvest.length > 0 || plan.harvestedSales.length > 0))) && (
                 <ActionPlanPreview
@@ -372,12 +414,15 @@ function TaxPlanView({
               plan={plan}
               open={true}
               standalone
+              onUploadCsv={() => setImportOpen(true)}
               saved={inputsSaved}
               onSaved={setInputsSaved}
             />
           )}
         </>
       )}
+
+      <RealizedGainsImportModal visible={importOpen} year={plan.year} onClose={() => setImportOpen(false)} />
     </>
   );
 }
@@ -596,10 +641,24 @@ function IncomeCard({
       .join(', ');
   const netLossParts = stLtNote(Math.max(0, -income.shortTermGains), Math.max(0, -income.longTermGains));
   const carryOutParts = stLtNote(income.shortTermLossCarryforwardOut, income.longTermLossCarryforwardOut);
-  const stSourceNote = plan.settings.realizedGainsOverride ? 'From your broker' : `${signed(d.realizedShortTerm)} realized`;
+  const stSourceNote = plan.settings.realizedGainsOverride
+    ? 'From your broker'
+    : d.sales === 0
+      ? '$0 realized'
+      : d.verifiedSales > 0 && d.estimatedSales === 0
+        ? `${signed(d.realizedShortTerm)} verified from CSV`
+        : d.verifiedSales > 0
+          ? `${signed(d.realizedShortTerm)} (${d.verifiedSales} CSV, ${d.estimatedSales} est.)`
+          : `${signed(d.realizedShortTerm)} est. (avg. cost, unverified)`;
   const ltSourceNote = plan.settings.realizedGainsOverride
     ? 'From your broker, plus fund distributions'
-    : `${signed(d.realizedLongTerm)} realized, ${formatWholeCurrency(d.capitalGainDistributions)} fund distributions`;
+    : d.sales === 0
+      ? `No sales, ${formatWholeCurrency(d.capitalGainDistributions)} fund distributions`
+      : d.verifiedSales > 0 && d.estimatedSales === 0
+        ? `${signed(d.realizedLongTerm)} verified from CSV, ${formatWholeCurrency(d.capitalGainDistributions)} fund distributions`
+        : d.verifiedSales > 0
+          ? `${signed(d.realizedLongTerm)} (${d.verifiedSales} CSV, ${d.estimatedSales} est.), ${formatWholeCurrency(d.capitalGainDistributions)} fund distributions`
+          : `${signed(d.realizedLongTerm)} est. (avg. cost, unverified), ${formatWholeCurrency(d.capitalGainDistributions)} fund distributions`;
   const rawSt = plan.calcInputs?.shortTermGains ?? d.realizedShortTerm;
   const rawLt = plan.calcInputs?.longTermGains ?? d.realizedLongTerm;
   const showZeroNetted =
@@ -919,6 +978,7 @@ function TaxInputs({
   open,
   onToggle,
   standalone,
+  onUploadCsv,
   saved,
   onSaved,
 }: {
@@ -926,11 +986,14 @@ function TaxInputs({
   open: boolean;
   onToggle?: () => void;
   standalone?: boolean;
+  onUploadCsv: () => void;
   saved: boolean;
   onSaved: (v: boolean) => void;
 }) {
+  const theme = useTheme();
   const initial = plan.settings;
   const save = useSaveTaxSettings(plan.year);
+  const deleteImport = useDeleteRealizedGainsImport();
   const [text, setText] = useState(() => Object.fromEntries(MONEY_FIELDS.map((f) => [f.key, str(initial[f.key])])) as Record<MoneyField, string>);
   const [hsaCoverage, setHsaCoverage] = useState(initial.hsaCoverage);
   const [covered, setCovered] = useState(initial.coveredByWorkplacePlan);
@@ -1058,13 +1121,50 @@ function TaxInputs({
           <WithTip
             tip={{
               title: 'Realized gains & losses',
-              body: 'Enter your year-to-date net short-term (≤1 yr) and long-term (>1 yr) realized gains or losses from your broker—enter losses as negative numbers like -4000.\n\nMeld’s auto-estimate uses average cost because Plaid doesn’t provide individual tax lots.',
+              body: 'Upload a YTD Realized Gain/Loss CSV from your broker (Fidelity, Schwab, Vanguard, E*TRADE) to verify individual sales while estimating any remaining ones—or enter your YTD net short-term (≤1 yr) and long-term (>1 yr) totals below to override everything.\n\nMeld’s fallback uses average cost because Plaid doesn’t provide individual tax lots.',
             }}>
             <ThemedText type="smallBold">Realized gains from your broker</ThemedText>
           </WithTip>
           <ThemedText type="small" themeColor="textSecondary">
-            Replaces Meld’s estimate of {signed(d.realizedShortTerm)} short-term and {signed(d.realizedLongTerm)} long-term. Losses are negative.
+            {d.verifiedSales > 0
+              ? `Using ${plural(d.verifiedSales, 'CSV-verified sale')}${d.estimatedSales > 0 ? ` and ${plural(d.estimatedSales, 'average-cost sale')}` : ''} (${signed(d.realizedShortTerm)} ST, ${signed(d.realizedLongTerm)} LT). Entering manual totals below overrides everything.`
+              : `Replaces Meld’s average-cost estimate of ${signed(d.realizedShortTerm)} short-term and ${signed(d.realizedLongTerm)} long-term. Upload a CSV to verify per-sale lots, or enter totals below (losses are negative).`}
           </ThemedText>
+          <View style={styles.buttons}>
+            <Button label="Upload broker CSV" variant="secondary" size="small" onPress={onUploadCsv} />
+            {plan.settings.realizedGainsOverride !== null && plan.realizedImports.length > 0 && (
+              <Button
+                label="Clear manual override"
+                variant="secondary"
+                size="small"
+                loading={save.isPending}
+                onPress={() => {
+                  onSaved(false);
+                  setShortTerm('');
+                  setLongTerm('');
+                  save.mutate({ ...plan.settings, realizedGainsOverride: null }, { onSuccess: () => onSaved(true) });
+                }}
+              />
+            )}
+          </View>
+          {plan.realizedImports.length > 0 && (
+            <View style={[styles.csvList, { backgroundColor: theme.background, borderColor: theme.border }]}>
+              {plan.realizedImports.map((imp) => (
+                <View key={imp.id} style={styles.csvRow}>
+                  <ThemedText type="small" themeColor="textSecondary" style={styles.csvLabel} numberOfLines={1}>
+                    <ThemedText type="smallBold">{BROKER_LABELS[imp.broker]}</ThemedText> · {imp.filename} ({plural(imp.lotCount, 'lot')})
+                  </ThemedText>
+                  <Button
+                    label="Remove"
+                    variant="danger"
+                    size="small"
+                    loading={deleteImport.isPending}
+                    onPress={() => deleteImport.mutate(imp.id)}
+                  />
+                </View>
+              ))}
+            </View>
+          )}
           <Row>
             <Field label="Short-term" invalid={gains.shortTerm !== null && !Number.isFinite(gains.shortTerm)} flex>
               <Input
@@ -1144,7 +1244,7 @@ function TaxInputs({
 
 const LIMITATIONS = [
   ['Pass-through & business filings', 'K-1s (partnerships, S-corps, trusts), Schedule C business expenses, QBI (§199A), and rental depreciation or passive loss rules.'],
-  ['Complex investments & equity', 'REIT §199A or return-of-capital splits, AMT, ISOs / ESPP dispositions, and specific broker tax lots (Meld estimates average cost).'],
+  ['Complex investments & equity', 'REIT §199A or return-of-capital splits, AMT, ISOs / ESPP dispositions, and unverified specific broker tax lots (upload a broker realized-gains CSV to verify sales; otherwise Meld estimates average cost).'],
   ['Local & specialized state rules', 'City and county income taxes (NYC, Maryland counties, PA/OH/IN locals — use the custom rate override in Tax inputs), multi-state returns, state-specific credits/deductions, and Washington’s capital gains tax.'],
   ['Non-US tax systems', 'Meld models US federal and state income taxes only.'],
 ] as const;
@@ -1269,6 +1369,9 @@ const styles = StyleSheet.create({
   unclearIcon: { width: 32, height: 32, borderRadius: Spacing.two, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
   unclearBody: { flex: 1, minWidth: 0, gap: Spacing.two },
   depositStrip: { gap: Spacing.two, padding: Spacing.three, borderRadius: Spacing.three, borderWidth: 1 },
+  csvList: { gap: Spacing.two, padding: Spacing.two + 2, borderRadius: Spacing.two, borderWidth: 1 },
+  csvRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
+  csvLabel: { flex: 1, minWidth: 0 },
   limitations: { gap: Spacing.one },
   notesSection: { gap: Spacing.one, marginTop: Spacing.two, paddingTop: Spacing.two, borderTopWidth: StyleSheet.hairlineWidth },
 });

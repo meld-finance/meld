@@ -23,6 +23,7 @@ import {
   stateName,
   stateTables,
   tableStatus,
+  type BrokerCsvFormat,
   type ChecklistItem,
   type FilingStatus,
   type HarvestCandidate,
@@ -34,6 +35,7 @@ import {
   type TaxSuggestion,
 } from '@meld/shared';
 import { pushMap, round2, shortDate } from './format';
+import { tickerMatchKey } from './realized-gains-csv';
 
 export { estimateTax, marginalRate, type TaxEstimate, type TaxInputs };
 const round = (n: number) => Math.round(n);
@@ -110,6 +112,16 @@ export function estimateGrossFromTakeHome({
 
 // --- Realized gains ----------------------------------------------------------------
 
+export type VerifiedSaleOverride = {
+  proceeds: number;
+  costBasis: number;
+  shortTerm: number;
+  longTerm: number;
+  broker: BrokerCsvFormat;
+  lotCount: number;
+  tradeDate?: string;
+};
+
 export type LotTransaction = {
   accountId: string;
   securityId: string;
@@ -121,12 +133,405 @@ export type LotTransaction = {
   price: number;
   /** Plaid's sign: positive is cash out (a buy), negative cash in (a sale). */
   amount: number;
+  /** When matched to an imported broker CSV sale, overrides average-cost replay. */
+  verified?: VerifiedSaleOverride;
 };
 export type LotHolding = { accountId: string; securityId: string; quantity: number; costBasis: number | null; price: number | null };
 
+export type VerifiedLotInput = {
+  accountId: string | null;
+  accountMask: string | null;
+  symbol: string;
+  securityName: string | null;
+  quantity: number;
+  dateSold: string;
+  proceeds: number;
+  costBasis: number;
+  shortTermGain: number;
+  longTermGain: number;
+  washSaleDisallowed?: number;
+  broker: BrokerCsvFormat;
+};
+
+export type VerifiedSaleGroup = {
+  key: string;
+  accountId: string | null;
+  accountMask: string | null;
+  symbol: string;
+  tickerKey: string;
+  securityName: string | null;
+  date: string;
+  quantity: number;
+  proceeds: number;
+  costBasis: number;
+  shortTerm: number;
+  longTerm: number;
+  washSaleDisallowed: number;
+  broker: BrokerCsvFormat;
+  lotCount: number;
+};
+
+/** Aggregates closed broker CSV tax lots into one sale group per `(account, ticker, saleDate)`. */
+export function groupVerifiedLots(lots: VerifiedLotInput[]): VerifiedSaleGroup[] {
+  const byKey = new Map<string, VerifiedSaleGroup>();
+  for (const l of lots) {
+    const tKey = tickerMatchKey(l.symbol);
+    const scope = l.accountId ?? `unlinked:${l.broker}:${l.accountMask ?? 'none'}`;
+    const key = `${scope}|${tKey}|${l.dateSold}`;
+    const existing = byKey.get(key);
+    if (existing) {
+      existing.quantity += l.quantity;
+      existing.proceeds = round2(existing.proceeds + l.proceeds);
+      existing.costBasis = round2(existing.costBasis + l.costBasis);
+      existing.shortTerm = round2(existing.shortTerm + l.shortTermGain);
+      existing.longTerm = round2(existing.longTerm + l.longTermGain);
+      existing.washSaleDisallowed = round2(existing.washSaleDisallowed + (l.washSaleDisallowed ?? 0));
+      existing.lotCount += 1;
+      if (!existing.securityName && l.securityName) existing.securityName = l.securityName;
+    } else {
+      byKey.set(key, {
+        key,
+        accountId: l.accountId,
+        accountMask: l.accountMask,
+        symbol: l.symbol,
+        tickerKey: tKey,
+        securityName: l.securityName,
+        date: l.dateSold,
+        quantity: l.quantity,
+        proceeds: round2(l.proceeds),
+        costBasis: round2(l.costBasis),
+        shortTerm: round2(l.shortTermGain),
+        longTerm: round2(l.longTermGain),
+        washSaleDisallowed: round2(l.washSaleDisallowed ?? 0),
+        broker: l.broker,
+        lotCount: 1,
+      });
+    }
+  }
+  return [...byKey.values()];
+}
+
+const isCashSec = (s: { ticker: string | null; type?: string | null } | undefined) =>
+  !s || s.type === 'cash' || !!s.ticker?.startsWith('CUR:') || s.ticker === 'FCASH';
+
+function splitVerifiedAcrossTxns(annotated: LotTransaction[], indices: number[], verified: VerifiedSaleOverride) {
+  if (indices.length === 0) return;
+  if (indices.length === 1) {
+    const idx = indices[0]!;
+    annotated[idx] = { ...annotated[idx]!, verified };
+    return;
+  }
+  const weights = indices.map((idx) => Math.abs(annotated[idx]!.quantity));
+  const totalWeight = weights.reduce((s, w) => s + w, 0);
+  let sumProc = 0;
+  let sumCost = 0;
+  let sumSt = 0;
+  let sumLt = 0;
+  for (let k = 0; k < indices.length; k++) {
+    const idx = indices[k]!;
+    const isLast = k === indices.length - 1;
+    const share = totalWeight > EPS ? weights[k]! / totalWeight : 1 / indices.length;
+    const proceeds = isLast ? round2(verified.proceeds - sumProc) : round2(verified.proceeds * share);
+    const costBasis = isLast ? round2(verified.costBasis - sumCost) : round2(verified.costBasis * share);
+    const shortTerm = isLast ? round2(verified.shortTerm - sumSt) : round2(verified.shortTerm * share);
+    const longTerm = isLast ? round2(verified.longTerm - sumLt) : round2(verified.longTerm * share);
+    sumProc = round2(sumProc + proceeds);
+    sumCost = round2(sumCost + costBasis);
+    sumSt = round2(sumSt + shortTerm);
+    sumLt = round2(sumLt + longTerm);
+    annotated[idx] = {
+      ...annotated[idx]!,
+      verified: {
+        proceeds,
+        costBasis,
+        shortTerm,
+        longTerm,
+        broker: verified.broker,
+        lotCount: k === 0 ? verified.lotCount : 0,
+        tradeDate: verified.tradeDate,
+      },
+    };
+  }
+}
+
+function findMatchingSubset<T extends { quantity: number; proceeds: number }>(
+  items: T[],
+  targetQty: number,
+  targetProceeds: number,
+  maxSize = 6,
+): T[] | null {
+  const qtyTol = Math.max(0.01, targetQty * 0.005);
+  const procTol = Math.max(2, Math.abs(targetProceeds) * 0.01);
+  let best: { subset: T[]; err: number } | null = null;
+  const n = Math.min(items.length, 8);
+  const chosen: T[] = [];
+
+  function dfs(start: number, sumQty: number, sumProc: number) {
+    if (chosen.length >= 2) {
+      const qtyDiff = Math.abs(sumQty - targetQty);
+      const procDiff = Math.abs(sumProc - targetProceeds);
+      if ((targetQty > 0 && qtyDiff <= qtyTol) || procDiff <= procTol) {
+        const err =
+          (targetQty > 0 ? qtyDiff / Math.max(targetQty, EPS) : 0) +
+          (Math.abs(targetProceeds) > 0 ? procDiff / Math.max(Math.abs(targetProceeds), 1) : 0);
+        if (!best || err < best.err) best = { subset: [...chosen], err };
+      }
+    }
+    if (chosen.length >= maxSize) return;
+    for (let i = start; i < n; i++) {
+      chosen.push(items[i]!);
+      dfs(i + 1, sumQty + items[i]!.quantity, sumProc + items[i]!.proceeds);
+      chosen.pop();
+    }
+  }
+
+  dfs(0, 0, 0);
+  return (best as { subset: T[]; err: number } | null)?.subset ?? null;
+}
+
+/**
+ * Matches broker-verified CSV sale groups against Plaid sell transactions within a settlement-date
+ * window (`[-2, +5]` days from trade date), returning annotated transactions and unmatched CSV sales.
+ */
+export function matchVerifiedSalesToPlaid(
+  plaidTxns: LotTransaction[],
+  securitiesById: ReadonlyMap<string, { id: string; ticker: string | null; name?: string | null; type?: string | null }>,
+  verifiedGroups: VerifiedSaleGroup[],
+): {
+  annotatedTxns: LotTransaction[];
+  matchedGroupKeys: Set<string>;
+  unmatchedVerifiedGroups: VerifiedSaleGroup[];
+} {
+  const annotatedTxns = plaidTxns.map((t) => ({ ...t }));
+  const matchedGroupKeys = new Set<string>();
+  if (verifiedGroups.length === 0) {
+    return { annotatedTxns, matchedGroupKeys, unmatchedVerifiedGroups: [] };
+  }
+
+  type PlaidSellGroup = {
+    idx: number;
+    accountId: string;
+    securityId: string;
+    tickerKey: string;
+    date: string;
+    quantity: number;
+    proceeds: number;
+    txnIndices: number[];
+  };
+
+  const plaidByKey = new Map<string, PlaidSellGroup>();
+  const plaidGroups: PlaidSellGroup[] = [];
+  for (let i = 0; i < annotatedTxns.length; i++) {
+    const t = annotatedTxns[i]!;
+    if (t.type !== 'sell' || t.quantity >= 0) continue;
+    const sec = securitiesById.get(t.securityId);
+    if (isCashSec(sec)) continue;
+    const tKey = sec?.ticker ? tickerMatchKey(sec.ticker) : '';
+    const key = `${t.accountId}|${t.securityId}|${t.date}`;
+    const qty = Math.abs(t.quantity);
+    const proceeds = Math.abs(t.amount) || qty * t.price;
+    const existing = plaidByKey.get(key);
+    if (existing) {
+      existing.quantity += qty;
+      existing.proceeds = round2(existing.proceeds + proceeds);
+      existing.txnIndices.push(i);
+    } else {
+      const g: PlaidSellGroup = {
+        idx: plaidGroups.length,
+        accountId: t.accountId,
+        securityId: t.securityId,
+        tickerKey: tKey,
+        date: t.date,
+        quantity: qty,
+        proceeds: round2(proceeds),
+        txnIndices: [i],
+      };
+      plaidByKey.set(key, g);
+      plaidGroups.push(g);
+    }
+  }
+
+  // Pass 1: greedy best-first 1-to-1 matching by (dateDistance, relativeQtyError + relativeProceedsError).
+  type Pair = { vgIdx: number; pgIdx: number; dateDist: number; diff: number; relErr: number };
+  const pairs: Pair[] = [];
+  for (let vi = 0; vi < verifiedGroups.length; vi++) {
+    const vg = verifiedGroups[vi]!;
+    if (!vg.accountId || !vg.tickerKey) continue;
+    const qtyTol = Math.max(0.01, vg.quantity * 0.005);
+    const procTol = Math.max(2, Math.abs(vg.proceeds) * 0.01);
+    for (const pg of plaidGroups) {
+      if (pg.accountId !== vg.accountId || !pg.tickerKey || pg.tickerKey !== vg.tickerKey) continue;
+      const diff = daysBetween(vg.date, pg.date);
+      if (diff < -2 || diff > 5) continue;
+      const qtyDiff = Math.abs(pg.quantity - vg.quantity);
+      const procDiff = Math.abs(pg.proceeds - vg.proceeds);
+      if ((vg.quantity > 0 && qtyDiff <= qtyTol) || procDiff <= procTol) {
+        const relErr =
+          (vg.quantity > 0 ? qtyDiff / Math.max(vg.quantity, EPS) : 0) +
+          (Math.abs(vg.proceeds) > 0 ? procDiff / Math.max(Math.abs(vg.proceeds), 1) : 0);
+        pairs.push({ vgIdx: vi, pgIdx: pg.idx, dateDist: Math.abs(diff), diff, relErr });
+      }
+    }
+  }
+
+  const sortPairs = (list: Pair[]) =>
+    list.sort(
+      (a, b) =>
+        a.dateDist - b.dateDist ||
+        a.relErr - b.relErr ||
+        Number(b.diff >= 0) - Number(a.diff >= 0),
+    );
+
+  sortPairs(pairs);
+
+  const matchedVg = new Set<number>();
+  const matchedPg = new Set<number>();
+  const applySingleMatch = (vi: number, pgIdx: number) => {
+    matchedVg.add(vi);
+    matchedPg.add(pgIdx);
+    const vg = verifiedGroups[vi]!;
+    const pg = plaidGroups[pgIdx]!;
+    matchedGroupKeys.add(vg.key);
+    splitVerifiedAcrossTxns(annotatedTxns, pg.txnIndices, {
+      proceeds: vg.proceeds,
+      costBasis: vg.costBasis,
+      shortTerm: vg.shortTerm,
+      longTerm: vg.longTerm,
+      broker: vg.broker,
+      lotCount: vg.lotCount,
+      tradeDate: vg.date,
+    });
+  };
+
+  for (const p of pairs) {
+    if (matchedVg.has(p.vgIdx) || matchedPg.has(p.pgIdx)) continue;
+    applySingleMatch(p.vgIdx, p.pgIdx);
+  }
+
+  // Pass 2: split-settlement matching (1 verified group <-> multiple Plaid days, or vice versa).
+  for (let vi = 0; vi < verifiedGroups.length; vi++) {
+    if (matchedVg.has(vi)) continue;
+    const vg = verifiedGroups[vi]!;
+    if (!vg.accountId || !vg.tickerKey) continue;
+    const candidates = plaidGroups
+      .filter((pg) => {
+        if (matchedPg.has(pg.idx) || pg.accountId !== vg.accountId || pg.tickerKey !== vg.tickerKey) return false;
+        const diff = daysBetween(vg.date, pg.date);
+        return diff >= -2 && diff <= 5;
+      })
+      .sort((a, b) => Math.abs(daysBetween(vg.date, a.date)) - Math.abs(daysBetween(vg.date, b.date)));
+    const subset = findMatchingSubset(candidates, vg.quantity, vg.proceeds);
+    if (!subset) continue;
+    matchedVg.add(vi);
+    matchedGroupKeys.add(vg.key);
+    const allIndices: number[] = [];
+    for (const pg of subset) {
+      matchedPg.add(pg.idx);
+      allIndices.push(...pg.txnIndices);
+    }
+    splitVerifiedAcrossTxns(annotatedTxns, allIndices, {
+      proceeds: vg.proceeds,
+      costBasis: vg.costBasis,
+      shortTerm: vg.shortTerm,
+      longTerm: vg.longTerm,
+      broker: vg.broker,
+      lotCount: vg.lotCount,
+      tradeDate: vg.date,
+    });
+  }
+
+  for (const pg of plaidGroups) {
+    if (matchedPg.has(pg.idx) || !pg.tickerKey) continue;
+    const candidates = verifiedGroups
+      .map((vg, vi) => ({ vg, vi }))
+      .filter(({ vg, vi }) => {
+        if (matchedVg.has(vi) || vg.accountId !== pg.accountId || !vg.tickerKey || vg.tickerKey !== pg.tickerKey) return false;
+        const diff = daysBetween(vg.date, pg.date);
+        return diff >= -2 && diff <= 5;
+      })
+      .sort((a, b) => Math.abs(daysBetween(a.vg.date, pg.date)) - Math.abs(daysBetween(b.vg.date, pg.date)));
+    const subset = findMatchingSubset(
+      candidates.map((c) => ({ ...c, quantity: c.vg.quantity, proceeds: c.vg.proceeds })),
+      pg.quantity,
+      pg.proceeds,
+    );
+    if (!subset) continue;
+    matchedPg.add(pg.idx);
+    let proceeds = 0;
+    let costBasis = 0;
+    let shortTerm = 0;
+    let longTerm = 0;
+    let lotCount = 0;
+    for (const item of subset) {
+      matchedVg.add(item.vi);
+      matchedGroupKeys.add(item.vg.key);
+      proceeds = round2(proceeds + item.vg.proceeds);
+      costBasis = round2(costBasis + item.vg.costBasis);
+      shortTerm = round2(shortTerm + item.vg.shortTerm);
+      longTerm = round2(longTerm + item.vg.longTerm);
+      lotCount += item.vg.lotCount;
+    }
+    splitVerifiedAcrossTxns(annotatedTxns, pg.txnIndices, {
+      proceeds,
+      costBasis,
+      shortTerm,
+      longTerm,
+      broker: subset[0]!.vg.broker,
+      lotCount,
+      tradeDate: subset[0]!.vg.date,
+    });
+  }
+
+  // Pass 3: missing-ticker / CUSIP fallback requiring same account, settlement window,
+  // tight agreement on both share quantity and dollar proceeds, and at least one non-ticker ID.
+  const isNonTickerId = (key: string) => !key || /^\d+$/.test(key) || (key.length >= 8 && /\d/.test(key));
+  const fallbackPairs: Pair[] = [];
+  for (let vi = 0; vi < verifiedGroups.length; vi++) {
+    if (matchedVg.has(vi)) continue;
+    const vg = verifiedGroups[vi]!;
+    if (!vg.accountId || vg.quantity <= 0) continue;
+    const qtyTol = Math.max(0.01, vg.quantity * 0.005);
+    const procTol = Math.max(2, Math.abs(vg.proceeds) * 0.01);
+    for (const pg of plaidGroups) {
+      if (matchedPg.has(pg.idx) || pg.accountId !== vg.accountId) continue;
+      if (!isNonTickerId(vg.tickerKey) && !isNonTickerId(pg.tickerKey)) continue;
+      const diff = daysBetween(vg.date, pg.date);
+      if (diff < -2 || diff > 5) continue;
+      const qtyDiff = Math.abs(pg.quantity - vg.quantity);
+      const procDiff = Math.abs(pg.proceeds - vg.proceeds);
+      if (qtyDiff <= qtyTol && procDiff <= procTol) {
+        const relErr =
+          qtyDiff / Math.max(vg.quantity, EPS) +
+          procDiff / Math.max(Math.abs(vg.proceeds), 1);
+        fallbackPairs.push({ vgIdx: vi, pgIdx: pg.idx, dateDist: Math.abs(diff), diff, relErr });
+      }
+    }
+  }
+  sortPairs(fallbackPairs);
+  for (const p of fallbackPairs) {
+    if (matchedVg.has(p.vgIdx) || matchedPg.has(p.pgIdx)) continue;
+    applySingleMatch(p.vgIdx, p.pgIdx);
+  }
+
+  const unmatchedVerifiedGroups = verifiedGroups.filter((_, vi) => !matchedVg.has(vi));
+  return { annotatedTxns, matchedGroupKeys, unmatchedVerifiedGroups };
+}
+
 /** Shares bought on `date`; null for shares already held when the history starts. */
 type Lot = { date: string | null; qty: number };
-export type Sale = { accountId: string; securityId: string; date: string; proceeds: number; cost: number; shortTerm: number; longTerm: number };
+export type Sale = {
+  accountId: string;
+  securityId: string;
+  date: string;
+  quantity: number;
+  proceeds: number;
+  cost: number;
+  shortTerm: number;
+  longTerm: number;
+  verified: boolean;
+  broker: BrokerCsvFormat | null;
+  lotCount: number;
+};
 export type PositionReplay = {
   accountId: string;
   securityId: string;
@@ -135,13 +540,21 @@ export type PositionReplay = {
   lots: Lot[];
   /** The transactions didn't add up to today's holding, or the starting cost had to be guessed. */
   rough: boolean;
+  /** Ending average-cost basis diverges from Plaid's reported holding cost basis on unverified sales. */
+  basisMismatch: boolean;
 };
 
 const SHARE_MOVES = new Set(['buy', 'sell', 'transfer']);
 const isLongTerm = (bought: string | null, sold: string) => bought === null || daysBetween(bought, sold) > 365;
 
 /** Average-cost replay of one position from `startQty` shares costing `startCost` in all. */
-function runPosition(txns: LotTransaction[], startQty: number, startCost: number, priceOn: (date: string) => number) {
+function runPosition(
+  txns: LotTransaction[],
+  startQty: number,
+  startCost: number,
+  priceOn: (date: string) => number,
+  { probe = false }: { probe?: boolean } = {},
+) {
   let qty = startQty;
   let cost = startCost;
   let rough = false;
@@ -157,36 +570,79 @@ function runPosition(txns: LotTransaction[], startQty: number, startCost: number
       continue;
     }
     const wanted = -t.quantity;
-    if (wanted > qty + EPS) rough = true;
+    if (!t.verified && wanted > qty + EPS) rough = true;
     const removed = Math.min(wanted, qty);
-    if (removed <= EPS) continue;
-    const removedCost = (cost * removed) / qty;
-    let shortQty = 0;
-    for (let left = removed; left > EPS && lots.length; ) {
-      const lot = lots[0]!;
-      const take = Math.min(lot.qty, left);
-      if (!isLongTerm(lot.date, t.date)) shortQty += take;
-      lot.qty -= take;
-      left -= take;
-      if (lot.qty <= EPS) lots.shift();
+    if (removed > EPS) {
+      let shortQty = 0;
+      for (let left = removed; left > EPS && lots.length; ) {
+        const lot = lots[0]!;
+        const take = Math.min(lot.qty, left);
+        if (!isLongTerm(lot.date, t.date)) shortQty += take;
+        lot.qty -= take;
+        left -= take;
+        if (lot.qty <= EPS) lots.shift();
+      }
+      if (t.verified) {
+        if (t.type === 'sell') {
+          sales.push({
+            date: t.verified.tradeDate ?? t.date,
+            quantity: wanted,
+            proceeds: t.verified.proceeds,
+            cost: t.verified.costBasis,
+            shortTerm: t.verified.shortTerm,
+            longTerm: t.verified.longTerm,
+            verified: true,
+            broker: t.verified.broker,
+            lotCount: t.verified.lotCount,
+          });
+        }
+        qty -= removed;
+        cost = probe ? cost - t.verified.costBasis : Math.max(0, cost - t.verified.costBasis);
+      } else {
+        const removedCost = (cost * removed) / qty;
+        if (t.type === 'sell') {
+          const proceeds = (Math.abs(t.amount) || wanted * t.price) * (removed / wanted);
+          const gain = proceeds - removedCost;
+          const shortTerm = (gain * shortQty) / removed;
+          sales.push({
+            date: t.date,
+            quantity: removed,
+            proceeds,
+            cost: removedCost,
+            shortTerm,
+            longTerm: gain - shortTerm,
+            verified: false,
+            broker: null,
+            lotCount: 0,
+          });
+        }
+        qty -= removed;
+        cost -= removedCost;
+      }
+    } else if (t.verified && t.type === 'sell') {
+      // Broker CSV verified this sell even when Plaid lacks earlier buy/transfer-in history.
+      sales.push({
+        date: t.verified.tradeDate ?? t.date,
+        quantity: wanted,
+        proceeds: t.verified.proceeds,
+        cost: t.verified.costBasis,
+        shortTerm: t.verified.shortTerm,
+        longTerm: t.verified.longTerm,
+        verified: true,
+        broker: t.verified.broker,
+        lotCount: t.verified.lotCount,
+      });
+      cost = probe ? cost - t.verified.costBasis : Math.max(0, cost - t.verified.costBasis);
     }
-    if (t.type === 'sell') {
-      const proceeds = (Math.abs(t.amount) || wanted * t.price) * (removed / wanted);
-      const gain = proceeds - removedCost;
-      const shortTerm = (gain * shortQty) / removed;
-      sales.push({ date: t.date, proceeds, cost: removedCost, shortTerm, longTerm: gain - shortTerm });
-    }
-    qty -= removed;
-    cost -= removedCost;
   }
   return { sales, lots, finalCost: cost, rough };
 }
 
 /**
- * Rebuilds realized gains with average cost, since Plaid reports one cost basis per holding and no
- * lots. Working back from today's quantity gives the shares held when the history starts; their cost
- * is whatever makes the replay end at today's reported cost basis. Holding periods follow the shares
- * in order bought.
+ * Rebuilds realized gains with average cost (and exact broker lots where `verified` is attached),
+ * since Plaid reports one cost basis per holding and no lots. Working back from today's quantity
+ * gives the shares held when the history starts; their cost is whatever makes the replay end at
+ * today's reported cost basis. Holding periods follow the shares in order bought.
  */
 export function replayPositions(txns: LotTransaction[], positions: LotHolding[]): PositionReplay[] {
   const byPosition = new Map<string, LotTransaction[]>();
@@ -216,6 +672,7 @@ export function replayPositions(txns: LotTransaction[], positions: LotHolding[])
       return best?.[1] ?? holding?.price ?? 0;
     };
 
+    const hasUnverifiedSell = list.some((t) => t.type === 'sell' && !t.verified);
     const qtyNow = holding?.quantity ?? 0;
     let startQty = qtyNow - list.reduce((sum, t) => sum + t.quantity, 0);
     let rough = false;
@@ -226,23 +683,32 @@ export function replayPositions(txns: LotTransaction[], positions: LotHolding[])
     if (startQty > EPS) {
       const costNow = holding ? holding.costBasis : 0;
       // The replay is linear in the starting cost: run it at 0 and 1 to solve for today's cost basis.
-      const atZero = runPosition(list, startQty, 0, priceOn).finalCost;
-      const slope = runPosition(list, startQty, 1, priceOn).finalCost - atZero;
-      if (costNow !== null && slope > EPS && costNow >= atZero) {
-        startCost = (costNow - atZero) / slope;
+      const atZero = runPosition(list, startQty, 0, priceOn, { probe: true }).finalCost;
+      const slope = runPosition(list, startQty, 1, priceOn, { probe: true }).finalCost - atZero;
+      if (costNow !== null && slope > EPS && (costNow - atZero) / slope >= -EPS) {
+        startCost = Math.max(0, (costNow - atZero) / slope);
       } else {
         // Every starting share was sold, or there's no cost basis: price them at the first known price.
         startCost = startQty * priceOn(list[0]?.date ?? '9999-12-31');
-        rough ||= list.some((t) => t.type === 'sell');
+        rough ||= hasUnverifiedSell;
       }
     }
     const run = runPosition(list, startQty, startCost, priceOn);
+    let basisMismatch = false;
+    if (hasUnverifiedSell && holding && holding.quantity > EPS && holding.costBasis !== null && holding.costBasis > 0) {
+      const tolerance = Math.max(5, holding.costBasis * 0.02);
+      if (Math.abs(run.finalCost - holding.costBasis) > tolerance) {
+        basisMismatch = true;
+        rough = true;
+      }
+    }
     return {
       accountId,
       securityId,
       sales: run.sales.map((s) => ({ accountId, securityId, ...s })),
       lots: run.lots,
       rough: rough || run.rough,
+      basisMismatch,
     };
   });
 }
