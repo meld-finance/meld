@@ -1,9 +1,17 @@
 import {
+  buildTaxSimulationBullets,
+  compact,
+  computeLtPresets,
+  computeStPresets,
   estimateTax,
+  formatStLtSplit,
+  pct,
+  signedDelta,
   stateName,
   type BracketSlice,
   type FederalTax,
   type FilingStatus,
+  type GainPreset,
   type StateTax,
   type TaxEstimate,
   type TaxIncome,
@@ -17,13 +25,14 @@ import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Chip } from '@/components/chip';
 import { Icon } from '@/components/icon';
+import { WithTip, type Tip } from '@/components/info-tip';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useAccents } from '@/hooks/use-accents';
 import { useTheme } from '@/hooks/use-theme';
 import { useVizColors } from '@/hooks/use-viz-colors';
-import { formatCompactCurrency, formatWholeCurrency } from '@/lib/format';
+import { formatWholeCurrency } from '@/lib/format';
 
 const FILING_LABELS: Record<FilingStatus, string> = {
   single: 'Single',
@@ -37,15 +46,30 @@ const BAR_HEIGHT = 36;
 const BAND_HEIGHT = 26;
 const MAX_SIM_GAIN = 5_000_000;
 
-const pct = (n: number) => `${(Math.round(n * 1000) / 10).toLocaleString('en-US')}%`;
-const compact = (n: number) => (n === 0 ? '$0' : formatCompactCurrency(n).replace(/\.0([KMB])$/, '$1'));
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
-const signedDelta = (n: number) => {
-  const rounded = Math.round(n);
-  return `${rounded > 0 ? '+' : rounded < 0 ? '−' : ''}${formatWholeCurrency(Math.abs(rounded))}`;
-};
 
-type Preset = { label: string; amount: number };
+const TAX_SIM_TIPS = {
+  testGains: {
+    title: 'How testing extra gains works',
+    body: 'Preview how selling investments at a gain affects this year’s federal and state taxes without changing your saved Tax inputs.\n\nIf you have net capital losses or carryforwards, both sliders share the same loss pool: gains on one slider use up buffer available to the other.',
+  },
+  lossNetting: {
+    title: 'How short-term & long-term losses net',
+    body: 'IRS Schedule D keeps short-term (≤1 yr) and long-term (>1 yr) separate in three steps:\n\n1. Short-term gains/losses (including prior-year ST carryforwards) net together; long-term gains/losses (including LT carryforwards) net together.\n\n2. Only if one bucket finishes positive and the other negative do they cross-net against each other.\n\n3. If you still have an overall net loss, up to $3,000 ($1,500 married filing separately) deducts against ordinary income—consuming short-term losses first—and the leftover ST and LT losses keep their labels as carryforward to next year.',
+  },
+  longTermGains: {
+    title: 'Long-term capital gains',
+    body: 'Profits on investments held more than 1 year. Federally they stack on top of ordinary income and are taxed at 0%, 15%, or 20% (plus 3.8% NIIT above $250K MAGI joint / $200K single).\n\nWhen you have losses, new long-term gains offset long-term losses first, then any remaining short-term losses.',
+  },
+  shortTermGains: {
+    title: 'Short-term capital gains',
+    body: 'Profits on investments held 1 year or less. They are taxed at your ordinary federal income tax rates (10%–37%), the same as wages.\n\nWhen you have losses, new short-term gains offset short-term losses first, then any remaining long-term losses. Using carryforwards to absorb short-term gains usually saves more tax than absorbing long-term gains.',
+  },
+  carryBuffer: {
+    title: 'Loss carryforward buffer',
+    body: 'Net capital losses above the $3,000 ($1,500 MFS) annual ordinary-income deduction carry forward to future years.\n\nYou can absorb this amount in new short-term or long-term capital gains combined without reducing your $3,000 deduction—though most states (including CA) tax gains based on state rules, and PA/NJ do not allow federal carryforwards at all.',
+  },
+} as const satisfies Record<string, Tip>;
 
 type HoverInfo = {
   key: string;
@@ -89,86 +113,8 @@ type LtcgBandCell = {
   active: boolean;
 };
 
-function buildLtPresets(
-  lossCarryforward: number,
-  zeroRoom: number,
-  niitRoom: number,
-  stateCode: string | null,
-  stateRate: number,
-  stateRoom: number | null,
-): Preset[] {
-  const list: Preset[] = [{ label: 'Current', amount: 0 }];
-  const add = (label: string, amount: number) => {
-    const rounded = Math.round(amount);
-    if (rounded <= 0) return;
-    if (list.some((p) => Math.abs(p.amount - rounded) <= 500)) return;
-    list.push({ label, amount: rounded });
-  };
-
-  if (lossCarryforward > 500) {
-    add(`Absorb carryforward · ${compact(lossCarryforward)}`, lossCarryforward);
-  }
-  if (zeroRoom > 500) {
-    add(`Fill 0% Fed · ${compact(zeroRoom)}`, zeroRoom);
-  }
-  if (stateCode && stateRoom !== null && stateRoom > 500 && stateRoom < 250_000) {
-    add(`Fill ${stateCode} ${pct(stateRate)} · ${compact(stateRoom)}`, stateRoom);
-  }
-  if (niitRoom > 500 && niitRoom < 400_000) {
-    add(`Before 3.8% NIIT · ${compact(niitRoom)}`, niitRoom);
-  }
-
-  for (const amt of [10_000, 25_000, 50_000, 100_000]) {
-    if (list.length >= 4) break;
-    if (list.every((p) => Math.abs(p.amount - amt) >= 5_000)) {
-      list.push({ label: `+${compact(amt)}`, amount: amt });
-    }
-  }
-  return list.sort((a, b) => a.amount - b.amount).slice(0, 4);
-}
-
-function buildStPresets(
-  lossCarryforward: number,
-  ordRoom: number | null,
-  ordRate: number,
-  prefIncome: number,
-  zeroRoom: number,
-  stateCode: string | null,
-  stateRate: number,
-  stateRoom: number | null,
-): Preset[] {
-  const list: Preset[] = [{ label: 'Current', amount: 0 }];
-  const add = (label: string, amount: number) => {
-    const rounded = Math.round(amount);
-    if (rounded <= 0) return;
-    if (list.some((p) => Math.abs(p.amount - rounded) <= 500)) return;
-    list.push({ label, amount: rounded });
-  };
-
-  if (lossCarryforward > 500) {
-    add(`Absorb carryforward · ${compact(lossCarryforward)}`, lossCarryforward);
-  }
-  if (stateCode && stateRoom !== null && stateRoom > 500 && stateRoom < 250_000) {
-    add(`Fill ${stateCode} ${pct(stateRate)} · ${compact(stateRoom)}`, stateRoom);
-  }
-  if (prefIncome > 0 && zeroRoom > 500) {
-    add(`Before LTCG 15% · ${compact(zeroRoom)}`, zeroRoom);
-  }
-  if (ordRoom !== null && ordRoom > 500 && ordRoom < 300_000) {
-    add(`Fill Fed ${pct(ordRate)} · ${compact(ordRoom)}`, ordRoom);
-  }
-
-  for (const amt of [10_000, 25_000, 50_000, 100_000]) {
-    if (list.length >= 4) break;
-    if (list.every((p) => Math.abs(p.amount - amt) >= 5_000)) {
-      list.push({ label: `+${compact(amt)}`, amount: amt });
-    }
-  }
-  return list.sort((a, b) => a.amount - b.amount).slice(0, 4);
-}
-
-function computeSliderMax(presets: Preset[], currentVal: number): number {
-  const highest = Math.max(100_000, ...presets.map((p) => p.amount), currentVal);
+function computeSliderMax(presets: GainPreset[], currentVal: number, minAnchor = 0): number {
+  const highest = Math.max(100_000, minAnchor, ...presets.map((p) => p.amount), currentVal);
   const step = highest <= 250_000 ? 25_000 : 50_000;
   return Math.min(500_000, Math.ceil((highest * 1.1) / step) * step);
 }
@@ -233,161 +179,6 @@ function parseGainInput(raw: string): number {
   return Math.min(MAX_SIM_GAIN, Math.round(n));
 }
 
-function buildWhyBullets({
-  extraLT,
-  extraST,
-  baseEst,
-  withStOnly,
-  simEst,
-  calcInputs,
-}: {
-  extraLT: number;
-  extraST: number;
-  baseEst: TaxEstimate;
-  withStOnly: TaxEstimate | null;
-  simEst: TaxEstimate;
-  calcInputs: NonNullable<TaxPlan['calcInputs']>;
-}): string[] {
-  const bullets: string[] = [];
-  const totalExtra = extraLT + extraST;
-  const baseFed = baseEst.federal;
-  const simFed = simEst.federal;
-  const baseState = baseEst.state;
-  const simState = simEst.state;
-
-  const agiDelta = simFed.agi - baseFed.agi;
-  const absorbedByLoss = Math.max(0, Math.round(totalExtra - agiDelta));
-  if (
-    (calcInputs.shortTermGains < 0 ||
-      calcInputs.longTermGains < 0 ||
-      (calcInputs.shortTermLossCarryforward ?? 0) > 0 ||
-      (calcInputs.longTermLossCarryforward ?? 0) > 0) &&
-    absorbedByLoss > 1
-  ) {
-    bullets.push(`Offset by ${formatWholeCurrency(absorbedByLoss)} of existing realized capital losses.`);
-  }
-  const lostDeduction = Math.max(0, Math.round(baseEst.income.capitalLossDeduction - simEst.income.capitalLossDeduction));
-  if (extraST === 0 && extraLT > 0 && lostDeduction > 1) {
-    bullets.push(
-      `Replaces ${formatWholeCurrency(lostDeduction)} of capital-loss deduction that was offsetting ordinary income.`,
-    );
-  }
-  if (simEst.income.capitalLossCarryforward > 0.5) {
-    bullets.push(
-      `${formatWholeCurrency(simEst.income.capitalLossCarryforward)} of capital loss still carries forward to ${calcInputs.year + 1}.`,
-    );
-  }
-
-  if (extraST > 0) {
-    const stTargetFed = withStOnly ? withStOnly.federal : simFed;
-    const ordParts = stTargetFed.brackets
-      .map((slice, i) => {
-        const delta = slice.taxed - (baseFed.brackets[i]?.taxed ?? 0);
-        if (delta <= 0.5) return null;
-        return `${formatWholeCurrency(delta)} in ${pct(slice.rate)} (+${formatWholeCurrency(delta * slice.rate)})`;
-      })
-      .filter(Boolean);
-    if (ordParts.length > 0) {
-      bullets.push(`Short-term gains (ordinary rates): ${ordParts.join(' · ')}.`);
-    }
-
-    const stLtcgBump = stTargetFed.capitalGainsTax - baseFed.capitalGainsTax;
-    if (stLtcgBump > 0.5) {
-      const outOfZero = Math.max(
-        0,
-        (baseFed.capitalGainsBrackets[0]?.taxed ?? 0) - (stTargetFed.capitalGainsBrackets[0]?.taxed ?? 0),
-      );
-      const intoTwenty = Math.max(
-        0,
-        (stTargetFed.capitalGainsBrackets[2]?.taxed ?? 0) - (baseFed.capitalGainsBrackets[2]?.taxed ?? 0),
-      );
-      const shifted = Math.max(outOfZero, intoTwenty);
-      bullets.push(
-        `Stacking effect: short-term gains push ${formatWholeCurrency(shifted)} of existing long-term gains/qualified dividends into a higher LTCG tier (+${formatWholeCurrency(stLtcgBump)} federal tax).`,
-      );
-    }
-  }
-
-  if (extraLT > 0) {
-    const ltBaseFed = withStOnly ? withStOnly.federal : baseFed;
-    const cgParts = simFed.capitalGainsBrackets
-      .map((slice, i) => {
-        const delta = slice.taxed - (ltBaseFed.capitalGainsBrackets[i]?.taxed ?? 0);
-        if (delta <= 0.5) return null;
-        return `${formatWholeCurrency(delta)} at ${pct(slice.rate)} (+${formatWholeCurrency(delta * slice.rate)})`;
-      })
-      .filter(Boolean);
-    if (cgParts.length > 0) {
-      bullets.push(`Long-term gains (LTCG tiers): ${cgParts.join(' · ')}.`);
-    }
-  }
-
-  const niitDelta = simFed.netInvestmentIncomeTax - baseFed.netInvestmentIncomeTax;
-  if (niitDelta > 0.5) {
-    bullets.push(
-      `3.8% Net Investment Income Tax (NIIT): adds ${formatWholeCurrency(niitDelta)} on investment gains above ${formatWholeCurrency(simFed.niitThreshold)} MAGI.`,
-    );
-  }
-
-  const ctcDelta = simFed.childTaxCredit - baseFed.childTaxCredit;
-  if (ctcDelta > 0.5) {
-    bullets.push(`Unused Child Tax Credit absorbs ${formatWholeCurrency(ctcDelta)} of the added federal tax.`);
-  } else if (ctcDelta < -0.5) {
-    bullets.push(`Reduces Child Tax Credit by ${formatWholeCurrency(-ctcDelta)} due to the MAGI phase-out.`);
-  }
-
-  if (simFed.deduction > baseFed.deduction + 1) {
-    bullets.push(
-      `Higher state tax increases your federal itemized deduction by ${formatWholeCurrency(simFed.deduction - baseFed.deduction)}.`,
-    );
-  }
-
-  if (baseState && simState) {
-    const stateDelta = simState.total - baseState.total;
-    if (simState.method === 'none') {
-      bullets.push(
-        `${simState.state}: $0 state tax (${stateName(simState.state) ?? simState.state} has no state income tax${simState.state === 'WA' ? '; note WA taxes LTCG over $290K' : ''}).`,
-      );
-    } else if (simState.method === 'flat' || simState.brackets.length <= 1) {
-      if (Math.abs(stateDelta) < 0.5) {
-        bullets.push(`${simState.state}: $0 added state tax (offset by current-year losses).`);
-      } else if (simState.capitalLossAddedBack > baseState.capitalLossAddedBack + 0.5) {
-        bullets.push(
-          `${simState.state}: flat ${pct(simState.bracketRate)} on current-year gains (${signedDelta(stateDelta)} — ${simState.state} does not allow federal carryforwards or ordinary-income loss offsets).`,
-        );
-      } else {
-        bullets.push(
-          `${simState.state}: flat ${pct(simState.bracketRate)} on gains (${signedDelta(stateDelta)}).`,
-        );
-      }
-    } else {
-      const stateParts = simState.brackets
-        .map((slice, i) => {
-          const delta = slice.taxed - (baseState.brackets[i]?.taxed ?? 0);
-          if (delta <= 0.5) return null;
-          return `${formatWholeCurrency(delta)} in ${pct(slice.rate)} (+${formatWholeCurrency(delta * slice.rate)})`;
-        })
-        .filter(Boolean);
-      const extras: string[] = [];
-      if (simState.credits < baseState.credits - 0.5) {
-        extras.push(`reduces state credit by ${formatWholeCurrency(baseState.credits - simState.credits)}`);
-      }
-      if (simState.surcharge && simState.taxableIncome > simState.surcharge.from && baseState.taxableIncome <= simState.surcharge.from) {
-        extras.push(`crosses ${pct(simState.surcharge.rate)} surtax at ${formatWholeCurrency(simState.surcharge.from)}`);
-      }
-      if (stateParts.length > 0) {
-        bullets.push(
-          `${simState.state} brackets (all gains taxed as ordinary): ${stateParts.join(' · ')}${extras.length ? ` (${extras.join(', ')})` : ''}.`,
-        );
-      } else if (Math.abs(stateDelta) >= 0.5) {
-        bullets.push(`${simState.state}: ${signedDelta(stateDelta)} state tax.`);
-      }
-    }
-  }
-
-  return bullets;
-}
-
 /** Interactive visual map of federal and state tax brackets, LTCG stacking, and dual ST/LT gain simulation. */
 export function TaxBracketExplorer({ plan, onShowProfile }: { plan: TaxPlan; onShowProfile: () => void }) {
   const theme = useTheme();
@@ -406,10 +197,6 @@ export function TaxBracketExplorer({ plan, onShowProfile }: { plan: TaxPlan; onS
 
   const calcInputs = plan.calcInputs;
   const baseEst = useMemo(() => (calcInputs ? estimateTax(calcInputs) : null), [calcInputs]);
-  const withStOnly = useMemo(() => {
-    if (!calcInputs || extraST <= 0 || extraLT <= 0) return null;
-    return estimateTax({ ...calcInputs, shortTermGains: calcInputs.shortTermGains + extraST });
-  }, [calcInputs, extraST, extraLT]);
   const simEst = useMemo(() => {
     if (!calcInputs || (extraLT <= 0 && extraST <= 0)) return null;
     return estimateTax({
@@ -427,6 +214,14 @@ export function TaxBracketExplorer({ plan, onShowProfile }: { plan: TaxPlan; onS
   const lossDeduction = baseIncome?.capitalLossDeduction ?? 0;
   const lossCarryforward = baseIncome?.capitalLossCarryforward ?? 0;
   const totalNetLoss = lossDeduction + lossCarryforward;
+  const baseStLoss = Math.max(0, -(baseIncome?.shortTermGains ?? 0));
+  const baseLtLoss = Math.max(0, -(baseIncome?.longTermGains ?? 0));
+  const stLtTotal = formatStLtSplit(baseStLoss, baseLtLoss, 'short');
+  const stLtCarry = formatStLtSplit(
+    baseIncome?.shortTermLossCarryforwardOut ?? 0,
+    baseIncome?.longTermLossCarryforwardOut ?? 0,
+    'short',
+  );
   const lossLimit = plan.filingStatus === 'married_separate' ? 1_500 : 3_000;
 
   const applyLT = (amount: number) => {
@@ -454,40 +249,53 @@ export function TaxBracketExplorer({ plan, onShowProfile }: { plan: TaxPlan; onS
   const stateRoom = baseState?.bracketRoom ?? null;
 
   const ltPresets = useMemo(
-    () => buildLtPresets(lossCarryforward, zeroRoom, niitRoom, stateCode, stateRate, stateRoom),
-    [lossCarryforward, zeroRoom, niitRoom, stateCode, stateRate, stateRoom],
+    () => computeLtPresets({ lossCarryforward, otherExtraST: extraST, zeroRoom, niitRoom, stateCode, stateRate, stateRoom }),
+    [lossCarryforward, extraST, zeroRoom, niitRoom, stateCode, stateRate, stateRoom],
   );
   const stPresets = useMemo(
-    () => buildStPresets(lossCarryforward, ordRoom, ordRate, prefIncome, zeroRoom, stateCode, stateRate, stateRoom),
-    [lossCarryforward, ordRoom, ordRate, prefIncome, zeroRoom, stateCode, stateRate, stateRoom],
+    () =>
+      computeStPresets({
+        lossCarryforward,
+        otherExtraLT: extraLT,
+        ordRoom,
+        ordRate,
+        prefIncome,
+        zeroRoom,
+        stateCode,
+        stateRate,
+        stateRoom,
+      }),
+    [lossCarryforward, extraLT, ordRoom, ordRate, prefIncome, zeroRoom, stateCode, stateRate, stateRoom],
   );
 
-  const ltMax = useMemo(() => computeSliderMax(ltPresets, extraLT), [ltPresets, extraLT]);
-  const stMax = useMemo(() => computeSliderMax(stPresets, extraST), [stPresets, extraST]);
+  const ltMax = useMemo(() => computeSliderMax(ltPresets, extraLT, lossCarryforward), [ltPresets, extraLT, lossCarryforward]);
+  const stMax = useMemo(() => computeSliderMax(stPresets, extraST, lossCarryforward), [stPresets, extraST, lossCarryforward]);
 
+  const remainingLtCarry = Math.max(0, lossCarryforward - extraST);
   const ltMilestones = useMemo(() => {
     const list: { value: number; color: string }[] = [];
-    if (lossCarryforward > 500 && lossCarryforward < ltMax) list.push({ value: lossCarryforward, color: accents.green.fg });
+    if (remainingLtCarry > 500 && remainingLtCarry < ltMax) list.push({ value: remainingLtCarry, color: accents.green.fg });
     if (zeroRoom > 500 && zeroRoom < ltMax) list.push({ value: zeroRoom, color: viz.categorical[2] });
     if (stateRoom !== null && stateRoom > 500 && stateRoom < ltMax) list.push({ value: stateRoom, color: theme.textSecondary });
     if (niitRoom > 500 && niitRoom < ltMax) list.push({ value: niitRoom, color: viz.series2 });
     return list;
-  }, [lossCarryforward, zeroRoom, stateRoom, niitRoom, ltMax, accents.green.fg, viz.categorical, viz.series2, theme.textSecondary]);
+  }, [remainingLtCarry, zeroRoom, stateRoom, niitRoom, ltMax, accents.green.fg, viz.categorical, viz.series2, theme.textSecondary]);
 
+  const remainingStCarry = Math.max(0, lossCarryforward - extraLT);
   const stMilestones = useMemo(() => {
     const list: { value: number; color: string }[] = [];
-    if (lossCarryforward > 500 && lossCarryforward < stMax) list.push({ value: lossCarryforward, color: accents.green.fg });
+    if (remainingStCarry > 500 && remainingStCarry < stMax) list.push({ value: remainingStCarry, color: accents.green.fg });
     if (stateRoom !== null && stateRoom > 500 && stateRoom < stMax) list.push({ value: stateRoom, color: theme.textSecondary });
     if (prefIncome > 0 && zeroRoom > 500 && zeroRoom < stMax) list.push({ value: zeroRoom, color: viz.categorical[2] });
     if (ordRoom !== null && ordRoom > 500 && ordRoom < stMax) list.push({ value: ordRoom, color: viz.series1 });
     return list;
-  }, [lossCarryforward, stateRoom, prefIncome, zeroRoom, ordRoom, stMax, accents.green.fg, viz.categorical, viz.series1, theme.textSecondary]);
+  }, [remainingStCarry, stateRoom, prefIncome, zeroRoom, ordRoom, stMax, accents.green.fg, viz.categorical, viz.series1, theme.textSecondary]);
 
   const isSimulating = (extraLT > 0 || extraST > 0) && simEst !== null && baseEst !== null;
   const whyBullets = useMemo(() => {
     if (!isSimulating || !calcInputs || !baseEst || !simEst) return [];
-    return buildWhyBullets({ extraLT, extraST, baseEst, withStOnly, simEst, calcInputs });
-  }, [isSimulating, calcInputs, baseEst, withStOnly, simEst, extraLT, extraST]);
+    return buildTaxSimulationBullets({ extraLT, extraST, baseEst, simEst, calcInputs });
+  }, [isSimulating, calcInputs, baseEst, simEst, extraLT, extraST]);
 
   const fedYear = plan.federalTablesYear ?? plan.year;
   const filingLabel = plan.filingStatus ? FILING_LABELS[plan.filingStatus] : '';
@@ -505,7 +313,9 @@ export function TaxBracketExplorer({ plan, onShowProfile }: { plan: TaxPlan; onS
       {calcInputs && (
         <View style={[styles.simTray, { backgroundColor: theme.background, borderColor: theme.border }]}>
           <View style={styles.simHeader}>
-            <ThemedText type="smallBold">Test capturing more gains</ThemedText>
+            <WithTip tip={TAX_SIM_TIPS.testGains}>
+              <ThemedText type="smallBold">Test capturing more gains</ThemedText>
+            </WithTip>
             {(extraLT > 0 || extraST > 0) && (
               <Button label="Reset all" variant="secondary" size="small" onPress={resetAll} />
             )}
@@ -513,14 +323,16 @@ export function TaxBracketExplorer({ plan, onShowProfile }: { plan: TaxPlan; onS
 
           {totalNetLoss > 0 && (
             <View style={[styles.statusStrip, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
-              <ThemedText type="smallBold">
-                {lossCarryforward > 0
-                  ? `${formatWholeCurrency(totalNetLoss)} net capital loss · ${formatWholeCurrency(lossCarryforward)} carryforward to ${plan.year + 1}`
-                  : `${formatWholeCurrency(lossDeduction)} net capital loss offsetting ordinary income`}
-              </ThemedText>
+              <WithTip tip={TAX_SIM_TIPS.lossNetting}>
+                <ThemedText type="smallBold">
+                  {lossCarryforward > 0
+                    ? `${formatWholeCurrency(totalNetLoss)} net capital loss${stLtTotal ? ` (${stLtTotal})` : ''} · ${formatWholeCurrency(lossCarryforward)} carryforward to ${plan.year + 1}`
+                    : `${formatWholeCurrency(lossDeduction)} net capital loss${stLtTotal ? ` (${stLtTotal})` : ''} offsetting ordinary income`}
+                </ThemedText>
+              </WithTip>
               <ThemedText type="small" themeColor="textSecondary">
                 {lossCarryforward > 0
-                  ? `${formatWholeCurrency(lossDeduction)} offsets ordinary income this year. Up to ${formatWholeCurrency(lossCarryforward)} of extra gains can be absorbed tax-free federally before changing your tax (up to ${formatWholeCurrency(totalNetLoss)} total before adding net capital gains).${baseState && baseState.capitalLossAddedBack > 0 ? ` ${baseState.state} only nets current-year losses against current-year gains.` : ''}`
+                  ? `${formatWholeCurrency(lossDeduction)} offsets ordinary income this year (ST used first)${stLtCarry ? `, leaving ${stLtCarry} carrying forward` : ''}. Up to ${formatWholeCurrency(lossCarryforward)} of combined extra ST or LT gains can be absorbed tax-free federally before changing your tax (shared across both sliders).${baseState && baseState.capitalLossAddedBack > 0 ? ` ${baseState.state} only nets current-year losses against current-year gains.` : ''}`
                   : `New gains up to ${formatWholeCurrency(lossDeduction)} absorb this loss first—replacing your ordinary-income deduction rather than stacking as new capital gains.`}
               </ThemedText>
             </View>
@@ -529,6 +341,7 @@ export function TaxBracketExplorer({ plan, onShowProfile }: { plan: TaxPlan; onS
           <View style={[styles.simGrid, compactLayout && styles.simGridCompact]}>
             <GainControlPanel
               title="Long-term gains (>1 yr)"
+              tip={TAX_SIM_TIPS.longTermGains}
               swatchColor={ltColor}
               value={extraLT}
               text={ltText}
@@ -546,6 +359,7 @@ export function TaxBracketExplorer({ plan, onShowProfile }: { plan: TaxPlan; onS
             />
             <GainControlPanel
               title="Short-term gains (≤1 yr)"
+              tip={TAX_SIM_TIPS.shortTermGains}
               swatchColor={stColor}
               value={extraST}
               text={stText}
@@ -638,6 +452,7 @@ export function TaxBracketExplorer({ plan, onShowProfile }: { plan: TaxPlan; onS
 
 function GainControlPanel({
   title,
+  tip,
   swatchColor,
   value,
   text,
@@ -651,11 +466,12 @@ function GainControlPanel({
   onChange,
 }: {
   title: string;
+  tip?: Tip;
   swatchColor: string;
   value: number;
   text: string;
   max: number;
-  presets: Preset[];
+  presets: GainPreset[];
   milestones: { value: number; color: string }[];
   compactLayout: boolean;
   narrowMobile: boolean;
@@ -674,7 +490,9 @@ function GainControlPanel({
       <View style={styles.simPanelTop}>
         <View style={styles.simPanelTitle}>
           <View style={[styles.panelDot, { backgroundColor: swatchColor }]} />
-          <ThemedText type="smallBold">{title}</ThemedText>
+          <WithTip tip={tip}>
+            <ThemedText type="smallBold">{title}</ThemedText>
+          </WithTip>
         </View>
         <View style={[styles.simControlGroup, narrowMobile && styles.simControlGroupCompact]}>
           <Pressable
@@ -939,20 +757,27 @@ function CaptureRoomSummary({
     baseFed.niitRoom === 0
       ? `3.8% Net Investment Income Tax (NIIT) active above ${compact(baseFed.niitThreshold)} MAGI.`
       : `${formatWholeCurrency(baseFed.niitRoom)} MAGI room before 3.8% NIIT surtax (${compact(baseFed.niitThreshold)} MAGI).`;
+  const carrySplit = formatStLtSplit(
+    baseIncome?.shortTermLossCarryforwardOut ?? 0,
+    baseIncome?.longTermLossCarryforwardOut ?? 0,
+    'short',
+  );
 
   return (
     <View style={styles.roomWrap}>
       <View style={[styles.roomGrid, compactLayout && styles.roomGridCompact]}>
         {baseIncome && baseIncome.capitalLossCarryforward > 0 && (
           <View style={[styles.roomTile, !compactLayout && styles.roomTileWide, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
-            <ThemedText type="small" themeColor="textSecondary">
-              Loss carryforward buffer
-            </ThemedText>
+            <WithTip tip={TAX_SIM_TIPS.carryBuffer}>
+              <ThemedText type="small" themeColor="textSecondary">
+                Loss carryforward buffer
+              </ThemedText>
+            </WithTip>
             <ThemedText type="smallBold" style={{ color: accents.green.fg }}>
               {formatWholeCurrency(baseIncome.capitalLossCarryforward)} at 0%
             </ThemedText>
             <ThemedText type="small" themeColor="textSecondary">
-              Absorbs ST or LT gains federally before affecting your {formatWholeCurrency(lossLimit)} deduction
+              {carrySplit ? `${carrySplit} · ` : ''}Absorbs ST or LT gains federally before affecting your {formatWholeCurrency(lossLimit)} deduction
             </ThemedText>
           </View>
         )}
@@ -2916,7 +2741,7 @@ const styles = StyleSheet.create({
   },
   simPanelWide: { flexGrow: 1, flexShrink: 1, flexBasis: 340 },
   simPanelTop: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
-  simPanelTitle: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  simPanelTitle: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1, minWidth: 0 },
   panelDot: { width: 9, height: 9, borderRadius: 4.5 },
   simControlGroup: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.one + 2, maxWidth: '100%' },
   simControlGroupCompact: { gap: Spacing.one },
@@ -3157,7 +2982,7 @@ const styles = StyleSheet.create({
   },
   statePromptText: { flex: 1, minWidth: 200, gap: 2 },
   statusStrip: {
-    gap: 2,
+    gap: Spacing.one,
     padding: Spacing.three,
     borderRadius: Spacing.two + Spacing.one,
     borderWidth: 1,

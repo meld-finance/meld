@@ -238,5 +238,20 @@ describe.skipIf(!testDatabaseUrl)('investments (Postgres)', () => {
     );
     expect(searched.total).toBe(1);
     expect(searched.transactions[0]?.ticker).toBe('SP500');
+
+    await db.insert(investmentTransactions).values([
+      { accountId: ids.brokerage, securityId: ids.fund, date: '2025-11-10', name: 'BUY VTI', type: 'buy', subtype: 'buy', quantity: 2, price: 240, amount: 480 },
+      { accountId: ids.brokerage, securityId: ids.fund, date: '2023-03-01', name: 'BUY VTI', type: 'buy', subtype: 'buy', quantity: 3, price: 210, amount: 630 },
+      { accountId: ids.hidden, securityId: ids.fund, date: '2022-01-15', name: 'BUY HIDDEN OLD', type: 'buy', subtype: 'buy', quantity: 1, price: 200, amount: 200 },
+    ]);
+
+    const multiYear = await queryInvestmentTransactions(db, InvestmentTransactionQuery.parse({}));
+    expect(multiYear.years).toEqual(['2026', '2025', '2023']);
+
+    const filteredYear = await queryInvestmentTransactions(
+      db,
+      InvestmentTransactionQuery.parse({ from: '2026-01-01', to: '2026-12-31' }),
+    );
+    expect(filteredYear.years).toEqual(['2026', '2025', '2023']);
   });
 });

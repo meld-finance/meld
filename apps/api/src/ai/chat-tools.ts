@@ -483,7 +483,7 @@ export function createChatTools(db: Db): ChatTool[] {
     }),
     tool({
       name: 'get_investment_transactions',
-      description: 'Investment buys, sells, dividends, contributions, and fees (up to 2 years), newest first.',
+      description: 'Investment buys, sells, dividends, contributions, and fees across synced history, newest first.',
       deferLoading: true,
       input: z.object({
         accountId: z.uuid().optional(),

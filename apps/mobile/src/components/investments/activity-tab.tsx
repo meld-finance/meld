@@ -15,6 +15,7 @@ import { Card } from '@/components/card';
 import { Chip } from '@/components/chip';
 import { Dropdown } from '@/components/dropdown';
 import { Icon } from '@/components/icon';
+import type { Tip } from '@/components/info-tip';
 import { TabHeading } from '@/components/investments/common';
 import { ThemedText } from '@/components/themed-text';
 import { Tooltip } from '@/components/tooltip';
@@ -40,11 +41,10 @@ const KINDS: { value: InvestmentActivityKind; label: string }[] = [
   { value: 'all', label: 'All' },
 ];
 
-const PERIODS = [
-  { value: 'all', label: 'All (2Y)' },
-  { value: String(thisYear), label: String(thisYear) },
-  { value: String(thisYear - 1), label: String(thisYear - 1) },
-];
+const ACTIVITY_HISTORY_TIP: Tip = {
+  title: 'Investment activity history',
+  body: 'When you link an account, Plaid sends up to 2 years of past investment transactions. Meld stores every synced transaction locally and never deletes older history, so your record keeps growing past 2 years.\n\nTrades shows stock, ETF, and fund buys and sells (hiding cash sweeps and automatic dividend reinvestments). Switch to All to see everything.',
+};
 
 function actionMeta(t: InvestmentTransaction): { label: string; accent: Accent } {
   const sub = t.subtype?.toLowerCase() ?? '';
@@ -148,6 +148,25 @@ export function ActivityTab({ summary }: { summary?: InvestmentsSummary }) {
     ...dateRange,
   });
 
+  const pageYears = query.data?.pages[0]?.years;
+  const [knownYears, setKnownYears] = useState<string[]>([]);
+  if (
+    pageYears &&
+    pageYears.length > 0 &&
+    (pageYears.length !== knownYears.length || pageYears.some((y, i) => y !== knownYears[i]))
+  ) {
+    setKnownYears(pageYears);
+  }
+
+  const periodOptions = useMemo(() => {
+    const baseYears =
+      knownYears.length > 0 ? knownYears : pageYears ? [] : [String(thisYear), String(thisYear - 1)];
+    const merged = new Set(baseYears);
+    if (period !== ALL) merged.add(period);
+    const years = [...merged].sort((a, b) => b.localeCompare(a));
+    return [{ value: ALL, label: 'All time' }, ...years.map((y) => ({ value: y, label: y }))];
+  }, [knownYears, pageYears, period]);
+
   const rows = useMemo(() => query.data?.pages.flatMap((p) => p.transactions) ?? [], [query.data]);
   const total = query.data?.pages[0]?.total ?? 0;
   const hasFilters = account !== ALL || period !== 'all' || debouncedSearch.length > 0;
@@ -156,7 +175,8 @@ export function ActivityTab({ summary }: { summary?: InvestmentsSummary }) {
     <>
       <TabHeading
         title="Investment activity"
-        subtitle="Stock, ETF, and fund trades across your investment accounts (up to 2 years of synced history)."
+        subtitle="Stock, ETF, and fund trades across your investment accounts."
+        tip={ACTIVITY_HISTORY_TIP}
         actions={
           <>
             <Dropdown
@@ -169,7 +189,7 @@ export function ActivityTab({ summary }: { summary?: InvestmentsSummary }) {
               accessibilityLabel="Period"
               value={period}
               onChange={setPeriod}
-              options={PERIODS}
+              options={periodOptions}
             />
             <View style={[styles.search, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
               <Icon name="search" size={16} themeColor="textSecondary" />
@@ -357,7 +377,7 @@ export function ActivityTab({ summary }: { summary?: InvestmentsSummary }) {
               </View>
             )}
             <ThemedText type="small" themeColor="textSecondary">
-              Showing up to 2 years of investment transactions reported by your institutions.
+              Plaid imports up to 2 years of initial history; Meld keeps synced transactions going forward.
             </ThemedText>
           </>
         )}

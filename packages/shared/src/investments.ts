@@ -402,5 +402,7 @@ export type InvestmentTransactionQuery = z.input<typeof InvestmentTransactionQue
 export const InvestmentTransactionPage = z.object({
   transactions: z.array(InvestmentTransaction),
   total: z.number().int(),
+  /** Distinct calendar years (YYYY, newest first) with synced investment transactions in visible accounts. */
+  years: z.array(z.string()).default([]),
 });
 export type InvestmentTransactionPage = z.infer<typeof InvestmentTransactionPage>;
