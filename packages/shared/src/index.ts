@@ -20,6 +20,7 @@ export * from './rmd';
 export * from './social-security';
 export * from './tax';
 export * from './tax-calc';
+export * from './tax-sim';
 export * from './tax-tables';
 export * from './alerts';
 export * from './recurring';

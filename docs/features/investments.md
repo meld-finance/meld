@@ -14,7 +14,7 @@ Holdings with cost basis, performance and exposure views, investment income, and
 
 ## What syncs
 
-Holdings (with cost basis and gain/loss), investment transactions (2 years), and loan/card details (rate, payment, due date, escrow) sync with every refresh when the institution supports Plaid's Investments and Liabilities products.
+Holdings (with cost basis and gain/loss), investment transactions (up to 2 years on initial link, retained locally going forward), and loan/card details (rate, payment, due date, escrow) sync with every refresh when the institution supports Plaid's Investments and Liabilities products.
 
 ## Investment views
 
@@ -25,7 +25,7 @@ Holdings (with cost basis and gain/loss), investment transactions (2 years), and
 - **Exposure**: sector, region and bond-type breakdowns plus your largest positions, with an **Include unvested RSUs** toggle on Concentration to see combined single-stock risk.
 - **Income**: dividends, brokerage/bond interest, and reinvestment from investment transactions across investment accounts only, grouped by **Taxable** vs. **Retirement & tax-advantaged** with portfolio yield and yield on cost. Money-market and settlement fund payouts (such as `SPAXX` or `VMFXX`) report as dividends, while bank checking/savings interest lives under **Cash Flow → Income**. (By contrast, **Plan → Tax** counts taxable-account dividends and interest only.)
 - **Holdings**: every open position, filterable by account or search.
-- **Activity**: stock, ETF, and fund trades (defaulting to **Trades** — buys and sells, excluding cash/money-market sweeps and dividend reinvestments) plus filterable **Buys**, **Sells**, **Dividends & interest**, **Transfers**, and **All** views across up to 2 years of synced investment transactions, filterable by account, year, and ticker or description.
+- **Activity**: stock, ETF, and fund trades (defaulting to **Trades** — buys and sells, excluding cash/money-market sweeps and dividend reinvestments) plus filterable **Buys**, **Sells**, **Dividends & interest**, **Transfers**, and **All** views across all synced investment transactions (**All time** or any calendar year in stored history), filterable by account and ticker or description.
 - **Equity**: track RSU grants and vesting schedules (with standard schedule presets, AI PDF/table extraction, and historical vest-date pricing from Yahoo Finance or manual prices for private companies). Unvested RSUs are excluded from net worth and portfolio totals until vested (including Plaid stock-plan holdings reporting unvested shares).
 
 All count only your ownership share of joint accounts.

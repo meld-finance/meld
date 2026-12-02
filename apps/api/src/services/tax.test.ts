@@ -1,5 +1,13 @@
 import type { HarvestCandidate, TaxPlan } from '@meld/shared';
-import { EMPTY_TAX_SETTINGS, NO_INCOME_TAX_STATES, US_STATES, UserProfile } from '@meld/shared';
+import {
+  buildTaxSimulationBullets,
+  computeLtPresets,
+  computeStPresets,
+  EMPTY_TAX_SETTINGS,
+  NO_INCOME_TAX_STATES,
+  US_STATES,
+  UserProfile,
+} from '@meld/shared';
 import { describe, expect, it } from 'vitest';
 import {
   annualizeYtd,
@@ -813,5 +821,218 @@ describe('buildChecklist', () => {
       detected: { ...DETECTED, pretaxRetirementBalance: 530_000 },
     });
     expect(workplaceOnly.find((x) => x.id === 'rmd')?.title).toMatch(/\$20,000/); // 530k / 26.5
+  });
+});
+
+describe('tax gain simulator explanations and presets', () => {
+  const userScenarioInputs = inputs({
+    year: 2026,
+    filingStatus: 'married_joint',
+    state: 'CA',
+    wagesGross: 300_000,
+    shortTermGains: -4_000,
+    longTermGains: -6_000,
+    shortTermLossCarryforward: 5_000,
+    longTermLossCarryforward: 7_000,
+  });
+
+  it('includes ordinary-rate, LTCG, NIIT, CA, and loss absorption bullets matching federal delta when both sliders exceed carryforward', () => {
+    const baseEst = estimateTax(userScenarioInputs);
+    const extraLT = 19_000;
+    const extraST = 19_000;
+    const simEst = estimateTax({
+      ...userScenarioInputs,
+      longTermGains: userScenarioInputs.longTermGains + extraLT,
+      shortTermGains: userScenarioInputs.shortTermGains + extraST,
+    });
+
+    expect(baseEst.income).toMatchObject({
+      shortTermGains: -9_000,
+      longTermGains: -13_000,
+      capitalLossDeduction: 3_000,
+      capitalLossCarryforward: 19_000,
+      shortTermLossCarryforwardOut: 6_000,
+      longTermLossCarryforwardOut: 13_000,
+    });
+    expect(simEst.federal.total - baseEst.federal.total).toBe(4_628);
+    expect((simEst.state?.total ?? 0) - (baseEst.state?.total ?? 0)).toBe(1_767);
+
+    const bullets = buildTaxSimulationBullets({
+      extraLT,
+      extraST,
+      baseEst,
+      simEst,
+      calcInputs: userScenarioInputs,
+    });
+
+    expect(bullets).toEqual([
+      'Offset by $22,000 of capital losses & carryforwards ($9,000 ST · $13,000 LT), leaving $10,000 net ST gain and $6,000 net LT gain.',
+      'Also removes your $3,000 ordinary-income capital loss deduction (because you no longer have a net capital loss).',
+      'Ordinary income rates ($10,000 net ST gain + $3,000 lost loss deduction): $13,000 in 24% (+$3,120).',
+      'Long-term gains (LTCG tiers): $6,000 at 15% (+$900).',
+      '3.8% Net Investment Income Tax (NIIT): adds $608 (3.8% on $16,000 above $250,000 MAGI).',
+      'CA brackets (all gains taxed as ordinary): $19,000 in 9.3% (+$1,767).',
+    ]);
+  });
+
+  it('explains single-slider carryforward absorption with $3,000 ordinary deduction kept intact', () => {
+    const baseEst = estimateTax(userScenarioInputs);
+    const extraLT = 19_000;
+    const extraST = 0;
+    const simEst = estimateTax({
+      ...userScenarioInputs,
+      longTermGains: userScenarioInputs.longTermGains + extraLT,
+    });
+
+    expect(simEst.federal.total - baseEst.federal.total).toBe(0);
+    const bullets = buildTaxSimulationBullets({
+      extraLT,
+      extraST,
+      baseEst,
+      simEst,
+      calcInputs: userScenarioInputs,
+    });
+
+    expect(bullets).toEqual([
+      'Offset by $19,000 of capital losses & carryforwards ($6,000 ST · $13,000 LT), leaving $0 net taxable capital gains (your $3,000 ordinary-income deduction stays intact).',
+    ]);
+  });
+
+  it('reports remaining ST and LT carryforward after partial absorption', () => {
+    const baseEst = estimateTax(userScenarioInputs);
+    const extraLT = 10_000;
+    const extraST = 0;
+    const simEst = estimateTax({
+      ...userScenarioInputs,
+      longTermGains: userScenarioInputs.longTermGains + extraLT,
+    });
+
+    const bullets = buildTaxSimulationBullets({
+      extraLT,
+      extraST,
+      baseEst,
+      simEst,
+      calcInputs: userScenarioInputs,
+    });
+
+    expect(bullets).toEqual([
+      'Offset by $10,000 of capital losses & carryforwards ($10,000 LT), leaving $0 net taxable capital gains (your $3,000 ordinary-income deduction stays intact).',
+      '$9,000 of capital loss still carries forward to 2027 ($6,000 ST · $3,000 LT).',
+    ]);
+  });
+
+  it('shows lost ordinary-income deduction bullet when LT gains wipe out a $3,000 loss with $0 carryforward', () => {
+    const baseInputs = inputs({
+      year: 2026,
+      filingStatus: 'married_joint',
+      wagesGross: 300_000,
+      longTermGains: -3_000,
+    });
+    const baseEst = estimateTax(baseInputs);
+    const extraLT = 10_000;
+    const simEst = estimateTax({
+      ...baseInputs,
+      longTermGains: baseInputs.longTermGains + extraLT,
+    });
+
+    // $3,000 ordinary at 24% (+$720) + $7,000 LTCG at 15% (+$1,050) + $7,000 NIIT at 3.8% (+$266) = $2,036
+    expect(simEst.federal.total - baseEst.federal.total).toBe(2_036);
+
+    const bullets = buildTaxSimulationBullets({
+      extraLT,
+      extraST: 0,
+      baseEst,
+      simEst,
+      calcInputs: baseInputs,
+    });
+
+    expect(bullets).toEqual([
+      'Offset by $3,000 of existing capital losses ($3,000 LT), leaving $7,000 net LT gain.',
+      'Also removes your $3,000 ordinary-income capital loss deduction (because you no longer have a net capital loss).',
+      'Lost capital-loss deduction (ordinary rates): $3,000 in 24% (+$720).',
+      'Long-term gains (LTCG tiers): $7,000 at 15% (+$1,050).',
+      '3.8% Net Investment Income Tax (NIIT): adds $266 (3.8% on $7,000 above $250,000 MAGI).',
+    ]);
+  });
+
+  it('explains cross-netting bucket-swaps accurately when adding ST gains frees LT gains or adding LT gains exposes ST gains', () => {
+    // Case A: -$2,000 ST + +$5,000 LT, add $2,000 ST -> frees $2,000 LT into LTCG rates.
+    const stLossBase = inputs({
+      year: 2026,
+      filingStatus: 'married_joint',
+      wagesGross: 250_000,
+      shortTermGains: -2_000,
+      longTermGains: 5_000,
+    });
+    const stBaseEst = estimateTax(stLossBase);
+    const stSimEst = estimateTax({ ...stLossBase, shortTermGains: stLossBase.shortTermGains + 2_000 });
+    expect(stSimEst.federal.total - stBaseEst.federal.total).toBe(376); // $2,000 * (15% + 3.8%)
+    expect(
+      buildTaxSimulationBullets({
+        extraLT: 0,
+        extraST: 2_000,
+        baseEst: stBaseEst,
+        simEst: stSimEst,
+        calcInputs: stLossBase,
+      }),
+    ).toEqual([
+      'Existing short-term losses absorb $2,000 of your added short-term gains first, freeing $2,000 of your long-term gains to be taxed at lower LTCG rates instead of ordinary rates.',
+      'Long-term gains (LTCG tiers): $2,000 at 15% (+$300).',
+      '3.8% Net Investment Income Tax (NIIT): adds $76 (3.8% on $2,000 above $250,000 MAGI).',
+    ]);
+
+    // Case B: +$5,000 ST + -$2,000 LT, add $2,000 LT -> exposes $2,000 ST to ordinary rates.
+    const ltLossBase = inputs({
+      year: 2026,
+      filingStatus: 'married_joint',
+      wagesGross: 250_000,
+      shortTermGains: 5_000,
+      longTermGains: -2_000,
+    });
+    const ltBaseEst = estimateTax(ltLossBase);
+    const ltSimEst = estimateTax({ ...ltLossBase, longTermGains: ltLossBase.longTermGains + 2_000 });
+    expect(ltSimEst.federal.total - ltBaseEst.federal.total).toBe(556); // $2,000 * (24% + 3.8%)
+    expect(
+      buildTaxSimulationBullets({
+        extraLT: 2_000,
+        extraST: 0,
+        baseEst: ltBaseEst,
+        simEst: ltSimEst,
+        calcInputs: ltLossBase,
+      }),
+    ).toEqual([
+      'Existing long-term losses absorb $2,000 of your added long-term gains first, stopping them from offsetting $2,000 of your short-term gains (which are now taxed at ordinary rates).',
+      'Short-term gains (ordinary rates): $2,000 in 24% (+$480).',
+      '3.8% Net Investment Income Tax (NIIT): adds $76 (3.8% on $2,000 above $250,000 MAGI).',
+    ]);
+  });
+
+  it('shares the carryforward preset buffer across both LT and ST preset builders', () => {
+    const common = {
+      lossCarryforward: 19_000,
+      zeroRoom: 0,
+      niitRoom: 0,
+      ordRoom: 150_000,
+      ordRate: 0.24,
+      prefIncome: 0,
+      stateCode: 'CA',
+      stateRate: 0.093,
+      stateRoom: 300_000,
+    };
+
+    const ltAtZero = computeLtPresets({ ...common, otherExtraST: 0 });
+    const stAtZero = computeStPresets({ ...common, otherExtraLT: 0 });
+    expect(ltAtZero.some((p) => p.label === 'Absorb carryforward · $19K' && p.amount === 19_000)).toBe(true);
+    expect(stAtZero.some((p) => p.label === 'Absorb carryforward · $19K' && p.amount === 19_000)).toBe(true);
+
+    // Selecting $19K on LT leaves $0 buffer for ST, while LT retains its own preset.
+    const ltAfter19k = computeLtPresets({ ...common, otherExtraST: 0 });
+    const stAfter19kLt = computeStPresets({ ...common, otherExtraLT: 19_000 });
+    expect(ltAfter19k.some((p) => p.label.startsWith('Absorb'))).toBe(true);
+    expect(stAfter19kLt.some((p) => p.label.startsWith('Absorb'))).toBe(false);
+
+    // Selecting $10K on LT offers remaining $9K on ST.
+    const stAfter10kLt = computeStPresets({ ...common, otherExtraLT: 10_000 });
+    expect(stAfter10kLt.some((p) => p.label === 'Absorb remaining · $9K' && p.amount === 9_000)).toBe(true);
   });
 });

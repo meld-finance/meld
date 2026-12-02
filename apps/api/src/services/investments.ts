@@ -450,7 +450,9 @@ export async function queryInvestmentTransactions(
       : undefined,
   );
 
-  const [rows, [totalRow]] = await Promise.all([
+  const yearExpr = sql<string>`to_char(${investmentTransactions.date}, 'YYYY')`;
+
+  const [rows, [totalRow], yearRows] = await Promise.all([
     db
       .select({
         id: investmentTransactions.id,
@@ -488,7 +490,13 @@ export async function queryInvestmentTransactions(
       .leftJoin(institutions, eq(institutions.id, accounts.institutionId))
       .leftJoin(securities, eq(securities.id, investmentTransactions.securityId))
       .where(where),
+    db
+      .selectDistinct({ year: yearExpr })
+      .from(investmentTransactions)
+      .innerJoin(accounts, eq(accounts.id, investmentTransactions.accountId))
+      .where(eq(accounts.hidden, false))
+      .orderBy(desc(yearExpr)),
   ]);
 
-  return { transactions: rows, total: totalRow?.total ?? 0 };
+  return { transactions: rows, total: totalRow?.total ?? 0, years: yearRows.map((r) => r.year) };
 }

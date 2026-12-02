@@ -9,6 +9,7 @@ import { Segmented } from '@/components/cashflow/segmented';
 import { Chip } from '@/components/chip';
 import { Field, Input, Row } from '@/components/form-fields';
 import { Icon } from '@/components/icon';
+import { WithTip } from '@/components/info-tip';
 import { InsightCallout, StatTile, TabHeading, TileRow } from '@/components/investments/common';
 import { TaxBracketExplorer } from '@/components/plan/tax-brackets';
 import { checklistMeta, HarvestHoldingsList, partitionHarvestCandidates, showsChecklist, TaxChecklist } from '@/components/plan/tax-checklist';
@@ -725,9 +726,15 @@ function IncomeCard({
       </View>
       {hasCarryOut && (
         <View style={[styles.depositStrip, { backgroundColor: theme.background, borderColor: theme.border }]}>
-          <ThemedText type="smallBold">
-            Capital loss carryforward to {plan.year + 1}: {formatWholeCurrency(income.capitalLossCarryforward)}
-          </ThemedText>
+          <WithTip
+            tip={{
+              title: 'Capital loss carryforward',
+              body: `Unused net capital losses above the ${formatWholeCurrency(lossLimit)} annual ordinary-income limit roll over indefinitely.\n\nShort-term and long-term carryforwards keep their separate labels on Schedule D. Each year’s ${formatWholeCurrency(lossLimit)} ordinary deduction uses short-term losses before long-term losses.`,
+            }}>
+            <ThemedText type="smallBold">
+              Capital loss carryforward to {plan.year + 1}: {formatWholeCurrency(income.capitalLossCarryforward)}
+            </ThemedText>
+          </WithTip>
           <ThemedText type="small" themeColor="textSecondary">
             {carryOutParts ? `${carryOutParts} carries` : 'Carries'} forward to offset future capital gains or up to{' '}
             {formatWholeCurrency(lossLimit)}/yr of ordinary income.
@@ -1048,7 +1055,13 @@ function TaxInputs({
           {fields('paid')}
           <ThemedText type="smallBold">Deductions</ThemedText>
           {fields('deductions')}
-          <ThemedText type="smallBold">Realized gains from your broker</ThemedText>
+          <WithTip
+            tip={{
+              title: 'Realized gains & losses',
+              body: 'Enter your year-to-date net short-term (≤1 yr) and long-term (>1 yr) realized gains or losses from your broker—enter losses as negative numbers like -4000.\n\nMeld’s auto-estimate uses average cost because Plaid doesn’t provide individual tax lots.',
+            }}>
+            <ThemedText type="smallBold">Realized gains from your broker</ThemedText>
+          </WithTip>
           <ThemedText type="small" themeColor="textSecondary">
             Replaces Meld’s estimate of {signed(d.realizedShortTerm)} short-term and {signed(d.realizedLongTerm)} long-term. Losses are negative.
           </ThemedText>
@@ -1078,7 +1091,13 @@ function TaxInputs({
               />
             </Field>
           </Row>
-          <ThemedText type="smallBold">Prior-year capital loss carryforward</ThemedText>
+          <WithTip
+            tip={{
+              title: 'Prior-year loss carryforward',
+              body: `From your ${plan.year - 1} Schedule D Capital Loss Carryover Worksheet, enter unused short-term and long-term losses as positive numbers.\n\nIn ${plan.year}, short-term carryforwards net against short-term gains first and long-term carryforwards net against long-term gains first—and only cross-net if one side ends positive and the other negative.`,
+            }}>
+            <ThemedText type="smallBold">Prior-year capital loss carryforward</ThemedText>
+          </WithTip>
           <ThemedText type="small" themeColor="textSecondary">
             Unused capital losses from your {plan.year - 1} Schedule D, entered as positive dollar amounts. Applied before current-year netting.
           </ThemedText>

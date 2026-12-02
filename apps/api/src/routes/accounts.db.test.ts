@@ -264,6 +264,7 @@ describe.skipIf(!testDatabaseUrl)('account subtype overrides (Postgres)', () => 
     const trades = tradesRes.json<InvestmentTransactionPage>();
     expect(trades.total).toBe(2);
     expect(trades.transactions.map((t) => t.name)).toEqual(['SELL AAPL', 'BUY AAPL']);
+    expect(trades.years).toEqual([String(year)]);
 
     const allRes = await app.inject({ method: 'GET', url: '/investments/transactions?kind=all&limit=2&offset=0', headers });
     const all = allRes.json<InvestmentTransactionPage>();

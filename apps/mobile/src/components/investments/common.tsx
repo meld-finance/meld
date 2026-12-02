@@ -12,13 +12,25 @@ import { formatPercent, percentChange } from '@/lib/cashflow';
 import { formatShare, type ExposureRow } from '@/lib/investments';
 import { formatWholeCurrency } from '@/lib/format';
 
-export function TabHeading({ title, subtitle, actions }: { title: string; subtitle: string; actions?: ReactNode }) {
+export function TabHeading({
+  title,
+  subtitle,
+  tip,
+  actions,
+}: {
+  title: string;
+  subtitle: string;
+  tip?: Tip;
+  actions?: ReactNode;
+}) {
   return (
     <View style={styles.heading}>
       <View style={styles.headingText}>
-        <ThemedText type="cardTitle" style={styles.headingTitle}>
-          {title}
-        </ThemedText>
+        <WithTip tip={tip}>
+          <ThemedText type="cardTitle" style={styles.headingTitle}>
+            {title}
+          </ThemedText>
+        </WithTip>
         <ThemedText type="small" themeColor="textSecondary">
           {subtitle}
         </ThemedText>
