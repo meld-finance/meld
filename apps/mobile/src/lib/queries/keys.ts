@@ -12,6 +12,8 @@ export const keys = {
   investmentTransactions: (q: Omit<InvestmentTransactionQuery, 'limit' | 'offset'>) =>
     ['investments', 'transactions', q] as const,
   transactions: (q: Omit<TransactionQuery, 'limit' | 'offset'>) => ['transactions', q] as const,
+  cardPaymentBreakdown: (id: string, from?: string, to?: string) =>
+    ['transactions', 'card-breakdown', id, from ?? '', to ?? ''] as const,
   categories: ['transactions', 'categories'] as const,
   subcategories: (category: string) => ['transactions', 'subcategories', category] as const,
   categoryRules: ['category-rules'] as const,

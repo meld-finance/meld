@@ -421,7 +421,7 @@
     "group": "Features & Guide",
     "heading": "Where to find it",
     "url": "features/home-and-spending/#where-to-find-it",
-    "text": "Home — net worth trend, Worth your attention, Coming up Cash Flow → Overview — cash flow and category charts Cash Flow → Income — bank deposit income, taxable vs. retirement interest and dividends, and your annual gross earned baseline Cash Flow → Transactions — list, recategorize, rules Cash Flow → Budgets — monthly targets per category"
+    "text": "Home — net worth trend, Worth your attention, Coming up Cash Flow → Overview — cash flow and category charts Cash Flow → Income — bank deposit income, taxable vs. retirement interest and dividends, and your annual gross earned baseline Cash Flow → Transactions — list, credit card payment breakdown, recategorize, rules Cash Flow → Budgets — monthly targets per category"
   },
   {
     "isPage": false,
@@ -454,6 +454,14 @@
     "heading": "Category drill-down",
     "url": "features/home-and-spending/#category-drill-down",
     "text": "Drill into a category by tapping it on Cash Flow → Overview (Spending Breakdown, Top Movers, Where You Spend the Most): spending by subcategory and merchant against a year earlier, and the transactions behind it. Subcategories are Plaid's detailed categories (e.g. Groceries vs. Restaurants under Food and drink) unless you set your own."
+  },
+  {
+    "isPage": false,
+    "pageTitle": "Home, spending & budgets",
+    "group": "Features & Guide",
+    "heading": "Credit card payment breakdown",
+    "url": "features/home-and-spending/#credit-card-payment-breakdown",
+    "text": "Inspect what went into a credit card payment directly from Cash Flow → Transactions without losing your place in your checking account. Payments matched to a linked credit card show a badge (Paid <card> · View charges). Tap the payment row to expand an inline peek showing the billing cycle dates, whether the card's net activity matches the payment amount, top spending categories, and the biggest charges. Tap View all charges to open a dedicated sheet sorted largest-first—with instant search, category filters, date-window adjustments (−1 wk / +1 wk or custom dates), and inline recategorization—then close it to return right where you were in checking."
   },
   {
     "isPage": false,

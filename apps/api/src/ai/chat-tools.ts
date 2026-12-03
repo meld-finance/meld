@@ -6,11 +6,12 @@
  *
  * Tools in `createChatTools`:
  *   get_financial_overview, get_accounts, get_net_worth, search_transactions,
- *   spending_by_merchant, list_categories, get_spending_by_category, get_cashflow,
- *   get_budgets, get_holdings, get_loans_and_cards, get_profile,
- *   get_investment_performance, get_investment_transactions, get_cash_plan,
- *   get_recurring, get_tax_plan, get_retirement_plan, get_insurance_policies,
- *   get_estate_plan, get_income_summary, get_meld_docs.
+ *   get_card_payment_breakdown, spending_by_merchant, list_categories,
+ *   get_spending_by_category, get_cashflow, get_budgets, get_holdings,
+ *   get_loans_and_cards, get_profile, get_investment_performance,
+ *   get_investment_transactions, get_cash_plan, get_recurring, get_tax_plan,
+ *   get_retirement_plan, get_insurance_policies, get_estate_plan,
+ *   get_income_summary, get_meld_docs.
  */
 import {
   accountDisplayName,
@@ -66,7 +67,7 @@ import { getProfile } from '../services/profile';
 import { getRecurringSummary } from '../services/recurring';
 import { getRetirement } from '../services/retirement';
 import { getTaxPlan } from '../services/tax';
-import { escapeLike, listCategories, queryTransactions, totalsByMerchant } from '../services/transactions';
+import { escapeLike, getCardPaymentBreakdown, listCategories, queryTransactions, totalsByMerchant } from '../services/transactions';
 import { formatDocsToolLabel, lookupMeldDocs } from './meld-docs';
 
 /**
@@ -330,14 +331,55 @@ export function createChatTools(db: Db): ChatTool[] {
           total: page.total,
           returned: page.transactions.length,
           transactions: page.transactions.map((t) => ({
+            id: t.id,
             date: t.date,
             amount: t.amount,
             merchant: t.merchantName ?? t.name,
             description: t.name,
             category: t.category,
             account: accountDisplayName(fromAccountRef(t)),
+            linkedCard: t.linkedCardPayment ? accountDisplayName(fromAccountRef(t.linkedCardPayment)) : undefined,
             pending: t.pending || undefined,
             notes: t.notes ?? undefined,
+          })),
+        };
+      },
+    }),
+    tool({
+      name: 'get_card_payment_breakdown',
+      description: 'Card charges behind a bank payment.',
+      deferLoading: true,
+      input: z.object({
+        transactionId: z.uuid(),
+        from: isoDate.optional(),
+        to: isoDate.optional(),
+      }),
+      label: () => 'Checked card payment breakdown',
+      run: async ({ transactionId, from, to }) => {
+        const b = await getCardPaymentBreakdown(db, transactionId, { from, to });
+        const byLargest = [...b.transactions].sort((x, y) => y.amount - x.amount || y.date.localeCompare(x.date));
+        return {
+          payment: {
+            id: b.payment.id,
+            date: b.payment.date,
+            amount: b.payment.amount,
+            account: accountDisplayName(fromAccountRef(b.payment)),
+            description: b.payment.name,
+          },
+          card: accountDisplayName(fromAccountRef(b.card)),
+          cycle: b.cycle,
+          netTotal: b.netTotal,
+          chargesTotal: b.chargesTotal,
+          creditsTotal: b.creditsTotal,
+          categories: b.categories,
+          totalTransactions: b.transactions.length,
+          transactions: byLargest.slice(0, 75).map((t) => ({
+            date: t.date,
+            amount: t.amount,
+            merchant: t.merchantName ?? t.name,
+            description: t.name,
+            category: t.category,
+            pending: t.pending || undefined,
           })),
         };
       },

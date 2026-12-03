@@ -5,11 +5,15 @@ import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, TextInp
 
 import { CategoryEditor } from '@/components/category-editor';
 import { Chip } from '@/components/chip';
+import { Icon } from '@/components/icon';
 import { Screen } from '@/components/screen';
+import { CardPaymentPeek } from '@/components/spending/card-payment-peek';
+import { CardPaymentSheet } from '@/components/spending/card-payment-sheet';
 import { ThemedText } from '@/components/themed-text';
 import { Tooltip } from '@/components/tooltip';
 import { VerifiedMark } from '@/components/verified-mark';
 import { Spacing } from '@/constants/theme';
+import { useAccents } from '@/hooks/use-accents';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useTheme } from '@/hooks/use-theme';
 import { formatCategory, formatCurrency, formatDate, formatSubcategory } from '@/lib/format';
@@ -36,8 +40,19 @@ export function TransactionsTab({ header }: { header: ReactNode }) {
   }
   const [category, setCategory] = useState<string | undefined>();
   const [verified, setVerified] = useState<boolean | undefined>();
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const [zoomedPayment, setZoomedPayment] = useState<Transaction | null>(null);
   const [editing, setEditing] = useState<Transaction | null>(null);
   const debouncedSearch = useDebouncedValue(search.trim());
+
+  const toggleExpanded = (id: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const accounts = useAccounts();
   const categories = useCategories();
@@ -95,8 +110,29 @@ export function TransactionsTab({ header }: { header: ReactNode }) {
         <FlatList
           style={styles.list}
           data={rows}
+          extraData={expandedIds}
           keyExtractor={(t) => t.id}
-          renderItem={({ item }) => <TransactionRow transaction={item} onPress={() => setEditing(item)} />}
+          renderItem={({ item }) => {
+            const linked = item.linkedCardPayment;
+            const expanded = Boolean(linked && expandedIds.has(item.id));
+            return (
+              <View>
+                <TransactionRow
+                  transaction={item}
+                  expanded={expanded}
+                  onPress={() => (linked ? toggleExpanded(item.id) : setEditing(item))}
+                />
+                {expanded && (
+                  <CardPaymentPeek
+                    payment={item}
+                    onOpenSheet={() => setZoomedPayment(item)}
+                    onEditTransaction={setEditing}
+                    onEditPayment={() => setEditing(item)}
+                  />
+                )}
+              </View>
+            );
+          }}
           ItemSeparatorComponent={() => <View style={[styles.separator, { backgroundColor: theme.border }]} />}
           onEndReached={() => query.hasNextPage && !query.isFetchingNextPage && void query.fetchNextPage()}
           onEndReachedThreshold={0.5}
@@ -123,6 +159,17 @@ export function TransactionsTab({ header }: { header: ReactNode }) {
         />
       )}
 
+      <CardPaymentSheet
+        payment={zoomedPayment}
+        suspended={editing !== null}
+        onClose={() => setZoomedPayment(null)}
+        onEditTransaction={setEditing}
+        onOpenCardAccount={(cardAccountId) => {
+          setZoomedPayment(null);
+          setAccountId(cardAccountId);
+          setExpandedIds(new Set());
+        }}
+      />
       <CategoryEditor transaction={editing} onClose={() => setEditing(null)} />
     </Screen>
   );
@@ -140,7 +187,16 @@ function FilterRow({ children }: { children: ReactNode }) {
   );
 }
 
-function TransactionRow({ transaction: t, onPress }: { transaction: Transaction; onPress: () => void }) {
+function TransactionRow({
+  transaction: t,
+  expanded,
+  onPress,
+}: {
+  transaction: Transaction;
+  expanded?: boolean;
+  onPress: () => void;
+}) {
+  const accents = useAccents();
   // Plaid: positive = money out. Show inflows as positive green amounts.
   const inflow = t.amount < 0;
   const meta = `${formatDate(t.date)} · ${formatCategory(t.category)}${
@@ -156,6 +212,15 @@ function TransactionRow({ transaction: t, onPress }: { transaction: Transaction;
             {meta}
           </ThemedText>
         </Tooltip>
+        {t.linkedCardPayment && (
+          <View style={[styles.cardPill, { backgroundColor: accents.blue.bg }]}>
+            <Icon name="card" size={14} color={accents.blue.fg} />
+            <ThemedText type="small" style={[styles.cardPillText, { color: accents.blue.fg }]} numberOfLines={1}>
+              Paid {accountDisplayName(fromAccountRef(t.linkedCardPayment))} · {expanded ? 'Hide charges' : 'View charges'}
+            </ThemedText>
+            <Icon name={expanded ? 'chevronUp' : 'chevronDown'} size={14} color={accents.blue.fg} />
+          </View>
+        )}
       </View>
       <ThemedText themeColor={inflow ? 'positive' : 'text'}>
         {inflow ? '+' : '−'}
@@ -182,6 +247,23 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.two + Spacing.one,
   },
   shrink: { flexShrink: 1 },
+  cardPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    gap: Spacing.one + Spacing.half,
+    marginTop: Spacing.one,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: Spacing.half,
+    borderRadius: Spacing.four,
+  },
+  cardPillText: {
+    flexShrink: 1,
+    fontSize: 12,
+    lineHeight: 18,
+    fontWeight: '600',
+  },
   pressed: { opacity: 0.6 },
   separator: { height: StyleSheet.hairlineWidth },
   loading: { marginVertical: Spacing.four },

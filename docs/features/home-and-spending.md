@@ -13,7 +13,7 @@ Net worth on Home, cash flow, income and category breakdowns on Cash Flow, and m
 - **Home** — net worth trend, Worth your attention, Coming up
 - **Cash Flow → Overview** — cash flow and category charts
 - **Cash Flow → Income** — bank deposit income, taxable vs. retirement interest and dividends, and your annual gross earned baseline
-- **Cash Flow → Transactions** — list, recategorize, rules
+- **Cash Flow → Transactions** — list, credit card payment breakdown, recategorize, rules
 - **Cash Flow → Budgets** — monthly targets per category
 
 ## Net worth
@@ -36,6 +36,10 @@ Net worth on Home, cash flow, income and category breakdowns on Cash Flow, and m
 ## Category drill-down
 
 **Drill into a category** by tapping it on **Cash Flow → Overview** (Spending Breakdown, Top Movers, Where You Spend the Most): spending by subcategory and merchant against a year earlier, and the transactions behind it. Subcategories are Plaid's detailed categories (e.g. Groceries vs. Restaurants under Food and drink) unless you set your own.
+
+## Credit card payment breakdown
+
+**Inspect what went into a credit card payment** directly from **Cash Flow → Transactions** without losing your place in your checking account. Payments matched to a linked credit card show a badge (`Paid <card> · View charges`). Tap the payment row to expand an inline peek showing the billing cycle dates, whether the card's net activity matches the payment amount, top spending categories, and the biggest charges. Tap **View all charges** to open a dedicated sheet sorted largest-first—with instant search, category filters, date-window adjustments (`−1 wk` / `+1 wk` or custom dates), and inline recategorization—then close it to return right where you were in checking.
 
 ## Recategorize and rules
 

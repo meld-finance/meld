@@ -1,4 +1,4 @@
-import { CategoryRuleCreate, TransactionQuery, TransactionUpdate } from '@meld/shared';
+import { CardPaymentBreakdownQuery, CategoryRuleCreate, TransactionQuery, TransactionUpdate } from '@meld/shared';
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -6,12 +6,21 @@ import { transactions } from '../db/schema';
 import { HttpError, IdParams, parse } from '../lib/http';
 import type { RouteDeps } from '../server';
 import { deleteRule, listRules, saveRule, updateRule } from '../services/category-rules';
-import { listCategories, listSubcategories, queryTransactions } from '../services/transactions';
+import {
+  getCardPaymentBreakdown,
+  listCategories,
+  listSubcategories,
+  queryTransactions,
+} from '../services/transactions';
 
 export async function registerTransactionRoutes(app: FastifyInstance, { runtime }: RouteDeps) {
   const { getDb } = runtime;
 
   app.get('/transactions', (req) => queryTransactions(getDb(), parse(TransactionQuery, req.query)));
+
+  app.get('/transactions/:id/card-breakdown', (req) =>
+    getCardPaymentBreakdown(getDb(), parse(IdParams, req.params).id, parse(CardPaymentBreakdownQuery, req.query)),
+  );
 
   app.get('/transactions/categories', () => listCategories(getDb()));
 
