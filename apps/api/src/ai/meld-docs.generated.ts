@@ -277,6 +277,10 @@ export const MELD_DOC_GUIDES: readonly MeldDocGuide[] = [
         "heading": "Category drill-down"
       },
       {
+        "id": "features/home-and-spending#credit-card-payment-breakdown",
+        "heading": "Credit card payment breakdown"
+      },
+      {
         "id": "features/home-and-spending#recategorize-and-rules",
         "heading": "Recategorize and rules"
       },
@@ -1010,7 +1014,7 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "doc": "features/home-and-spending",
     "docTitle": "Home, spending & budgets",
     "heading": "Where to find it",
-    "content": "- **Home** — net worth trend, Worth your attention, Coming up\n- **Cash Flow → Overview** — cash flow and category charts\n- **Cash Flow → Income** — bank deposit income, taxable vs. retirement interest and dividends, and your annual gross earned baseline\n- **Cash Flow → Transactions** — list, recategorize, rules\n- **Cash Flow → Budgets** — monthly targets per category"
+    "content": "- **Home** — net worth trend, Worth your attention, Coming up\n- **Cash Flow → Overview** — cash flow and category charts\n- **Cash Flow → Income** — bank deposit income, taxable vs. retirement interest and dividends, and your annual gross earned baseline\n- **Cash Flow → Transactions** — list, credit card payment breakdown, recategorize, rules\n- **Cash Flow → Budgets** — monthly targets per category"
   },
   {
     "id": "features/home-and-spending#net-worth",
@@ -1039,6 +1043,13 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "docTitle": "Home, spending & budgets",
     "heading": "Category drill-down",
     "content": "**Drill into a category** by tapping it on **Cash Flow → Overview** (Spending Breakdown, Top Movers, Where You Spend the Most): spending by subcategory and merchant against a year earlier, and the transactions behind it. Subcategories are Plaid's detailed categories (e.g. Groceries vs. Restaurants under Food and drink) unless you set your own."
+  },
+  {
+    "id": "features/home-and-spending#credit-card-payment-breakdown",
+    "doc": "features/home-and-spending",
+    "docTitle": "Home, spending & budgets",
+    "heading": "Credit card payment breakdown",
+    "content": "**Inspect what went into a credit card payment** directly from **Cash Flow → Transactions** without losing your place in your checking account. Payments matched to a linked credit card show a badge (`Paid <card> · View charges`). Tap the payment row to expand an inline peek showing the billing cycle dates, whether the card's net activity matches the payment amount, top spending categories, and the biggest charges. Tap **View all charges** to open a dedicated sheet sorted largest-first—with instant search, category filters, date-window adjustments (`−1 wk` / `+1 wk` or custom dates), and inline recategorization—then close it to return right where you were in checking."
   },
   {
     "id": "features/home-and-spending#recategorize-and-rules",

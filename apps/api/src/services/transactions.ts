@@ -1,9 +1,28 @@
-import type { TransactionPage } from '@meld/shared';
-import { TransactionQuery, UNCATEGORIZED } from '@meld/shared';
+import {
+  addDays,
+  daysBetween,
+  TransactionQuery,
+  UNCATEGORIZED,
+  type CardPaymentBreakdown,
+  type CardPaymentBreakdownQuery,
+  type LinkedCardPayment,
+  type Transaction,
+  type TransactionPage,
+} from '@meld/shared';
 import type { z } from 'zod';
-import { and, count, desc, eq, gte, ilike, inArray, lte, or, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, gte, ilike, inArray, lt, lte, or, sql, type SQL } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { accounts, institutions, transactions } from '../db/schema';
+import { accounts, autopayLinks, institutions, liabilities, transactions } from '../db/schema';
+import {
+  isBankPaymentOutflow,
+  isCardPaymentInflow,
+  matchBankPaymentsToCards,
+  resolveCardPaymentCycle,
+  summarizeBreakdown,
+  type PaymentTxnLike,
+} from '../lib/card-payment-breakdown';
+import { HttpError } from '../lib/http';
+import type { CardStatement } from '../lib/recurring';
 
 export const effectiveCategory = sql<string | null>`coalesce(${transactions.category}, ${transactions.plaidCategoryPrimary})`;
 /**
@@ -60,30 +79,114 @@ function transactionFilters(q: TransactionFilters) {
   ) as SQL;
 }
 
+const transactionColumns = {
+  id: transactions.id,
+  accountId: transactions.accountId,
+  accountName: accounts.name,
+  accountOfficialName: accounts.officialName,
+  institutionName: institutions.name,
+  accountMask: accounts.mask,
+  amount: transactions.amount,
+  currency: transactions.currency,
+  date: transactions.date,
+  name: transactions.name,
+  merchantName: transactions.merchantName,
+  category: effectiveCategory,
+  categoryOverridden: sql<boolean>`${transactions.category} is not null`,
+  subcategory: effectiveSubcategory,
+  categoryRuleId: transactions.categoryRuleId,
+  categoryVerified: transactions.categoryVerified,
+  pending: transactions.pending,
+  notes: transactions.notes,
+};
+
+type RawTransactionRow = Omit<Transaction, 'linkedCardPayment'> & {
+  plaidCategoryPrimary: string | null;
+  plaidCategoryDetailed: string | null;
+};
+
+function toTransactionDto(row: RawTransactionRow, linkedCardPayment: LinkedCardPayment | null): Transaction {
+  const { plaidCategoryPrimary: _p, plaidCategoryDetailed: _d, ...rest } = row;
+  return { ...rest, linkedCardPayment };
+}
+
+async function resolveLinkedCardPayments(db: Db, bankPayments: PaymentTxnLike[]): Promise<Map<string, LinkedCardPayment>> {
+  if (!bankPayments.length) return new Map();
+
+  let minDate = bankPayments[0]!.date;
+  let maxDate = bankPayments[0]!.date;
+  const fundingIds = new Set<string>();
+  for (const p of bankPayments) {
+    if (p.date < minDate) minDate = p.date;
+    if (p.date > maxDate) maxDate = p.date;
+    fundingIds.add(p.accountId);
+  }
+
+  const [creditAccounts, linkRows, cardInflowRows] = await Promise.all([
+    db
+      .select({
+        accountId: accounts.id,
+        accountName: accounts.name,
+        accountOfficialName: accounts.officialName,
+        institutionName: institutions.name,
+        accountMask: accounts.mask,
+      })
+      .from(accounts)
+      .leftJoin(institutions, eq(institutions.id, accounts.institutionId))
+      .where(and(eq(accounts.type, 'credit'), eq(accounts.hidden, false))),
+    db
+      .select({
+        fundingAccountId: autopayLinks.fundingAccountId,
+        payeeAccountId: autopayLinks.payeeAccountId,
+      })
+      .from(autopayLinks)
+      .where(inArray(autopayLinks.fundingAccountId, [...fundingIds])),
+    db
+      .select({
+        id: transactions.id,
+        accountId: transactions.accountId,
+        date: transactions.date,
+        amount: transactions.amount,
+        name: transactions.name,
+        merchantName: transactions.merchantName,
+        category: effectiveCategory,
+        plaidCategoryPrimary: transactions.plaidCategoryPrimary,
+        plaidCategoryDetailed: transactions.plaidCategoryDetailed,
+      })
+      .from(transactions)
+      .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+      .where(
+        and(
+          eq(accounts.type, 'credit'),
+          eq(accounts.hidden, false),
+          lt(transactions.amount, 0),
+          gte(transactions.date, addDays(minDate, -5)),
+          lte(transactions.date, addDays(maxDate, 5)),
+        ),
+      ),
+  ]);
+
+  if (!creditAccounts.length) return new Map();
+
+  const cardPayments = cardInflowRows.filter(isCardPaymentInflow);
+  return matchBankPaymentsToCards({
+    bankPayments,
+    cardPayments,
+    creditAccounts,
+    autopayLinks: linkRows,
+  });
+}
+
 /** Expects parsed input (limit and offset defaulted). */
 export async function queryTransactions(db: Db, q: z.output<typeof TransactionQuery>): Promise<TransactionPage> {
   const where = transactionFilters(q);
   const [rows, [totalRow]] = await Promise.all([
     db
       .select({
-        id: transactions.id,
-        accountId: transactions.accountId,
-        accountName: accounts.name,
-        accountOfficialName: accounts.officialName,
-        institutionName: institutions.name,
-        accountMask: accounts.mask,
-        amount: transactions.amount,
-        currency: transactions.currency,
-        date: transactions.date,
-        name: transactions.name,
-        merchantName: transactions.merchantName,
-        category: effectiveCategory,
-        categoryOverridden: sql<boolean>`${transactions.category} is not null`,
-        subcategory: effectiveSubcategory,
-        categoryRuleId: transactions.categoryRuleId,
-        categoryVerified: transactions.categoryVerified,
-        pending: transactions.pending,
-        notes: transactions.notes,
+        ...transactionColumns,
+        accountType: accounts.type,
+        plaidCategoryPrimary: transactions.plaidCategoryPrimary,
+        plaidCategoryDetailed: transactions.plaidCategoryDetailed,
       })
       .from(transactions)
       .innerJoin(accounts, eq(accounts.id, transactions.accountId))
@@ -94,7 +197,190 @@ export async function queryTransactions(db: Db, q: z.output<typeof TransactionQu
       .offset(q.offset),
     db.select({ total: count() }).from(transactions).innerJoin(accounts, eq(accounts.id, transactions.accountId)).where(where),
   ]);
-  return { transactions: rows, total: totalRow?.total ?? 0 };
+
+  const candidates = rows.filter((r) => r.accountType === 'depository' && isBankPaymentOutflow(r));
+  const matches = candidates.length ? await resolveLinkedCardPayments(db, candidates) : new Map<string, LinkedCardPayment>();
+
+  return {
+    transactions: rows.map(({ accountType: _t, ...rest }) => toTransactionDto(rest, matches.get(rest.id) ?? null)),
+    total: totalRow?.total ?? 0,
+  };
+}
+
+/** Resolves a bank card-payment transaction into the linked card's billing-cycle charges and totals. */
+export async function getCardPaymentBreakdown(
+  db: Db,
+  transactionId: string,
+  query: z.output<typeof CardPaymentBreakdownQuery> = {},
+): Promise<CardPaymentBreakdown> {
+  if (query.from && query.to) {
+    if (query.from > query.to) throw new HttpError(400, 'Start date must be on or before end date');
+    if (daysBetween(query.from, query.to) > 366) throw new HttpError(400, 'Date range cannot exceed 366 days');
+  }
+
+  const [paymentRow] = await db
+    .select({
+      id: transactions.id,
+      accountId: transactions.accountId,
+      accountName: accounts.name,
+      accountOfficialName: accounts.officialName,
+      institutionName: institutions.name,
+      accountMask: accounts.mask,
+      accountType: accounts.type,
+      date: transactions.date,
+      amount: transactions.amount,
+      currency: transactions.currency,
+      name: transactions.name,
+      merchantName: transactions.merchantName,
+      category: effectiveCategory,
+      plaidCategoryPrimary: transactions.plaidCategoryPrimary,
+      plaidCategoryDetailed: transactions.plaidCategoryDetailed,
+    })
+    .from(transactions)
+    .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+    .leftJoin(institutions, eq(institutions.id, accounts.institutionId))
+    .where(and(eq(transactions.id, transactionId), eq(accounts.hidden, false)));
+
+  if (!paymentRow) throw new HttpError(404, 'Transaction not found');
+  if (paymentRow.accountType !== 'depository' || paymentRow.amount <= 0) {
+    throw new HttpError(404, 'No linked credit card found for this payment');
+  }
+
+  // Include nearby bank payment outflows so tie-breaking matches queryTransactions deterministically.
+  const nearbyRows = await db
+    .select({
+      id: transactions.id,
+      accountId: transactions.accountId,
+      date: transactions.date,
+      amount: transactions.amount,
+      name: transactions.name,
+      merchantName: transactions.merchantName,
+      category: effectiveCategory,
+      plaidCategoryPrimary: transactions.plaidCategoryPrimary,
+      plaidCategoryDetailed: transactions.plaidCategoryDetailed,
+    })
+    .from(transactions)
+    .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+    .where(
+      and(
+        eq(accounts.type, 'depository'),
+        eq(accounts.hidden, false),
+        sql`${transactions.amount} > 0`,
+        gte(transactions.date, addDays(paymentRow.date, -5)),
+        lte(transactions.date, addDays(paymentRow.date, 5)),
+      ),
+    );
+
+  const candidatesById = new Map<string, PaymentTxnLike>();
+  candidatesById.set(paymentRow.id, paymentRow);
+  for (const r of nearbyRows) {
+    if (isBankPaymentOutflow(r)) candidatesById.set(r.id, r);
+  }
+
+  const matches = await resolveLinkedCardPayments(db, [...candidatesById.values()]);
+  const card = matches.get(paymentRow.id);
+  if (!card) throw new HttpError(404, 'No linked credit card found for this payment');
+
+  const anchorDate = card.cardPaymentDate ?? paymentRow.date;
+  const earliestAnchor = addDays(anchorDate, -100);
+  const latestAnchor = addDays(anchorDate, 5);
+  const fetchFrom =
+    query.from && query.to
+      ? query.from
+      : query.from && query.from < earliestAnchor
+        ? query.from
+        : earliestAnchor;
+  const fetchTo =
+    query.from && query.to ? query.to : query.to && query.to > latestAnchor ? query.to : latestAnchor;
+
+  const [liability, autopay, earliestRow, cardTxnRows] = await Promise.all([
+    db.query.liabilities.findFirst({
+      where: eq(liabilities.accountId, card.accountId),
+      columns: { nextPaymentDueDate: true, details: true },
+    }),
+    db.query.autopayLinks.findFirst({
+      where: eq(autopayLinks.payeeAccountId, card.accountId),
+      columns: { amountRule: true },
+    }),
+    db
+      .select({ first: sql<string>`min(${transactions.date})::text` })
+      .from(transactions)
+      .where(eq(transactions.accountId, card.accountId)),
+    db
+      .select({
+        ...transactionColumns,
+        plaidCategoryPrimary: transactions.plaidCategoryPrimary,
+        plaidCategoryDetailed: transactions.plaidCategoryDetailed,
+      })
+      .from(transactions)
+      .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+      .leftJoin(institutions, eq(institutions.id, accounts.institutionId))
+      .where(and(eq(transactions.accountId, card.accountId), gte(transactions.date, fetchFrom), lte(transactions.date, fetchTo))),
+  ]);
+
+  const paymentInflows: RawTransactionRow[] = [];
+  const nonPaymentRows: RawTransactionRow[] = [];
+  for (const r of cardTxnRows) {
+    if (isCardPaymentInflow(r)) paymentInflows.push(r);
+    else nonPaymentRows.push(r);
+  }
+
+  const prevCutoff = addDays(anchorDate, -10);
+  let prevCardPaymentDate: string | null = null;
+  for (const p of paymentInflows) {
+    if (p.date < prevCutoff && (!prevCardPaymentDate || p.date > prevCardPaymentDate)) {
+      prevCardPaymentDate = p.date;
+    }
+  }
+
+  const cycle = resolveCardPaymentCycle({
+    paymentDate: paymentRow.date,
+    paymentAmount: paymentRow.amount,
+    cardPaymentDate: card.cardPaymentDate,
+    statementDate: (liability?.details as CardStatement | null)?.last_statement_issue_date ?? null,
+    nextPaymentDueDate: liability?.nextPaymentDueDate ?? null,
+    autopayRule: autopay?.amountRule ?? null,
+    paymentDescription: `${paymentRow.merchantName ?? ''} ${paymentRow.name}`,
+    prevCardPaymentDate,
+    charges: nonPaymentRows.map((r) => ({ date: r.date, amount: r.amount, pending: r.pending })),
+    earliestCardDate: earliestRow[0]?.first ?? null,
+    customFrom: query.from,
+    customTo: query.to,
+  });
+
+  if (daysBetween(cycle.from, cycle.to) > 366) {
+    throw new HttpError(400, 'Date range cannot exceed 366 days');
+  }
+
+  const inCycle = nonPaymentRows
+    .filter((r) => r.date >= cycle.from && r.date <= cycle.to)
+    .sort((a, b) => b.date.localeCompare(a.date) || Math.abs(b.amount) - Math.abs(a.amount) || b.id.localeCompare(a.id))
+    .map((r) => toTransactionDto(r, null));
+
+  const summary = summarizeBreakdown(inCycle);
+
+  return {
+    payment: {
+      id: paymentRow.id,
+      accountId: paymentRow.accountId,
+      accountName: paymentRow.accountName,
+      accountOfficialName: paymentRow.accountOfficialName,
+      institutionName: paymentRow.institutionName,
+      accountMask: paymentRow.accountMask,
+      date: paymentRow.date,
+      amount: paymentRow.amount,
+      currency: paymentRow.currency,
+      name: paymentRow.name,
+      merchantName: paymentRow.merchantName,
+    },
+    card,
+    cycle,
+    netTotal: summary.netTotal,
+    chargesTotal: summary.chargesTotal,
+    creditsTotal: summary.creditsTotal,
+    categories: summary.categories,
+    transactions: inCycle,
+  };
 }
 
 /**

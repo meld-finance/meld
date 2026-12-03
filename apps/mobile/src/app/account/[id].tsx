@@ -134,16 +134,17 @@ export default function AccountDetailScreen() {
 
       <Card>
         <View style={styles.actions}>
-          <Link
-            href={
-              account.type === 'investment'
-                ? { pathname: '/accounts', params: { tab: 'investments', view: 'activity', accountId: account.id } }
-                : { pathname: '/spending', params: { tab: 'transactions', accountId: account.id } }
-            }>
-            <ThemedText type="linkPrimary">
-              {account.type === 'investment' ? 'View trades & activity →' : 'View transactions →'}
-            </ThemedText>
-          </Link>
+          <Button
+            label={account.type === 'investment' ? 'View trades & activity →' : 'View transactions →'}
+            size="small"
+            onPress={() =>
+              router.push(
+                account.type === 'investment'
+                  ? { pathname: '/accounts', params: { tab: 'investments', view: 'activity', accountId: account.id } }
+                  : { pathname: '/spending', params: { tab: 'transactions', accountId: account.id } },
+              )
+            }
+          />
           <Button
             label={account.hidden ? 'Show in totals' : 'Hide from totals'}
             variant="secondary"
@@ -321,7 +322,7 @@ function LiabilityCard({ liability: l, balance }: { liability: LiabilityDetails;
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', justifyContent: 'space-between', gap: Spacing.three },
   estimate: { gap: Spacing.one, marginTop: Spacing.two },
-  actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.three },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.three },
   subtypeControls: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
   pickerWrap: { flex: 1, minWidth: 200 },
   subtypeMeta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },

@@ -1,5 +1,16 @@
 import { z } from 'zod';
 
+export const LinkedCardPayment = z.object({
+  accountId: z.string().uuid(),
+  accountName: z.string(),
+  accountOfficialName: z.string().nullable().default(null),
+  institutionName: z.string().nullable().default(null),
+  accountMask: z.string().nullable().default(null),
+  cardPaymentTransactionId: z.string().uuid().nullable(),
+  cardPaymentDate: z.string().nullable(),
+});
+export type LinkedCardPayment = z.infer<typeof LinkedCardPayment>;
+
 export const Transaction = z.object({
   id: z.string().uuid(),
   accountId: z.string().uuid(),
@@ -24,8 +35,56 @@ export const Transaction = z.object({
   categoryVerified: z.boolean(),
   pending: z.boolean(),
   notes: z.string().nullable(),
+  /** Linked credit card when this bank outflow looks like a card payment. */
+  linkedCardPayment: LinkedCardPayment.nullable().optional().default(null),
 });
 export type Transaction = z.infer<typeof Transaction>;
+
+export const CardPaymentCycleConfidence = z.enum(['exact', 'statement', 'estimated', 'custom']);
+export type CardPaymentCycleConfidence = z.infer<typeof CardPaymentCycleConfidence>;
+
+export const CardPaymentBreakdownCategory = z.object({
+  category: z.string(),
+  amount: z.number(),
+  count: z.number().int(),
+});
+export type CardPaymentBreakdownCategory = z.infer<typeof CardPaymentBreakdownCategory>;
+
+export const CardPaymentBreakdownQuery = z.object({
+  from: z.iso.date().optional(),
+  to: z.iso.date().optional(),
+});
+export type CardPaymentBreakdownQuery = z.input<typeof CardPaymentBreakdownQuery>;
+
+export const CardPaymentBreakdown = z.object({
+  payment: z.object({
+    id: z.string().uuid(),
+    accountId: z.string().uuid(),
+    accountName: z.string(),
+    accountOfficialName: z.string().nullable().default(null),
+    institutionName: z.string().nullable().default(null),
+    accountMask: z.string().nullable().default(null),
+    date: z.string(),
+    amount: z.number(),
+    currency: z.string(),
+    name: z.string(),
+    merchantName: z.string().nullable(),
+  }),
+  card: LinkedCardPayment,
+  cycle: z.object({
+    from: z.string(),
+    to: z.string(),
+    confidence: CardPaymentCycleConfidence,
+    difference: z.number(),
+    historyIncomplete: z.boolean(),
+  }),
+  netTotal: z.number(),
+  chargesTotal: z.number(),
+  creditsTotal: z.number(),
+  categories: z.array(CardPaymentBreakdownCategory),
+  transactions: z.array(Transaction),
+});
+export type CardPaymentBreakdown = z.infer<typeof CardPaymentBreakdown>;
 
 export const TransactionQuery = z.object({
   accountId: z.string().uuid().optional(),

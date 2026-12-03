@@ -1,4 +1,5 @@
 import type {
+  CardPaymentBreakdown,
   CategoryRule,
   CategoryRuleCreate,
   CategoryRuleResult,
@@ -44,6 +45,23 @@ export function useRecentTransactions(limit: number) {
   return useQuery({
     queryKey: ['transactions', 'recent', limit],
     queryFn: () => api<TransactionPage>(`/transactions?limit=${limit}`),
+  });
+}
+
+/** Credit card billing-cycle transactions behind a linked checking/bank payment. */
+export function useCardPaymentBreakdown(id: string | null, range?: { from?: string; to?: string }) {
+  const from = range?.from;
+  const to = range?.to;
+  return useQuery({
+    queryKey: keys.cardPaymentBreakdown(id ?? '', from, to),
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (from) params.set('from', from);
+      if (to) params.set('to', to);
+      const qs = params.toString();
+      return api<CardPaymentBreakdown>(`/transactions/${id}/card-breakdown${qs ? `?${qs}` : ''}`);
+    },
+    enabled: Boolean(id),
   });
 }
 
