@@ -270,6 +270,67 @@ describe.skipIf(!testDatabaseUrl)('transactions & card payment breakdown (Postgr
     expect(custom.transactions.map((t) => t.name)).toEqual(['AIRLINES']);
   });
 
+  it('filters by flow, absolute amount range, date range, and supports all sort orders with summary totals', async () => {
+    const outflows = await queryTransactions(ctx.db, {
+      flow: 'outflow',
+      minAmount: 100,
+      maxAmount: 600,
+      sort: 'amount_desc',
+      limit: 50,
+      offset: 0,
+    });
+    expect(outflows.transactions.map((t) => [t.name, t.amount])).toEqual([
+      ['AIRLINES', 540],
+      ['HARBOR CARD AUTOPAY', 500],
+      ['BARCLAYS CARD PAYMENT', 320],
+      ['PREV CYCLE CHARGE', 210],
+      ['TRADER JOES #127', 142.41],
+    ]);
+    expect(outflows.summary).toEqual({ outflows: 1712.41, inflows: 0 });
+
+    const inflows = await queryTransactions(ctx.db, {
+      flow: 'inflow',
+      sort: 'amount_asc',
+      limit: 50,
+      offset: 0,
+    });
+    expect(inflows.transactions.map((t) => [t.name, t.amount])).toEqual([
+      ['BEST BUY REFUND', -30],
+      ['ONLINE PAYMENT - THANK YOU', -500],
+      ['AUTOPAY PAYMENT - THANK YOU', -1412.4],
+    ]);
+    expect(inflows.summary).toEqual({ outflows: 0, inflows: 1942.4 });
+
+    const octAsc = await queryTransactions(ctx.db, {
+      from: '2026-10-01',
+      to: '2026-10-31',
+      sort: 'date_asc',
+      limit: 50,
+      offset: 0,
+    });
+    expect(octAsc.transactions.map((t) => [t.date, t.name])).toEqual([
+      ['2026-10-01', 'BEST BUY REFUND'],
+      ['2026-10-06', 'HARBOR CARD AUTOPAY'],
+      ['2026-10-07', 'ONLINE PAYMENT - THANK YOU'],
+      ['2026-10-15', 'NEXT CYCLE CHARGE'],
+    ]);
+    expect(octAsc.summary).toEqual({ outflows: 565, inflows: 530 });
+
+    const bothAmounts = await queryTransactions(ctx.db, {
+      minAmount: 450,
+      maxAmount: 550,
+      sort: 'date_desc',
+      limit: 50,
+      offset: 0,
+    });
+    expect(bothAmounts.transactions.map((t) => [t.name, t.amount])).toEqual([
+      ['ONLINE PAYMENT - THANK YOU', -500],
+      ['HARBOR CARD AUTOPAY', 500],
+      ['AIRLINES', 540],
+    ]);
+    expect(bothAmounts.summary).toEqual({ outflows: 1040, inflows: 500 });
+  });
+
   it('throws 404 for unknown/unlinked rows and 400 for invalid custom date ranges', async () => {
     await expect(getCardPaymentBreakdown(ctx.db, '00000000-0000-4000-8000-000000000999')).rejects.toMatchObject({
       statusCode: 404,

@@ -7,7 +7,6 @@ import {
   type BudgetStatus,
   type CashflowMonth,
   type CashflowPeriod,
-  type CategoryChange,
   type CategoryDetail,
   type CategoryMonth,
   type CategorySpend,
@@ -16,7 +15,8 @@ import {
 import { and, asc, desc, eq, gte, lt, lte, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { accounts, balanceSnapshots, budgets, insurancePolicies, manualAssets, transactions } from '../db/schema';
-import { pushMap, round2 } from '../lib/format';
+import { buildCashflowPeriodBreakdown } from '../lib/cashflow';
+import { round2 } from '../lib/format';
 import { computeNetWorth, insuranceCashValues, localDate } from '../lib/networth';
 import { unvestedAmountsByAccount } from './accounts';
 import { categoryKey, countsTowardCashflow, effectiveSubcategory, ownedAmount } from './transactions';
@@ -219,7 +219,7 @@ export async function getSpendingByMonth(db: Db, count: number, endMonth: string
   }));
 }
 
-/** Income, spending and per-category spending for [from, to] (inclusive) and the same dates a year earlier. */
+/** Income, spending, per-category subcategories, and income types for [from, to] (inclusive) and a year earlier. */
 export async function getCashflowPeriod(db: Db, from: string, to: string): Promise<CashflowPeriod> {
   const previousFrom = shiftYears(from, -1);
   const previousTo = shiftYears(to, -1);
@@ -230,59 +230,24 @@ export async function getCashflowPeriod(db: Db, from: string, to: string): Promi
   const rows = await db
     .select({
       category: categoryKey,
+      subcategory: effectiveSubcategory,
       merchant,
       // Plaid: positive = money out.
       amount: sql<number>`coalesce(sum(${ownedAmount}) filter (where ${inCurrent}), 0)::float8`,
       previous: sql<number>`coalesce(sum(${ownedAmount}) filter (where ${inPrevious}), 0)::float8`,
+      count: sql<number>`(count(*) filter (where ${inCurrent}))::int`,
     })
     .from(transactions)
     .innerJoin(accounts, eq(accounts.id, transactions.accountId))
     .where(and(countsTowardCashflow, or(inCurrent, inPrevious)))
-    .groupBy(categoryKey, merchant);
-
-  let income = 0;
-  let previousIncome = 0;
-  let spending = 0;
-  let previousSpending = 0;
-  const byCategory = new Map<string, typeof rows>();
-  for (const r of rows) {
-    if (r.category === INCOME) {
-      income -= r.amount;
-      previousIncome -= r.previous;
-      continue;
-    }
-    spending += r.amount;
-    previousSpending += r.previous;
-    pushMap(byCategory, r.category, r);
-  }
-
-  const categories: CategoryChange[] = [];
-  for (const [category, merchants] of byCategory) {
-    const amount = round2(merchants.reduce((s, r) => s + r.amount, 0));
-    const previous = round2(merchants.reduce((s, r) => s + r.previous, 0));
-    // Net refunds can leave a category at or below zero; it isn't spending then.
-    if (amount <= 0 && previous <= 0) continue;
-    const delta = (r: (typeof rows)[number]) => Math.abs(r.amount - r.previous);
-    const top = merchants.reduce((best, r) => (delta(r) > delta(best) ? r : best));
-    categories.push({
-      category,
-      amount: Math.max(amount, 0),
-      previous: Math.max(previous, 0),
-      driver: round2(delta(top)) > 0 ? { merchant: top.merchant, amount: round2(top.amount), previous: round2(top.previous) } : null,
-    });
-  }
-  categories.sort((a, b) => b.amount - a.amount || b.previous - a.previous);
+    .groupBy(categoryKey, effectiveSubcategory, merchant);
 
   return {
     from,
     to,
     previousFrom,
     previousTo,
-    income: round2(income),
-    spending: round2(spending),
-    previousIncome: round2(previousIncome),
-    previousSpending: round2(previousSpending),
-    categories,
+    ...buildCashflowPeriodBreakdown(rows),
   };
 }
 

@@ -11,9 +11,9 @@ Net worth on Home, cash flow, income and category breakdowns on Cash Flow, and m
 ## Where to find it
 
 - **Home** — net worth trend, Worth your attention, Coming up
-- **Cash Flow → Overview** — cash flow and category charts
+- **Cash Flow → Overview** — cash flow, side-by-side spending and income category breakdown, interactive charts, and category drill-downs
 - **Cash Flow → Income** — bank deposit income, taxable vs. retirement interest and dividends, and your annual gross earned baseline
-- **Cash Flow → Transactions** — list, credit card payment breakdown, recategorize, rules
+- **Cash Flow → Transactions** — search, searchable account/category/subcategory pickers, date/amount/type filters, sorting, credit card payment breakdown, recategorize, and rules
 - **Cash Flow → Budgets** — monthly targets per category
 
 ## Net worth
@@ -35,7 +35,9 @@ Net worth on Home, cash flow, income and category breakdowns on Cash Flow, and m
 
 ## Category drill-down
 
-**Drill into a category** by tapping it on **Cash Flow → Overview** (Spending Breakdown, Top Movers, Where You Spend the Most): spending by subcategory and merchant against a year earlier, and the transactions behind it. Subcategories are Plaid's detailed categories (e.g. Groceries vs. Restaurants under Food and drink) unless you set your own.
+**Cash Flow → Overview** includes an **All categories & income** button at the top (and on the Total Spending tile) that jumps straight to **Spending & Income by Category**, showing all spending categories alongside cash-flow income types for the selected period. Expand any spending category to see its subcategories, or expand any income type to see its deposit sources, and use **Expand all** / **Collapse all** to scan everything at once. Hovering over any slice or legend row in **Spending Breakdown** also opens a hovercard previewing that category's subcategories.
+
+**Drill into a category or subcategory** by tapping a row in **Spending & Income by Category** (or in Spending Breakdown, Top Movers, or Where You Spend the Most): spending by subcategory and merchant against a year earlier, and the transactions behind it. Tapping an expanded subcategory opens the drill-down already filtered to that subcategory. Subcategories are Plaid's detailed categories (e.g. Groceries vs. Restaurants under Food and drink) unless you set your own.
 
 ## Credit card payment breakdown
 
@@ -43,7 +45,9 @@ Net worth on Home, cash flow, income and category breakdowns on Cash Flow, and m
 
 ## Recategorize and rules
 
-**Recategorize** by tapping any transaction: pick a category and subcategory, or type new ones. Turn on **Always categorize matching transactions this way** to create a rule: new transactions whose merchant or description contains the text you give are categorized as they sync, and optionally past matches you haven't changed by hand are updated too. The longest matching pattern wins, and a hand edit always overrides a rule. Manage rules from **Cash Flow → Transactions → Rules**; deleting one puts its transactions back to their original category.
+**Filter and find transactions** on **Cash Flow → Transactions** using merchant search, searchable account, category, and subcategory pickers, date presets or custom date ranges, dollar amount ranges, outflow/inflow type filters, verification status (`All`, `Unverified`, `Verified`), and sorting by date or amount. Each row shows an inline verification badge (`Unverified` for default Plaid categories, `✓ Verified`, or `✓ By rule`).
+
+**Recategorize** any transaction into Plaid's categories or your own custom categories and subcategories: tap a transaction, pick from existing options or type a **New category…** / **New subcategory…**, and save. Turn on **Always categorize matching transactions this way** to create a rule: new transactions whose merchant or description contains the text you give are categorized automatically as they sync, and with **Also update past matches…** on, matching past transactions you haven't edited or verified by hand are updated in the same step. The longest matching pattern wins, and a hand edit always overrides a rule. Manage, edit, or delete rules anytime from **Category rules** at the top of **Cash Flow → Transactions**; deleting a rule puts its transactions back to their original category.
 
 ## Budgets
 

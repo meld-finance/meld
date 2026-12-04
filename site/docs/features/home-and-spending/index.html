@@ -113,7 +113,7 @@
         <h1>Home, cash flow &amp; budgets</h1>
         <p class="doc-summary">Net worth, cash flow, category drill-downs, recategorize rules, and monthly budgets.</p>
         <div class="doc-meta">
-          <span class="doc-meta-pill">3 min read</span>
+          <span class="doc-meta-pill">4 min read</span>
           <a class="edit-link" href="https://github.com/meld-finance/meld/blob/main/docs/features/home-and-spending.md">View docs/features/home-and-spending.md on GitHub ↗</a>
         </div>
       </div>
@@ -142,9 +142,9 @@
 
 <ul>
 <li><strong>Home</strong> — net worth trend, Worth your attention, Coming up</li>
-<li><strong>Cash Flow → Overview</strong> — cash flow and category charts</li>
+<li><strong>Cash Flow → Overview</strong> — cash flow, side-by-side spending and income category breakdown, interactive charts, and category drill-downs</li>
 <li><strong>Cash Flow → Income</strong> — bank deposit income, taxable vs. retirement interest and dividends, and your annual gross earned baseline</li>
-<li><strong>Cash Flow → Transactions</strong> — list, credit card payment breakdown, recategorize, rules</li>
+<li><strong>Cash Flow → Transactions</strong> — search, searchable account/category/subcategory pickers, date/amount/type filters, sorting, credit card payment breakdown, recategorize, and rules</li>
 <li><strong>Cash Flow → Budgets</strong> — monthly targets per category</li>
 </ul>
 
@@ -169,7 +169,9 @@
 
 <h2 id="category-drill-down">Category drill-down<a class="heading-anchor" href="#category-drill-down" aria-label="Link to Category drill-down">#</a></h2>
 
-<p><strong>Drill into a category</strong> by tapping it on <strong>Cash Flow → Overview</strong> (Spending Breakdown, Top Movers, Where You Spend the Most): spending by subcategory and merchant against a year earlier, and the transactions behind it. Subcategories are Plaid's detailed categories (e.g. Groceries vs. Restaurants under Food and drink) unless you set your own.</p>
+<p><strong>Cash Flow → Overview</strong> includes an <strong>All categories &amp; income</strong> button at the top (and on the Total Spending tile) that jumps straight to <strong>Spending &amp; Income by Category</strong>, showing all spending categories alongside cash-flow income types for the selected period. Expand any spending category to see its subcategories, or expand any income type to see its deposit sources, and use <strong>Expand all</strong> / <strong>Collapse all</strong> to scan everything at once. Hovering over any slice or legend row in <strong>Spending Breakdown</strong> also opens a hovercard previewing that category's subcategories.</p>
+
+<p><strong>Drill into a category or subcategory</strong> by tapping a row in <strong>Spending &amp; Income by Category</strong> (or in Spending Breakdown, Top Movers, or Where You Spend the Most): spending by subcategory and merchant against a year earlier, and the transactions behind it. Tapping an expanded subcategory opens the drill-down already filtered to that subcategory. Subcategories are Plaid's detailed categories (e.g. Groceries vs. Restaurants under Food and drink) unless you set your own.</p>
 
 <h2 id="credit-card-payment-breakdown">Credit card payment breakdown<a class="heading-anchor" href="#credit-card-payment-breakdown" aria-label="Link to Credit card payment breakdown">#</a></h2>
 
@@ -177,7 +179,9 @@
 
 <h2 id="recategorize-and-rules">Recategorize and rules<a class="heading-anchor" href="#recategorize-and-rules" aria-label="Link to Recategorize and rules">#</a></h2>
 
-<p><strong>Recategorize</strong> by tapping any transaction: pick a category and subcategory, or type new ones. Turn on <strong>Always categorize matching transactions this way</strong> to create a rule: new transactions whose merchant or description contains the text you give are categorized as they sync, and optionally past matches you haven't changed by hand are updated too. The longest matching pattern wins, and a hand edit always overrides a rule. Manage rules from <strong>Cash Flow → Transactions → Rules</strong>; deleting one puts its transactions back to their original category.</p>
+<p><strong>Filter and find transactions</strong> on <strong>Cash Flow → Transactions</strong> using merchant search, searchable account, category, and subcategory pickers, date presets or custom date ranges, dollar amount ranges, outflow/inflow type filters, verification status (<code>All</code>, <code>Unverified</code>, <code>Verified</code>), and sorting by date or amount. Each row shows an inline verification badge (<code>Unverified</code> for default Plaid categories, <code>✓ Verified</code>, or <code>✓ By rule</code>).</p>
+
+<p><strong>Recategorize</strong> any transaction into Plaid's categories or your own custom categories and subcategories: tap a transaction, pick from existing options or type a <strong>New category…</strong> / <strong>New subcategory…</strong>, and save. Turn on <strong>Always categorize matching transactions this way</strong> to create a rule: new transactions whose merchant or description contains the text you give are categorized automatically as they sync, and with <strong>Also update past matches…</strong> on, matching past transactions you haven't edited or verified by hand are updated in the same step. The longest matching pattern wins, and a hand edit always overrides a rule. Manage, edit, or delete rules anytime from <strong>Category rules</strong> at the top of <strong>Cash Flow → Transactions</strong>; deleting a rule puts its transactions back to their original category.</p>
 
 <h2 id="budgets">Budgets<a class="heading-anchor" href="#budgets" aria-label="Link to Budgets">#</a></h2>
 

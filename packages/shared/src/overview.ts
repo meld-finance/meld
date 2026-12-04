@@ -50,13 +50,43 @@ export type CategorySpend = z.infer<typeof CategorySpend>;
 export const CategoryMonth = z.object({ month: Month, categories: z.array(CategorySpend) });
 export type CategoryMonth = z.infer<typeof CategoryMonth>;
 
+export const SubcategoryChange = z.object({
+  subcategory: z.string().nullable(),
+  amount: z.number(),
+  previous: z.number(),
+  count: z.number().int(),
+});
+export type SubcategoryChange = z.infer<typeof SubcategoryChange>;
+
+export const IncomeSourceChange = z.object({
+  source: z.string(),
+  amount: z.number(),
+  previous: z.number(),
+  count: z.number().int(),
+});
+export type IncomeSourceChange = z.infer<typeof IncomeSourceChange>;
+
+export const IncomeCategoryChange = z.object({
+  /** Subcategory of INCOME (e.g. INCOME_WAGES, INCOME_INTEREST_EARNED), or null when none is set. */
+  subcategory: z.string().nullable(),
+  amount: z.number(),
+  previous: z.number(),
+  count: z.number().int(),
+  /** Deposit sources (merchants/descriptions) within this income type, largest current amount first. */
+  sources: z.array(IncomeSourceChange),
+});
+export type IncomeCategoryChange = z.infer<typeof IncomeCategoryChange>;
+
 export const CategoryChange = z.object({
   category: z.string(),
   amount: z.number(),
   /** Spending in the same category over the comparison period. */
   previous: z.number(),
+  count: z.number().int(),
   /** The merchant whose spending moved the most between the two periods. */
   driver: z.object({ merchant: z.string(), amount: z.number(), previous: z.number() }).nullable(),
+  /** Subcategories with spending in either period, largest current amount first; null groups uncategorized subcategories. */
+  subcategories: z.array(SubcategoryChange),
 });
 export type CategoryChange = z.infer<typeof CategoryChange>;
 
@@ -76,6 +106,8 @@ export const CashflowPeriod = z.object({
   previousSpending: z.number(),
   /** Spending categories with spending in either period, largest current amount first. */
   categories: z.array(CategoryChange),
+  /** Cash-flow income grouped by income subcategory, largest current amount first. */
+  incomeCategories: z.array(IncomeCategoryChange),
 });
 export type CashflowPeriod = z.infer<typeof CashflowPeriod>;
 

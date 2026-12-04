@@ -463,14 +463,16 @@ function SheetTransactionRow({ transaction: t, onPress }: { transaction: Transac
   }${t.pending ? ' · Pending' : ''}`;
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [styles.txnRow, pressed && styles.pressed]}>
-      <VerifiedMark verified={t.categoryVerified} />
       <View style={styles.txnMeta}>
         <ThemedText numberOfLines={1}>{t.merchantName ?? t.name}</ThemedText>
-        <Tooltip text={meta}>
-          <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-            {meta}
-          </ThemedText>
-        </Tooltip>
+        <View style={styles.txnMetaRow}>
+          <Tooltip text={meta}>
+            <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+              {meta}
+            </ThemedText>
+          </Tooltip>
+          <VerifiedMark verified={t.categoryVerified} byRule={Boolean(t.categoryRuleId)} />
+        </View>
       </View>
       <ThemedText themeColor={inflow ? 'positive' : 'text'}>
         {inflow ? '+' : '−'}
@@ -581,6 +583,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.two + Spacing.half,
   },
   txnMeta: { flex: 1, minWidth: 0 },
+  txnMetaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two, marginTop: Spacing.half },
   separator: { height: StyleSheet.hairlineWidth },
   footer: {
     flexDirection: 'row',

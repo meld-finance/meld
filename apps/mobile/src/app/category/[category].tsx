@@ -24,11 +24,18 @@ const INCOME = 'INCOME';
 
 /** One cash-flow category over a period: where it went by subcategory and merchant, and the transactions behind it. */
 export default function CategoryScreen() {
-  const params = useLocalSearchParams<{ category: string; from: string; to: string; label?: string; comparison?: string }>();
+  const params = useLocalSearchParams<{
+    category: string;
+    from: string;
+    to: string;
+    label?: string;
+    comparison?: string;
+    subcategory?: string;
+  }>();
   const { category, from, to } = params;
   const label = params.label ?? `${formatLongDate(from)} – ${formatLongDate(to)}`;
   const comparison = params.comparison ?? 'a year earlier';
-  const [subcategory, setSubcategory] = useState<string | undefined>();
+  const [subcategory, setSubcategory] = useState<string | undefined>(params.subcategory || undefined);
   const [editing, setEditing] = useState<Transaction | null>(null);
   const detail = useCategoryDetail(category, from, to);
   const name = formatCategory(category);

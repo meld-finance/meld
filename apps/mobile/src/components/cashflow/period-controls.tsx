@@ -55,7 +55,7 @@ function DateRange({ from, to, onPrev, onNext }: { from: string; to: string; onP
     <View style={[styles.range, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
       {monthly && <Arrow icon="chevronLeft" label="Previous month" onPress={onPrev} />}
       <Icon name="calendar" size={18} themeColor="textSecondary" />
-      <ThemedText type="small">
+      <ThemedText type="small" style={styles.rangeText} numberOfLines={1}>
         {formatLongDate(from)} – {formatLongDate(to)}
       </ThemedText>
       {monthly && <Arrow icon="chevronRight" label="Next month" onPress={onNext} />}
@@ -77,16 +77,18 @@ function Arrow({ icon, label, onPress }: { icon: 'chevronLeft' | 'chevronRight';
 }
 
 const styles = StyleSheet.create({
-  controls: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.three },
+  controls: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.three, maxWidth: '100%', flexShrink: 1 },
   range: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
+    maxWidth: '100%',
     borderWidth: 1,
     borderRadius: Spacing.three,
     paddingVertical: Spacing.two + Spacing.half,
     paddingHorizontal: Spacing.three,
   },
+  rangeText: { flexShrink: 1 },
   arrow: { padding: Spacing.one },
   disabled: { opacity: 0.3 },
   pressed: { opacity: 0.7 },

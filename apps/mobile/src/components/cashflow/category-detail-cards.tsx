@@ -197,24 +197,25 @@ export function CategoryTransactionsCard({
         <View>
           {rows.map((t) => {
             const inflow = t.amount < 0;
-            const meta = `${formatDate(t.date)} · ${formatSubcategory(t.subcategory, t.category)}${
-              t.categoryRuleId ? ' · by rule' : ''
-            } · ${accountDisplayName(fromAccountRef(t))}`;
+            const sub = formatSubcategory(t.subcategory, t.category);
+            const meta = `${formatDate(t.date)} · ${sub} · ${accountDisplayName(fromAccountRef(t))}`;
             return (
               <Pressable
                 key={t.id}
                 onPress={() => onEdit(t)}
                 style={({ pressed }) => [styles.txRow, { borderColor: theme.border }, pressed && styles.pressed]}>
-                <VerifiedMark verified={t.categoryVerified} size={16} />
                 <View style={styles.grow}>
                   <ThemedText type="small" numberOfLines={1}>
                     {t.merchantName ?? t.name}
                   </ThemedText>
-                  <Tooltip text={meta}>
-                    <ThemedText type="small" themeColor="textSecondary" numberOfLines={2}>
-                      {meta}
-                    </ThemedText>
-                  </Tooltip>
+                  <View style={styles.txMetaRow}>
+                    <Tooltip text={meta}>
+                      <ThemedText type="small" themeColor="textSecondary" numberOfLines={2}>
+                        {meta}
+                      </ThemedText>
+                    </Tooltip>
+                    <VerifiedMark verified={t.categoryVerified} byRule={Boolean(t.categoryRuleId)} />
+                  </View>
                 </View>
                 <ThemedText type="small" themeColor={inflow ? 'positive' : 'text'} style={styles.numeric}>
                   {inflow ? '+' : '−'}
@@ -261,6 +262,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.two + Spacing.half,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  txMetaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two, marginTop: Spacing.half },
   pressed: { opacity: 0.6 },
   more: { alignSelf: 'center', marginTop: Spacing.three },
 });

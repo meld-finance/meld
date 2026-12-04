@@ -1,27 +1,56 @@
 import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { Tooltip } from '@/components/tooltip';
+import { Spacing } from '@/constants/theme';
+import { useAccents } from '@/hooks/use-accents';
 import { useTheme } from '@/hooks/use-theme';
 
-/** A filled check once a transaction's category is verified; an empty ring while it still needs a look. */
-export function VerifiedMark({ verified, size = 18 }: { verified: boolean; size?: number }) {
+/** Inline category verification status badge (`✓ By rule`, `✓ Verified`, or `Unverified`). */
+export function VerifiedMark({ verified, byRule = false }: { verified: boolean; byRule?: boolean }) {
   const theme = useTheme();
+  const accents = useAccents();
+
+  const label = verified ? (byRule ? '✓ By rule' : '✓ Verified') : 'Unverified';
+  const tipTitle = verified
+    ? byRule
+      ? 'Categorized and verified by a rule'
+      : 'Category verified'
+    : 'Default Plaid category (not yet verified)';
+  const tipSubtitle =
+    verified && byRule
+      ? 'Tap transaction to edit category or rule'
+      : verified
+        ? 'Tap transaction to recategorize or create a rule'
+        : 'Tap transaction to verify, recategorize, or create a rule';
+
   return (
-    <View
-      accessibilityLabel={verified ? 'Category verified' : 'Category not verified'}
-      style={[
-        styles.mark,
-        { width: size, height: size, borderRadius: size / 2 },
-        verified ? { backgroundColor: theme.positive, borderColor: theme.positive } : { borderColor: theme.textSecondary, opacity: 0.5 },
-      ]}>
-      {verified && (
-        <ThemedText style={[styles.check, { fontSize: size * 0.6, lineHeight: size * 0.75 }]}>✓</ThemedText>
-      )}
-    </View>
+    <Tooltip text={tipTitle} subtitle={tipSubtitle} onlyWhenTruncated={false}>
+      <View
+        accessibilityLabel={tipTitle}
+        style={[
+          styles.badge,
+          verified
+            ? { backgroundColor: accents.green.bg, borderColor: 'transparent' }
+            : { backgroundColor: theme.background, borderColor: theme.border },
+        ]}>
+        <ThemedText
+          type="small"
+          style={[styles.text, { color: verified ? accents.green.fg : theme.textSecondary }]}>
+          {label}
+        </ThemedText>
+      </View>
+    </Tooltip>
   );
 }
 
 const styles = StyleSheet.create({
-  mark: { borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
-  check: { color: '#ffffff', fontWeight: '700' },
+  badge: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: Spacing.one + Spacing.half,
+    paddingVertical: 1,
+    alignSelf: 'flex-start',
+  },
+  text: { fontSize: 11, lineHeight: 16, fontWeight: '600' },
 });

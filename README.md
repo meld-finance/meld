@@ -26,7 +26,8 @@ With Meld you link your accounts once and they sync automatically every few hour
 ## What it does
 
 - **Accounts & net worth.** Banks, cards, brokerages, 401(k)s, loans and mortgages through Plaid, plus your home, car and life insurance cash value, with daily net worth.
-- **Spending.** Where it went and what changed against the same period last year, drill-downs by category and merchant, custom category rules and monthly budgets. Card payments and transfers aren't counted twice.
+- **Cash flow & spending.** See where money went and what changed against the same period last year, explore spending and income side by side by expanding any category into its subcategories, inspect what went into a credit card payment, and set monthly budgets. Card payments and transfers aren't counted twice.
+- **Custom categories & rules.** Organize transactions with your own categories and subcategories alongside the bank defaults. Tap any transaction to pick or type a custom category and subcategory, then turn on **Always categorize matching transactions this way** to save a rule that categorizes matching future syncs and updates matching past transactions in one step. Hand edits always take priority, and you can edit or delete rules anytime from the Rules screen.
 - **Bills & autopay.** Meld finds your subscriptions, bills and paychecks, checks that each autopay's bank account will hold enough on the due date, and alerts you (on your phone too, with ntfy) when one won't.
 - **Cash & emergency fund.** Liquid cash across checking, savings, money market funds and T-bills, estimated APY, months of runway from your real spending, and idle-cash nudges.
 - **Investments across all your accounts.** See your overall asset allocation across multiple brokerage and retirement accounts combined, look-through sector/region/bond exposure inside funds, time-weighted returns and dividend income.
@@ -56,7 +57,7 @@ More in [docs/features.md](docs/features.md).
 
 | | Price | What it covers | Bank syncing | Where your data lives | Setup |
 | --- | --- | --- | --- | --- | --- |
-| **Meld** | **Free** | Spending, bills, investments, retirement, tax, insurance, estate, and AI over all of it | Your own Plaid keys (free for up to 10 bank logins; any number of accounts per login) | **Your computer or your server** | 🟡 Some setup: a Mac or Windows app plus a free Plaid developer account (usually approved automatically). Docker is optional |
+| **Meld** | **Free** | Spending & custom rules, bills, investments, retirement, tax, insurance, estate, and AI over all of it | Your own Plaid keys (free for up to 10 bank logins; any number of accounts per login) | **Your computer or your server** | 🟡 Some setup: a Mac or Windows app plus a free Plaid developer account (usually approved automatically). Docker is optional |
 | ***Budgeting apps*** | | | | | |
 | Monarch | $99.99/yr ($199.99 Plus) | Spending, budgets, net worth | Built in | Their servers | 🟢 Easy |
 | YNAB | $109/yr | Budgeting | Built in | Their servers | 🟢 Easy |
