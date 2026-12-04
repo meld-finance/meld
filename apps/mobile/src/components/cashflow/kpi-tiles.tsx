@@ -19,13 +19,33 @@ type Kpi = {
   lowerIsBetter?: boolean;
   /** Opens the breakdown behind the number. */
   onPress?: () => void;
+  actionLabel?: string;
 };
 
-export function KpiTiles({ period, p, onOpenIncome }: { period: CashflowPeriod; p: Period; onOpenIncome?: () => void }) {
+export function KpiTiles({
+  period,
+  p,
+  onOpenIncome,
+  onOpenSpending,
+}: {
+  period: CashflowPeriod;
+  p: Period;
+  onOpenIncome?: () => void;
+  onOpenSpending?: () => void;
+}) {
   const net = period.income - period.spending;
   const previousNet = period.previousIncome - period.previousSpending;
   const kpis: Kpi[] = [
-    { label: 'Total Spending', value: period.spending, previous: period.previousSpending, icon: 'card', accent: 'blue', lowerIsBetter: true },
+    {
+      label: 'Total Spending',
+      value: period.spending,
+      previous: period.previousSpending,
+      icon: 'card',
+      accent: 'blue',
+      lowerIsBetter: true,
+      onPress: onOpenSpending,
+      actionLabel: onOpenSpending ? 'Explore categories ↓' : undefined,
+    },
     {
       label: 'Income (Net)',
       value: period.income,
@@ -91,7 +111,7 @@ function KpiTile({ kpi, comparison }: { kpi: Kpi; comparison: string }) {
         )}
         {kpi.onPress && (
           <ThemedText type="small" themeColor="tint">
-            See breakdown →
+            {kpi.actionLabel ?? 'See breakdown →'}
           </ThemedText>
         )}
       </View>

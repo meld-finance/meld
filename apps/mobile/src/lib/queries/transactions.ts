@@ -30,7 +30,9 @@ export function useTransactions(filters: Omit<TransactionQuery, 'limit' | 'offse
     initialPageParam: 0,
     queryFn: ({ pageParam }) => {
       const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(pageParam) });
-      for (const [k, v] of Object.entries(filters)) if (v) params.set(k, String(v));
+      for (const [k, v] of Object.entries(filters)) {
+        if (v !== undefined && v !== '') params.set(k, String(v));
+      }
       return api<TransactionPage>(`/transactions?${params}`);
     },
     getNextPageParam: (last, pages) => {

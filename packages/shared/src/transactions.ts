@@ -86,25 +86,42 @@ export const CardPaymentBreakdown = z.object({
 });
 export type CardPaymentBreakdown = z.infer<typeof CardPaymentBreakdown>;
 
-export const TransactionQuery = z.object({
-  accountId: z.string().uuid().optional(),
-  search: z.string().trim().min(1).optional(),
-  category: z.string().optional(),
-  subcategory: z.string().optional(),
-  /** Only transactions that count toward cash flow (cash and card accounts, no transfers or card payments). */
-  cashflow: z.stringbool().optional(),
-  /** Only transactions whose category the user has (true) or hasn't (false) confirmed. */
-  verified: z.stringbool().optional(),
-  from: z.iso.date().optional(),
-  to: z.iso.date().optional(),
-  limit: z.coerce.number().int().min(1).max(500).default(100),
-  offset: z.coerce.number().int().min(0).default(0),
-});
+export const TransactionFlow = z.enum(['outflow', 'inflow']);
+export type TransactionFlow = z.infer<typeof TransactionFlow>;
+
+export const TransactionSort = z.enum(['date_desc', 'date_asc', 'amount_desc', 'amount_asc']);
+export type TransactionSort = z.infer<typeof TransactionSort>;
+
+export const TransactionQuery = z
+  .object({
+    accountId: z.string().uuid().optional(),
+    search: z.string().trim().min(1).optional(),
+    category: z.string().optional(),
+    subcategory: z.string().optional(),
+    /** Only transactions that count toward cash flow (cash and card accounts, no transfers or card payments). */
+    cashflow: z.stringbool().optional(),
+    /** Only transactions whose category the user has (true) or hasn't (false) confirmed. */
+    verified: z.stringbool().optional(),
+    flow: TransactionFlow.optional(),
+    minAmount: z.coerce.number().min(0).optional(),
+    maxAmount: z.coerce.number().min(0).optional(),
+    sort: TransactionSort.default('date_desc'),
+    from: z.iso.date().optional(),
+    to: z.iso.date().optional(),
+    limit: z.coerce.number().int().min(1).max(500).default(100),
+    offset: z.coerce.number().int().min(0).default(0),
+  })
+  .refine(
+    (q) => q.minAmount === undefined || q.maxAmount === undefined || q.minAmount <= q.maxAmount,
+    'minAmount must not exceed maxAmount',
+  )
+  .refine((q) => !q.from || !q.to || q.from <= q.to, 'from must not be after to');
 export type TransactionQuery = z.input<typeof TransactionQuery>;
 
 export const TransactionPage = z.object({
   transactions: z.array(Transaction),
   total: z.number().int(),
+  summary: z.object({ outflows: z.number(), inflows: z.number() }).optional(),
 });
 export type TransactionPage = z.infer<typeof TransactionPage>;
 

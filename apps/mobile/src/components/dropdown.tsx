@@ -1,5 +1,5 @@
 import { useRef, useState, type ComponentRef } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { Icon } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
@@ -23,6 +23,9 @@ type Props<T extends string> = {
   /** Show a filter box at the top of the menu for long option lists. */
   searchable?: boolean;
   searchPlaceholder?: string;
+  /** Visually highlight when a non-default filter value is active. */
+  active?: boolean;
+  minWidth?: number;
 };
 
 /** A compact select: the current choice, opening a list of options in a window-level menu. */
@@ -34,6 +37,8 @@ export function Dropdown<T extends string>({
   openUp,
   searchable,
   searchPlaceholder = 'Search…',
+  active = false,
+  minWidth = 160,
 }: Props<T>) {
   const theme = useTheme();
   const window = useWindowDimensions();
@@ -98,14 +103,17 @@ export function Dropdown<T extends string>({
         onPress={toggle}
         style={({ hovered }) => [
           styles.trigger,
-          { backgroundColor: theme.backgroundElement, borderColor: hovered || open ? theme.tint : theme.border },
+          { minWidth },
+          active
+            ? { backgroundColor: theme.backgroundSelected, borderColor: theme.tint }
+            : { backgroundColor: theme.backgroundElement, borderColor: hovered || open ? theme.tint : theme.border },
         ]}>
         <Tooltip text={current?.label} style={styles.label}>
-          <ThemedText type="small" numberOfLines={1}>
+          <ThemedText type={active ? 'smallBold' : 'small'} themeColor={active ? 'tint' : 'text'} numberOfLines={1}>
             {current?.label}
           </ThemedText>
         </Tooltip>
-        <Icon name="chevronDown" size={16} themeColor="textSecondary" />
+        <Icon name="chevronDown" size={16} themeColor={active ? 'tint' : 'textSecondary'} />
       </Pressable>
       <Modal transparent visible={open} onRequestClose={close} animationType="none">
         <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel="Close menu" />
@@ -118,6 +126,7 @@ export function Dropdown<T extends string>({
                   onChangeText={setQuery}
                   placeholder={searchPlaceholder}
                   placeholderTextColor={theme.textSecondary}
+                  autoFocus={Platform.OS === 'web'}
                   autoCapitalize="none"
                   autoCorrect={false}
                   style={[styles.searchInput, { color: theme.text, backgroundColor: theme.background }]}
@@ -168,7 +177,6 @@ const styles = StyleSheet.create({
     borderRadius: Spacing.two,
     paddingVertical: Spacing.one + Spacing.half,
     paddingHorizontal: Spacing.three,
-    minWidth: 160,
   },
   label: { flex: 1, minWidth: 0 },
   menu: {

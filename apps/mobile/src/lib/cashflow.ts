@@ -1,8 +1,6 @@
 import type { CashflowPeriod, CategoryChange } from '@meld/shared';
 import { router } from 'expo-router';
 
-import type { IconName } from '@/components/icon';
-import type { Accent } from '@/constants/theme';
 import { formatCategory, formatMonth, formatWholeCurrency, today } from '@/lib/format';
 
 export { today };
@@ -132,88 +130,4 @@ export function moverNote(change: CategoryChange): string {
   if (d.previous === 0) return `New: ${d.merchant} (${sign}${formatWholeCurrency(Math.abs(delta))})`;
   if (d.amount === 0) return `No ${d.merchant} this period (${sign}${formatWholeCurrency(Math.abs(delta))})`;
   return `Mostly ${d.merchant} (${sign}${formatWholeCurrency(Math.abs(delta))})`;
-}
-
-/** Everyday spending that's easiest to trim. */
-const DISCRETIONARY = ['FOOD_AND_DRINK', 'ENTERTAINMENT', 'GENERAL_MERCHANDISE', 'PERSONAL_CARE', 'TRAVEL'];
-
-export type Insight = {
-  key: string;
-  icon: IconName;
-  accent: Accent;
-  title: string;
-  body: string;
-  /** Opens the assistant with this question. */
-  question: string;
-};
-
-/** Plain-arithmetic takeaways from the period's numbers; the assistant goes deeper on each. */
-export function cashflowInsights(period: CashflowPeriod, p: Period): Insight[] {
-  const insights: Insight[] = [];
-  const vs = `vs. ${p.comparison}`;
-
-  const totalPct = percentChange(period.spending, period.previousSpending);
-  if (totalPct !== null && Math.abs(totalPct) >= 1) {
-    const down = totalPct < 0;
-    const diff = formatWholeCurrency(Math.abs(period.spending - period.previousSpending));
-    insights.push({
-      key: 'total',
-      icon: down ? 'arrowDownRight' : 'arrowUpRight',
-      accent: down ? 'green' : 'orange',
-      title: `Your total spending is ${down ? 'down' : 'up'} ${formatPercent(totalPct)}`,
-      body: `You’re spending ${diff} ${down ? 'less' : 'more'} than ${p.comparison}.${down ? ' Great progress!' : ''}`,
-      question: `Why is my spending ${down ? 'down' : 'up'} ${formatPercent(totalPct)} for ${p.label} compared with ${p.comparison}?`,
-    });
-  }
-
-  const largest = period.categories[0];
-  if (largest && largest.amount > 0 && period.spending > 0) {
-    const name = formatCategory(largest.category);
-    const share = Math.round((largest.amount / period.spending) * 100);
-    const pct = percentChange(largest.amount, largest.previous);
-    const trend = pct === null || Math.abs(pct) < 1 ? '' : `, ${pct > 0 ? 'up' : 'down'} ${formatPercent(pct)} ${vs}`;
-    insights.push({
-      key: 'largest',
-      icon: 'pie',
-      accent: 'blue',
-      title: `${name} is your largest expense`,
-      body: `At ${share}% of total spending${trend}.`,
-      question: `How could I lower my ${name.toLowerCase()} spending?`,
-    });
-  }
-
-  const rising = [...period.categories]
-    .filter((c) => c.previous > 0 && c.amount > c.previous && c.category !== largest?.category)
-    .sort((a, b) => b.amount - b.previous - (a.amount - a.previous))[0];
-  if (rising) {
-    const name = formatCategory(rising.category);
-    const pct = percentChange(rising.amount, rising.previous)!;
-    const driver = rising.driver && rising.driver.amount > rising.driver.previous ? `, mostly ${rising.driver.merchant}` : '';
-    insights.push({
-      key: 'rising',
-      icon: 'arrowUpRight',
-      accent: 'purple',
-      title: `${name} costs increased`,
-      body: `Up ${formatPercent(pct)} (${formatWholeCurrency(rising.amount - rising.previous)}) ${vs}${driver}.`,
-      question: `What’s causing my ${name.toLowerCase()} spending to go up?`,
-    });
-  }
-
-  const discretionary = period.categories.filter((c) => DISCRETIONARY.includes(c.category) && c.amount > 0);
-  const months = Math.max((Date.parse(p.to) - Date.parse(p.from)) / 86_400_000 + 1, 1) / 30.44;
-  const monthlyTrim = (discretionary.reduce((s, c) => s + c.amount, 0) * 0.1) / months;
-  if (monthlyTrim >= 10) {
-    const amount = formatWholeCurrency(Math.round(monthlyTrim / 10) * 10);
-    const names = discretionary.map((c) => formatCategory(c.category).toLowerCase()).join(', ');
-    insights.push({
-      key: 'save',
-      icon: 'wallet',
-      accent: 'green',
-      title: `You could save ~${amount}/month`,
-      body: `Trimming discretionary spending (${names}) by 10% would free up about ${amount} a month.`,
-      question: 'Where can I cut back on discretionary spending without changing my lifestyle much?',
-    });
-  }
-
-  return insights;
 }

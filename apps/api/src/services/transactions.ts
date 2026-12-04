@@ -8,9 +8,10 @@ import {
   type LinkedCardPayment,
   type Transaction,
   type TransactionPage,
+  type TransactionSort,
 } from '@meld/shared';
 import type { z } from 'zod';
-import { and, count, desc, eq, gte, ilike, inArray, lt, lte, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, ilike, inArray, lt, lte, or, sql, type SQL } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { accounts, autopayLinks, institutions, liabilities, transactions } from '../db/schema';
 import {
@@ -21,6 +22,7 @@ import {
   summarizeBreakdown,
   type PaymentTxnLike,
 } from '../lib/card-payment-breakdown';
+import { round2 } from '../lib/format';
 import { HttpError } from '../lib/http';
 import type { CardStatement } from '../lib/recurring';
 
@@ -56,7 +58,10 @@ export function escapeLike(s: string) {
 }
 
 type TransactionFilters = Partial<
-  Pick<z.output<typeof TransactionQuery>, 'accountId' | 'from' | 'to' | 'category' | 'subcategory' | 'cashflow' | 'verified' | 'search'>
+  Pick<
+    z.output<typeof TransactionQuery>,
+    'accountId' | 'from' | 'to' | 'category' | 'subcategory' | 'cashflow' | 'verified' | 'search' | 'flow' | 'minAmount' | 'maxAmount'
+  >
 >;
 
 /** Filters shared by listing and aggregation; hidden accounts are always excluded. */
@@ -70,6 +75,9 @@ function transactionFilters(q: TransactionFilters) {
     q.subcategory ? eq(effectiveSubcategory, q.subcategory) : undefined,
     q.cashflow ? countsTowardCashflow : undefined,
     q.verified !== undefined ? eq(transactions.categoryVerified, q.verified) : undefined,
+    q.flow === 'outflow' ? gt(transactions.amount, 0) : q.flow === 'inflow' ? lt(transactions.amount, 0) : undefined,
+    q.minAmount !== undefined ? sql`abs(${transactions.amount}) >= ${q.minAmount}` : undefined,
+    q.maxAmount !== undefined ? sql`abs(${transactions.amount}) <= ${q.maxAmount}` : undefined,
     q.search
       ? or(
           ilike(transactions.name, `%${escapeLike(q.search)}%`),
@@ -177,8 +185,26 @@ async function resolveLinkedCardPayments(db: Db, bankPayments: PaymentTxnLike[])
   });
 }
 
+function transactionOrder(sort: TransactionSort = 'date_desc') {
+  const absAmount = sql`abs(${transactions.amount})`;
+  switch (sort) {
+    case 'date_asc':
+      return [asc(transactions.date), asc(transactions.createdAt), asc(transactions.id)];
+    case 'amount_desc':
+      return [desc(absAmount), desc(transactions.date), desc(transactions.id)];
+    case 'amount_asc':
+      return [asc(absAmount), desc(transactions.date), desc(transactions.id)];
+    case 'date_desc':
+    default:
+      return [desc(transactions.date), desc(transactions.createdAt), desc(transactions.id)];
+  }
+}
+
 /** Expects parsed input (limit and offset defaulted). */
-export async function queryTransactions(db: Db, q: z.output<typeof TransactionQuery>): Promise<TransactionPage> {
+export async function queryTransactions(
+  db: Db,
+  q: Omit<z.output<typeof TransactionQuery>, 'sort'> & { sort?: TransactionSort },
+): Promise<TransactionPage> {
   const where = transactionFilters(q);
   const [rows, [totalRow]] = await Promise.all([
     db
@@ -192,10 +218,18 @@ export async function queryTransactions(db: Db, q: z.output<typeof TransactionQu
       .innerJoin(accounts, eq(accounts.id, transactions.accountId))
       .leftJoin(institutions, eq(institutions.id, accounts.institutionId))
       .where(where)
-      .orderBy(desc(transactions.date), desc(transactions.createdAt), desc(transactions.id))
+      .orderBy(...transactionOrder(q.sort))
       .limit(q.limit)
       .offset(q.offset),
-    db.select({ total: count() }).from(transactions).innerJoin(accounts, eq(accounts.id, transactions.accountId)).where(where),
+    db
+      .select({
+        total: count(),
+        outflows: sql<number>`coalesce(sum(${transactions.amount}) filter (where ${transactions.amount} > 0), 0)::float8`,
+        inflows: sql<number>`coalesce(-sum(${transactions.amount}) filter (where ${transactions.amount} < 0), 0)::float8`,
+      })
+      .from(transactions)
+      .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+      .where(where),
   ]);
 
   const candidates = rows.filter((r) => r.accountType === 'depository' && isBankPaymentOutflow(r));
@@ -204,6 +238,10 @@ export async function queryTransactions(db: Db, q: z.output<typeof TransactionQu
   return {
     transactions: rows.map(({ accountType: _t, ...rest }) => toTransactionDto(rest, matches.get(rest.id) ?? null)),
     total: totalRow?.total ?? 0,
+    summary: {
+      outflows: round2(totalRow?.outflows ?? 0),
+      inflows: round2(totalRow?.inflows ?? 0),
+    },
   };
 }
 
