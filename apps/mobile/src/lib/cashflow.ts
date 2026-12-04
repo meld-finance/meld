@@ -39,11 +39,18 @@ export function periodFor(mode: PeriodMode, month: string, now = today()): Perio
   };
 }
 
-/** Opens a category's drill-down for the period. */
-export function openCategory(category: string, p: Period) {
+/** Opens a category's drill-down for the period, optionally pre-filtered to a subcategory. */
+export function openCategory(category: string, p: Period, subcategory?: string) {
   router.push({
     pathname: '/category/[category]',
-    params: { category, from: p.from, to: p.to, label: p.label, comparison: p.comparison },
+    params: {
+      category,
+      from: p.from,
+      to: p.to,
+      label: p.label,
+      comparison: p.comparison,
+      ...(subcategory ? { subcategory } : {}),
+    },
   });
 }
 
@@ -63,6 +70,14 @@ export function formatPercent(pct: number): string {
   const abs = Math.abs(pct);
   if (abs >= 1000) return '>999%';
   return `${abs < 10 && abs > 0 ? abs.toFixed(1).replace(/\.0$/, '') : Math.round(abs)}%`;
+}
+
+/** Share of a total formatted as a compact percentage (e.g. `14%`, `<1%`, `0%`). */
+export function formatSharePct(amount: number, total: number): string {
+  if (total <= 0 || amount <= 0) return '0%';
+  const pct = (amount / total) * 100;
+  if (pct < 0.5) return '<1%';
+  return `${Math.round(pct)}%`;
 }
 
 /** Categories that get their own color; the rest fold into "Other". */

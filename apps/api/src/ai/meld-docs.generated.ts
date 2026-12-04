@@ -1014,7 +1014,7 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "doc": "features/home-and-spending",
     "docTitle": "Home, spending & budgets",
     "heading": "Where to find it",
-    "content": "- **Home** — net worth trend, Worth your attention, Coming up\n- **Cash Flow → Overview** — cash flow and category charts\n- **Cash Flow → Income** — bank deposit income, taxable vs. retirement interest and dividends, and your annual gross earned baseline\n- **Cash Flow → Transactions** — list, credit card payment breakdown, recategorize, rules\n- **Cash Flow → Budgets** — monthly targets per category"
+    "content": "- **Home** — net worth trend, Worth your attention, Coming up\n- **Cash Flow → Overview** — cash flow, side-by-side spending and income category breakdown, and charts\n- **Cash Flow → Income** — bank deposit income, taxable vs. retirement interest and dividends, and your annual gross earned baseline\n- **Cash Flow → Transactions** — list, credit card payment breakdown, recategorize, rules\n- **Cash Flow → Budgets** — monthly targets per category"
   },
   {
     "id": "features/home-and-spending#net-worth",
@@ -1042,7 +1042,7 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "doc": "features/home-and-spending",
     "docTitle": "Home, spending & budgets",
     "heading": "Category drill-down",
-    "content": "**Drill into a category** by tapping it on **Cash Flow → Overview** (Spending Breakdown, Top Movers, Where You Spend the Most): spending by subcategory and merchant against a year earlier, and the transactions behind it. Subcategories are Plaid's detailed categories (e.g. Groceries vs. Restaurants under Food and drink) unless you set your own."
+    "content": "**Cash Flow → Overview** includes a **Spending & Income by Category** view showing all spending categories alongside cash-flow income types for the selected period. Expand any spending category to see its subcategories, or expand any income type to see its deposit sources, and use **Expand all** / **Collapse all** to scan everything at once.\n\n**Drill into a category or subcategory** by tapping a row in **Spending & Income by Category** (or in Spending Breakdown, Top Movers, or Where You Spend the Most): spending by subcategory and merchant against a year earlier, and the transactions behind it. Tapping an expanded subcategory opens the drill-down already filtered to that subcategory. Subcategories are Plaid's detailed categories (e.g. Groceries vs. Restaurants under Food and drink) unless you set your own."
   },
   {
     "id": "features/home-and-spending#credit-card-payment-breakdown",
@@ -1056,7 +1056,7 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "doc": "features/home-and-spending",
     "docTitle": "Home, spending & budgets",
     "heading": "Recategorize and rules",
-    "content": "**Recategorize** by tapping any transaction: pick a category and subcategory, or type new ones. Turn on **Always categorize matching transactions this way** to create a rule: new transactions whose merchant or description contains the text you give are categorized as they sync, and optionally past matches you haven't changed by hand are updated too. The longest matching pattern wins, and a hand edit always overrides a rule. Manage rules from **Cash Flow → Transactions → Rules**; deleting one puts its transactions back to their original category."
+    "content": "**Recategorize** any transaction into Plaid's categories or your own custom categories and subcategories: tap a transaction, pick from existing options or type a **New category…** / **New subcategory…**, and save. Turn on **Always categorize matching transactions this way** to create a rule: new transactions whose merchant or description contains the text you give are categorized automatically as they sync, and with **Also update past matches…** on, matching past transactions you haven't edited or verified by hand are updated in the same step. The longest matching pattern wins, and a hand edit always overrides a rule. Manage, edit, or delete rules anytime from **Cash Flow → Transactions → Rules**; deleting a rule puts its transactions back to their original category."
   },
   {
     "id": "features/home-and-spending#budgets",

@@ -137,9 +137,139 @@ describe.skipIf(!testDatabaseUrl)('overview queries (Postgres)', () => {
       category: 'FOOD_AND_DRINK',
       amount: 80,
       previous: 40,
+      count: 2,
       driver: { merchant: 'FOOD_AND_DRINK', amount: 80, previous: 0 },
+      subcategories: [{ subcategory: null, amount: 80, previous: 40, count: 2 }],
     });
-    expect(period.categories.find((c) => c.category === 'TRAVEL')).toMatchObject({ amount: 0, previous: 500 });
+    expect(period.categories.find((c) => c.category === 'TRAVEL')).toMatchObject({ amount: 0, previous: 500, count: 0 });
+    expect(period.incomeCategories).toEqual([
+      {
+        subcategory: null,
+        amount: 3000,
+        previous: 2500,
+        count: 1,
+        sources: [
+          { source: 'INCOME', amount: 3000, previous: 0, count: 1 },
+          { source: 'Paycheck', amount: 0, previous: 2500, count: 0 },
+        ],
+      },
+    ]);
+  });
+
+  it('breaks down cash flow period spending subcategories and income categories with sources', async () => {
+    const [card] = await ctx.db.select({ id: accounts.id }).from(accounts).where(eq(accounts.name, 'Card'));
+    const [checking] = await ctx.db.select({ id: accounts.id }).from(accounts).where(eq(accounts.name, 'Checking'));
+    const [joint] = await ctx.db
+      .insert(accounts)
+      .values({ source: 'manual', name: 'Joint Checking', type: 'depository', currentBalance: 2000, ownershipPercent: 50 })
+      .returning({ id: accounts.id });
+
+    await ctx.db.insert(transactions).values([
+      {
+        accountId: card!.id,
+        date: '2026-10-11',
+        amount: 140,
+        name: 'SAFEWAY #12',
+        merchantName: 'Safeway',
+        plaidCategoryPrimary: 'FOOD_AND_DRINK',
+        plaidCategoryDetailed: 'FOOD_AND_DRINK_GROCERIES',
+      },
+      {
+        accountId: card!.id,
+        date: '2026-10-12',
+        amount: 55,
+        name: 'TAQUERIA',
+        merchantName: 'Taqueria',
+        plaidCategoryPrimary: 'FOOD_AND_DRINK',
+        plaidCategoryDetailed: 'FOOD_AND_DRINK_RESTAURANT',
+      },
+      {
+        accountId: joint!.id,
+        date: '2026-10-13',
+        amount: 200,
+        name: 'LOCAL BIKE',
+        merchantName: 'Local Bike',
+        plaidCategoryPrimary: 'GENERAL_MERCHANDISE',
+        plaidCategoryDetailed: 'GENERAL_MERCHANDISE_SPORTING_GOODS',
+        category: 'Hobbies',
+        subcategory: 'Cycling',
+      },
+      {
+        accountId: checking!.id,
+        date: '2026-10-14',
+        amount: -2500,
+        name: 'ACME PAYROLL',
+        merchantName: 'Acme Corp',
+        plaidCategoryPrimary: 'INCOME',
+        plaidCategoryDetailed: 'INCOME_WAGES',
+      },
+      {
+        accountId: joint!.id,
+        date: '2026-10-15',
+        amount: -100,
+        name: 'SAVINGS INTEREST',
+        plaidCategoryPrimary: 'INCOME',
+        plaidCategoryDetailed: 'INCOME_INTEREST_EARNED',
+      },
+      {
+        accountId: checking!.id,
+        date: '2026-10-15',
+        amount: -400,
+        name: 'FREELANCE CLIENT',
+        plaidCategoryPrimary: 'INCOME',
+        plaidCategoryDetailed: 'INCOME_OTHER_INCOME',
+        category: 'INCOME',
+        subcategory: 'Side gig',
+      },
+    ]);
+
+    const period = await getCashflowPeriod(ctx.db, '2026-10-11', '2026-10-15');
+    expect(period.spending).toBe(295);
+    expect(period.income).toBe(2950);
+    expect(period.categories).toEqual([
+      {
+        category: 'FOOD_AND_DRINK',
+        amount: 195,
+        previous: 0,
+        count: 2,
+        driver: { merchant: 'Safeway', amount: 140, previous: 0 },
+        subcategories: [
+          { subcategory: 'FOOD_AND_DRINK_GROCERIES', amount: 140, previous: 0, count: 1 },
+          { subcategory: 'FOOD_AND_DRINK_RESTAURANT', amount: 55, previous: 0, count: 1 },
+        ],
+      },
+      {
+        category: 'Hobbies',
+        amount: 100,
+        previous: 0,
+        count: 1,
+        driver: { merchant: 'Local Bike', amount: 100, previous: 0 },
+        subcategories: [{ subcategory: 'Cycling', amount: 100, previous: 0, count: 1 }],
+      },
+    ]);
+    expect(period.incomeCategories).toEqual([
+      {
+        subcategory: 'INCOME_WAGES',
+        amount: 2500,
+        previous: 0,
+        count: 1,
+        sources: [{ source: 'Acme Corp', amount: 2500, previous: 0, count: 1 }],
+      },
+      {
+        subcategory: 'Side gig',
+        amount: 400,
+        previous: 0,
+        count: 1,
+        sources: [{ source: 'FREELANCE CLIENT', amount: 400, previous: 0, count: 1 }],
+      },
+      {
+        subcategory: 'INCOME_INTEREST_EARNED',
+        amount: 50,
+        previous: 0,
+        count: 1,
+        sources: [{ source: 'SAVINGS INTEREST', amount: 50, previous: 0, count: 1 }],
+      },
+    ]);
   });
 
   it('drills into a category by subcategory and merchant', async () => {

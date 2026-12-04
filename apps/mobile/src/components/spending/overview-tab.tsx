@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { RefreshControl, StyleSheet, View } from 'react-native';
 
 import { Card } from '@/components/card';
+import { CategoryExplorer } from '@/components/cashflow/category-explorer';
 import { InsightsPanel, QuickQuestions } from '@/components/cashflow/insights-panel';
 import { KpiTiles } from '@/components/cashflow/kpi-tiles';
 import { PeriodControls } from '@/components/cashflow/period-controls';
@@ -134,26 +135,47 @@ export function OverviewTab({ header, onOpenIncome }: { header: ReactNode; onOpe
           />
         )}
       </View>
+    </>
+  );
 
+  const explorer =
+    !period.isPending && !period.isError && data ? (
+      <CategoryExplorer
+        period={data}
+        p={p}
+        slots={slots}
+        width={width}
+        onSelectCategory={(category, sub) => openCategory(category, p, sub)}
+        onOpenIncome={onOpenIncome}
+      />
+    ) : null;
+
+  const footnote =
+    !period.isPending && !period.isError ? (
       <ThemedText type="small" themeColor="textSecondary">
         Cash and credit card accounts only; transfers and card payments are excluded. Income reflects net deposits hitting your accounts (after taxes and payroll deductions).
       </ThemedText>
-    </>
-  );
+    ) : null;
 
   return (
     <Screen wide refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
       {header}
       {controls}
       {sidePanel ? (
-        <View style={styles.split}>
-          <View style={styles.main}>{dashboard}</View>
-          {side}
-        </View>
+        <>
+          <View style={styles.split}>
+            <View style={styles.main}>{dashboard}</View>
+            {side}
+          </View>
+          {explorer}
+          {footnote}
+        </>
       ) : (
         <>
           {dashboard}
+          {explorer}
           {side}
+          {footnote}
         </>
       )}
     </Screen>
