@@ -3,20 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Home, spending &amp; budgets — Meld Docs</title>
-<meta name="description" content="Net worth, cash flow, category drill-downs, recategorize rules, and monthly budgets.">
+<title>Home, cash flow &amp; budgets — Meld Docs</title>
+<meta name="description" content="Net worth, cash flow, side-by-side category explorer, transaction filters, custom rules, and monthly budgets.">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Meld Docs">
 <meta property="og:url" content="https://meld-finance.github.io/meld/docs/features/home-and-spending/">
-<meta property="og:title" content="Home, spending &amp; budgets — Meld Docs">
-<meta property="og:description" content="Net worth, cash flow, category drill-downs, recategorize rules, and monthly budgets.">
+<meta property="og:title" content="Home, cash flow &amp; budgets — Meld Docs">
+<meta property="og:description" content="Net worth, cash flow, side-by-side category explorer, transaction filters, custom rules, and monthly budgets.">
 <meta property="og:image" content="https://meld-finance.github.io/meld/social-preview.png">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta property="og:image:alt" content="Meld — Your whole financial picture. No subscription, no cloud.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Home, spending &amp; budgets — Meld Docs">
-<meta name="twitter:description" content="Net worth, cash flow, category drill-downs, recategorize rules, and monthly budgets.">
+<meta name="twitter:title" content="Home, cash flow &amp; budgets — Meld Docs">
+<meta name="twitter:description" content="Net worth, cash flow, side-by-side category explorer, transaction filters, custom rules, and monthly budgets.">
 <meta name="twitter:image" content="https://meld-finance.github.io/meld/social-preview.png">
 <meta name="theme-color" content="#1a7fe6">
 <link rel="icon" type="image/svg+xml" href="../../../logo.svg">
@@ -71,7 +71,7 @@
         <li><a class="nav-link" href="../../features/">Overview</a></li>
         <li><a class="nav-link nested" href="../../features/demo/">Demo data &amp; tour</a></li>
         <li><a class="nav-link nested" href="../../features/accounts/">Linking accounts</a></li>
-        <li><a class="nav-link nested active" href="../../features/home-and-spending/" aria-current="page">Home, spending &amp; budgets</a></li>
+        <li><a class="nav-link nested active" href="../../features/home-and-spending/" aria-current="page">Home, cash flow &amp; budgets</a></li>
         <li><a class="nav-link nested" href="../../features/recurring-and-alerts/">Recurring, autopay &amp; alerts</a></li>
         <li><a class="nav-link nested" href="../../features/cash/">Cash &amp; emergency fund</a></li>
         <li><a class="nav-link nested" href="../../features/investments/">Investments &amp; loans</a></li>
@@ -108,12 +108,12 @@
           <span class="sep" aria-hidden="true">/</span>
           <a href="../../features/">Overview</a>
           <span class="sep" aria-hidden="true">/</span>
-          <span aria-current="page">Home, spending &amp; budgets</span>
+          <span aria-current="page">Home, cash flow &amp; budgets</span>
         </nav>
         <h1>Home, cash flow &amp; budgets</h1>
-        <p class="doc-summary">Net worth, cash flow, category drill-downs, recategorize rules, and monthly budgets.</p>
+        <p class="doc-summary">Net worth, cash flow, side-by-side category explorer, transaction filters, custom rules, and monthly budgets.</p>
         <div class="doc-meta">
-          <span class="doc-meta-pill">4 min read</span>
+          <span class="doc-meta-pill">5 min read</span>
           <a class="edit-link" href="https://github.com/meld-finance/meld/blob/main/docs/features/home-and-spending.md">View docs/features/home-and-spending.md on GitHub ↗</a>
         </div>
       </div>
@@ -136,7 +136,7 @@
 
 <p><a class="doc-figure" href="../../images/features/home.png" target="_blank" rel="noopener"><img src="../../images/features/home.png" alt="Home with net worth and tasks" loading="lazy"></a></p>
 
-<p><a class="doc-figure" href="../../images/features/spending.png" target="_blank" rel="noopener"><img src="../../images/features/spending.png" alt="Spending overview with category breakdown" loading="lazy"></a></p>
+<p><a class="doc-figure" href="../../images/features/spending.png" target="_blank" rel="noopener"><img src="../../images/features/spending.png" alt="Cash Flow overview with spending and income totals, monthly chart, interactive category breakdown, and top movers" loading="lazy"></a></p>
 
 <h2 id="where-to-find-it">Where to find it<a class="heading-anchor" href="#where-to-find-it" aria-label="Link to Where to find it">#</a></h2>
 
@@ -173,15 +173,19 @@
 
 <p><strong>Drill into a category or subcategory</strong> by tapping a row in <strong>Spending &amp; Income by Category</strong> (or in Spending Breakdown, Top Movers, or Where You Spend the Most): spending by subcategory and merchant against a year earlier, and the transactions behind it. Tapping an expanded subcategory opens the drill-down already filtered to that subcategory. Subcategories are Plaid's detailed categories (e.g. Groceries vs. Restaurants under Food and drink) unless you set your own.</p>
 
+<p><a class="doc-figure" href="../../images/features/spending-categories.png" target="_blank" rel="noopener"><img src="../../images/features/spending-categories.png" alt="Spending &amp; Income by Category with expandable spending subcategories alongside income sources" loading="lazy"></a></p>
+
 <h2 id="credit-card-payment-breakdown">Credit card payment breakdown<a class="heading-anchor" href="#credit-card-payment-breakdown" aria-label="Link to Credit card payment breakdown">#</a></h2>
 
 <p><strong>Inspect what went into a credit card payment</strong> directly from <strong>Cash Flow → Transactions</strong> without losing your place in your checking account. Payments matched to a linked credit card show a badge (<code>Paid &lt;card&gt; · View charges</code>). Tap the payment row to expand an inline peek showing the billing cycle dates, whether the card's net activity matches the payment amount, top spending categories, and the biggest charges. Tap <strong>View all charges</strong> to open a dedicated sheet sorted largest-first—with instant search, category filters, date-window adjustments (<code>−1 wk</code> / <code>+1 wk</code> or custom dates), and inline recategorization—then close it to return right where you were in checking.</p>
 
 <h2 id="recategorize-and-rules">Recategorize and rules<a class="heading-anchor" href="#recategorize-and-rules" aria-label="Link to Recategorize and rules">#</a></h2>
 
-<p><strong>Filter and find transactions</strong> on <strong>Cash Flow → Transactions</strong> using merchant search, searchable account, category, and subcategory pickers, date presets or custom date ranges, dollar amount ranges, outflow/inflow type filters, verification status (<code>All</code>, <code>Unverified</code>, <code>Verified</code>), and sorting by date or amount. Each row shows an inline verification badge (<code>Unverified</code> for default Plaid categories, <code>✓ Verified</code>, or <code>✓ By rule</code>).</p>
+<p><a class="doc-figure" href="../../images/features/transactions.png" target="_blank" rel="noopener"><img src="../../images/features/transactions.png" alt="Transactions tab with Recategorize &amp; rules banner, searchable filters, sorting, inline verification badges, and matched credit card payment" loading="lazy"></a></p>
 
-<p><strong>Recategorize</strong> any transaction into Plaid's categories or your own custom categories and subcategories: tap a transaction, pick from existing options or type a <strong>New category…</strong> / <strong>New subcategory…</strong>, and save. Turn on <strong>Always categorize matching transactions this way</strong> to create a rule: new transactions whose merchant or description contains the text you give are categorized automatically as they sync, and with <strong>Also update past matches…</strong> on, matching past transactions you haven't edited or verified by hand are updated in the same step. The longest matching pattern wins, and a hand edit always overrides a rule. Manage, edit, or delete rules anytime from <strong>Category rules</strong> at the top of <strong>Cash Flow → Transactions</strong>; deleting a rule puts its transactions back to their original category.</p>
+<p><strong>Filter and find transactions</strong> on <strong>Cash Flow → Transactions</strong> using merchant/description search, searchable <strong>Account</strong>, <strong>Category</strong>, and contextual <strong>Subcategory</strong> pickers, <strong>Date</strong> presets (<code>Last 30 days</code>, <code>Last 90 days</code>, <code>This month</code>, <code>Last month</code>, <code>YTD</code>, prior year, or custom <code>YYYY-MM-DD</code> ranges), <strong>Outflows / Inflows</strong> type filtering, <strong>Amount</strong> presets (<code>Under $25</code>, <code>$25 – $100</code>, <code>$100 – $500</code>, <code>$500+</code>) or custom dollar bounds, <strong>Clear filters</strong>, live filtered counts and outflow/inflow totals, verification status chips (<code>All</code>, <code>Unverified</code>, <code>Verified</code>), and sorting by date or amount. Each row shows an inline verification badge (<code>Unverified</code> for default Plaid categories, <code>✓ Verified</code>, or <code>✓ By rule</code>).</p>
+
+<p><strong>Recategorize</strong> any transaction into Plaid's categories or your own custom categories and subcategories: tap a transaction, pick from existing options or type a <strong>New category…</strong> / <strong>New subcategory…</strong>, and save. Turn on <strong>Always categorize matching transactions this way</strong> to create a rule: new transactions whose merchant or description contains the text you give are categorized automatically as they sync, and with <strong>Also update past matches…</strong> on, matching past transactions you haven't edited or verified by hand are updated in the same step. The longest matching pattern wins, and a hand edit always overrides a rule. The <strong>Recategorize &amp; rules</strong> banner at the top of <strong>Cash Flow → Transactions</strong> gives quick access to <strong>Category rules</strong>, where you can edit or delete rules anytime; deleting a rule puts its transactions back to their original category.</p>
 
 <h2 id="budgets">Budgets<a class="heading-anchor" href="#budgets" aria-label="Link to Budgets">#</a></h2>
 

@@ -1,7 +1,7 @@
 // Captures 2x Retina PNG screenshots of Meld into site/images/ (and updates matching
 // docs/images/features/ screenshots), keeps width/height attributes in site/index.html in sync,
-// and validates image resolution. Uses freshly seeded demo data (meld_demo) for investments.png
-// and tax*.png, and Plaid's sandbox database (meld_sandbox) for the remaining shots.
+// and validates image resolution. Uses freshly seeded demo data (meld_demo) for investments.png,
+// spending*.png, transactions.png, and tax*.png, and Plaid's sandbox database (meld_sandbox) for the remaining shots.
 //
 // Usage:
 //   npm run site:screenshots                 # export web app, launch isolated API(s), capture & check
@@ -27,6 +27,8 @@ const MIN_WIDTHS = {
   'ask.png': 1200,
   'recurring.png': 1800,
   'spending.png': 1800,
+  'spending-categories.png': 1800,
+  'transactions.png': 1800,
   'accounts.png': 1800,
   'cash.png': 1600,
   'investments.png': 1600,
@@ -39,7 +41,15 @@ const MIN_WIDTHS = {
   'phone-settings.png': 900,
   'mobile-home.png': 700,
 };
-const DEMO_SHOTS = new Set(['investments.png', 'tax.png', 'tax-breakdown.png', 'tax-actions.png']);
+const DEMO_SHOTS = new Set([
+  'investments.png',
+  'spending.png',
+  'spending-categories.png',
+  'transactions.png',
+  'tax.png',
+  'tax-breakdown.png',
+  'tax-actions.png',
+]);
 const SITE_ONLY_SHOTS = new Set(['phone-settings.png', 'mobile-home.png']);
 
 const args = process.argv.slice(2);
@@ -74,6 +84,7 @@ async function main() {
   const needsSandbox = selectedNames.some((n) => !DEMO_SHOTS.has(n));
   const needsDemo = selectedNames.some((n) => DEMO_SHOTS.has(n));
   const needsChat = selectedNames.includes('ask.png');
+  const needsDemoChecking = selectedNames.includes('transactions.png');
 
   const tmp = mkdtempSync(join(tmpdir(), 'meld-screenshots-'));
   let sandboxApiProc = null;
@@ -139,9 +150,16 @@ async function main() {
     if (needsSandbox) await assertSandboxData(sandboxUrl);
     if (needsDemo) await assertDemoData(demoUrl);
     const chatSessionId = needsChat ? await findChatSessionId(sandboxUrl) : 'unused';
+    const demoCheckingId = needsDemoChecking ? await findDemoCheckingAccountId(demoUrl) : 'unused';
 
     console.log('▸ Capturing 2x Retina screenshots');
-    const captured = await captureAll({ sandbox: sandboxUrl, demo: demoUrl }, chatSessionId, join(tmp, 'chrome-profile'), onlySet);
+    const captured = await captureAll(
+      { sandbox: sandboxUrl, demo: demoUrl },
+      chatSessionId,
+      demoCheckingId,
+      join(tmp, 'chrome-profile'),
+      onlySet,
+    );
     syncHtmlDimensions(captured);
     checkScreenshots();
     console.log('\nReminder: run `npm run site:dev` and inspect callout pins on http://127.0.0.1:8000 if page layouts changed.');
@@ -267,6 +285,17 @@ async function findChatSessionId(baseUrl) {
     throw new Error('No saved Ask Meld chat session found in sandbox database for ask.png.');
   }
   return sessions[0].id;
+}
+
+async function findDemoCheckingAccountId(baseUrl) {
+  const res = await fetch(`${baseUrl}/api/accounts`);
+  if (!res.ok) throw new Error(`GET ${baseUrl}/api/accounts failed with ${res.status}`);
+  const accounts = await res.json();
+  const checking = Array.isArray(accounts) ? accounts.find((a) => a.name === 'Everyday Checking') : null;
+  if (!checking?.id) {
+    throw new Error('No "Everyday Checking" account found in demo database for transactions.png.');
+  }
+  return checking.id;
 }
 
 function findFreePort() {
@@ -452,7 +481,7 @@ function browserHelpers() {
 })()`;
 }
 
-async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
+async function captureAll(urls, chatSessionId, demoCheckingId, profileDir, onlySet = null) {
   const cdp = await launchCdp(profileDir);
   const results = [];
   try {
@@ -516,15 +545,118 @@ async function captureAll(urls, chatSessionId, profileDir, onlySet = null) {
         name: 'spending.png',
         path: '/spending',
         width: 1520,
-        height: 1400,
+        height: 2200,
         expectSvg: true,
-        extraMs: 600,
-        prepare: (h) => {
+        extraMs: 700,
+        prepare: async (h) => {
+          for (let i = 0; i < 25; i++) {
+            const items = h.texts();
+            if (
+              items.some((x) => x.text === 'Total Spending') &&
+              items.some((x) => x.text === 'Top Movers') &&
+              items.some((x) => x.text === 'Where You Spend the Most') &&
+              items.some((x) => x.text === 'Spending & Income by Category')
+            ) {
+              break;
+            }
+            await h.sleep(150);
+          }
           const items = h.texts();
-          const totalSpending = items.find((i) => i.text.includes('Total Spending'));
+          const overviewTab = items.find((i) => i.el.closest('[role="tab"]')?.textContent?.trim() === 'Overview');
+          const tablist = overviewTab?.el.closest('[role="tablist"]') || overviewTab?.el.parentElement;
+          const tabBottom = tablist ? Math.round(tablist.getBoundingClientRect().bottom) : 0;
+          const jumpItem = items.find((i) => i.text === 'All categories & income');
+          const jumpBtn = jumpItem ? jumpItem.el.closest('[role="button"]') || jumpItem.el : null;
+          const controlsRow = jumpBtn?.parentElement ?? null;
+          const controlsTop = controlsRow ? controlsRow.getBoundingClientRect().top : items.find((i) => i.text === 'Total Spending').r.top - 72;
+          const moversHead = items.find((i) => i.text === 'Top Movers');
+          const topCatsHead = items.find((i) => i.text === 'Where You Spend the Most');
+          const moversCard = h.findCard(moversHead.el, 300, true);
+          const topCatsCard = h.findCard(topCatsHead.el, 300, true);
+          const explorerHead = items.find((i) => i.text === 'Spending & Income by Category');
+          const yStart = Math.max(tabBottom + 6, Math.round(controlsTop) - 12);
+          const cardsBottom = Math.max(moversCard.getBoundingClientRect().bottom, topCatsCard.getBoundingClientRect().bottom);
+          const yEnd = Math.round(Math.min(cardsBottom + 18, explorerHead.r.top - 10));
+          return { x: 248, y: yStart, width: 1272, height: yEnd - yStart };
+        },
+      },
+      {
+        name: 'spending-categories.png',
+        path: '/spending',
+        width: 1520,
+        height: 2800,
+        expectSvg: false,
+        extraMs: 700,
+        prepare: async (h) => {
+          for (let i = 0; i < 25; i++) {
+            const items = h.texts();
+            if (items.some((x) => x.text === 'Spending & Income by Category') && items.some((x) => x.text === 'Expand all')) {
+              break;
+            }
+            await h.sleep(150);
+          }
+          const initial = h.texts();
+          const explorerTop = initial.find((i) => i.text === 'Spending & Income by Category').r.top;
+          const foodRow = initial.find((i) => i.text === 'Food and drink' && i.r.top > explorerTop);
+          if (foodRow) (foodRow.el.closest('[role="button"]') || foodRow.el).click();
+          const wagesRow = initial.find((i) => i.text === 'Wages' && i.r.top > explorerTop);
+          if (wagesRow) (wagesRow.el.closest('[role="button"]') || wagesRow.el).click();
+          await h.sleep(250);
+
+          const items = h.texts();
+          const moversHead = items.find((i) => i.text === 'Top Movers');
+          const topCatsHead = items.find((i) => i.text === 'Where You Spend the Most');
+          const upperBottom = Math.max(
+            moversHead ? h.findCard(moversHead.el, 300, true).getBoundingClientRect().bottom : 0,
+            topCatsHead ? h.findCard(topCatsHead.el, 300, true).getBoundingClientRect().bottom : 0,
+          );
+          const heading = items.find((i) => i.text === 'Spending & Income by Category');
+          const spendingHead = items.find((i) => i.text === 'Spending' && i.r.top > heading.r.top);
+          const incomeHead = items.find((i) => i.text === 'Income' && i.r.top > heading.r.top);
+          const spendingCard = h.findCard(spendingHead.el, 350, true);
+          const incomeCard = h.findCard(incomeHead.el, 350, true);
           const footnote = items.find((i) => i.text.includes('Cash and credit card accounts only'));
-          const yStart = Math.max(0, Math.round(totalSpending.r.top) - 42);
-          const yEnd = Math.round(footnote ? footnote.r.top - 16 : yStart + 1079);
+          const yStart = Math.max(Math.round(upperBottom) + 8, Math.round(heading.r.top) - 16);
+          const cardsBottom = Math.max(spendingCard.getBoundingClientRect().bottom, incomeCard.getBoundingClientRect().bottom);
+          const yEnd = Math.round(Math.min(cardsBottom + 18, footnote ? footnote.r.top - 8 : 9999));
+          return { x: 248, y: yStart, width: 1272, height: yEnd - yStart };
+        },
+      },
+      {
+        name: 'transactions.png',
+        path: `/spending?tab=transactions&accountId=${encodeURIComponent(demoCheckingId)}`,
+        width: 1520,
+        height: 1500,
+        expectSvg: false,
+        extraMs: 700,
+        prepare: async (h) => {
+          for (let i = 0; i < 30; i++) {
+            const items = h.texts();
+            if (
+              items.some((x) => x.text === 'Recategorize & rules') &&
+              items.some((x) => x.el.textContent?.includes('Paid ') && x.el.textContent?.includes('Rewards Visa'))
+            ) {
+              break;
+            }
+            await h.sleep(150);
+          }
+          await h.sleep(150);
+          const items = h.texts();
+          const txnsTab = items.find((i) => i.el.closest('[role="tab"]')?.textContent?.trim() === 'Transactions');
+          const tablist = txnsTab?.el.closest('[role="tablist"]') || txnsTab?.el.parentElement;
+          const tabBottom = tablist ? Math.round(tablist.getBoundingClientRect().bottom) : 0;
+          const bannerHead = items.find((i) => i.text === 'Recategorize & rules');
+          const bannerCard = h.findCard(bannerHead.el, 600, true);
+          const paidBadge = items.find((i) => i.el.textContent?.includes('Paid ') && i.el.textContent?.includes('Rewards Visa'));
+          if (!paidBadge) throw new Error('Could not find Paid Rewards Visa pill on transactions tab');
+          let rowBox = paidBadge.el;
+          while (rowBox.parentElement && rowBox.parentElement.getBoundingClientRect().height < 220) {
+            rowBox = rowBox.parentElement;
+          }
+          const nextRowText = items.find((i) => i.r.top > paidBadge.r.bottom + 14);
+          const yStart = Math.max(tabBottom + 6, Math.round(bannerCard.getBoundingClientRect().top) - 14);
+          const rowBottom = Math.round(rowBox.getBoundingClientRect().bottom);
+          const yEnd = nextRowText ? Math.min(rowBottom + 4, Math.round(nextRowText.r.top) - 8) : rowBottom + 6;
           return { x: 248, y: yStart, width: 1272, height: yEnd - yStart };
         },
       },

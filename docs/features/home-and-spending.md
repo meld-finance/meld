@@ -6,7 +6,7 @@ Net worth on Home, cash flow, income and category breakdowns on Cash Flow, and m
 
 ![Home with net worth and tasks](../images/features/home.png)
 
-![Spending overview with category breakdown](../images/features/spending.png)
+![Cash Flow overview with spending and income totals, monthly chart, interactive category breakdown, and top movers](../images/features/spending.png)
 
 ## Where to find it
 
@@ -39,15 +39,19 @@ Net worth on Home, cash flow, income and category breakdowns on Cash Flow, and m
 
 **Drill into a category or subcategory** by tapping a row in **Spending & Income by Category** (or in Spending Breakdown, Top Movers, or Where You Spend the Most): spending by subcategory and merchant against a year earlier, and the transactions behind it. Tapping an expanded subcategory opens the drill-down already filtered to that subcategory. Subcategories are Plaid's detailed categories (e.g. Groceries vs. Restaurants under Food and drink) unless you set your own.
 
+![Spending & Income by Category with expandable spending subcategories alongside income sources](../images/features/spending-categories.png)
+
 ## Credit card payment breakdown
 
 **Inspect what went into a credit card payment** directly from **Cash Flow → Transactions** without losing your place in your checking account. Payments matched to a linked credit card show a badge (`Paid <card> · View charges`). Tap the payment row to expand an inline peek showing the billing cycle dates, whether the card's net activity matches the payment amount, top spending categories, and the biggest charges. Tap **View all charges** to open a dedicated sheet sorted largest-first—with instant search, category filters, date-window adjustments (`−1 wk` / `+1 wk` or custom dates), and inline recategorization—then close it to return right where you were in checking.
 
 ## Recategorize and rules
 
-**Filter and find transactions** on **Cash Flow → Transactions** using merchant search, searchable account, category, and subcategory pickers, date presets or custom date ranges, dollar amount ranges, outflow/inflow type filters, verification status (`All`, `Unverified`, `Verified`), and sorting by date or amount. Each row shows an inline verification badge (`Unverified` for default Plaid categories, `✓ Verified`, or `✓ By rule`).
+![Transactions tab with Recategorize & rules banner, searchable filters, sorting, inline verification badges, and matched credit card payment](../images/features/transactions.png)
 
-**Recategorize** any transaction into Plaid's categories or your own custom categories and subcategories: tap a transaction, pick from existing options or type a **New category…** / **New subcategory…**, and save. Turn on **Always categorize matching transactions this way** to create a rule: new transactions whose merchant or description contains the text you give are categorized automatically as they sync, and with **Also update past matches…** on, matching past transactions you haven't edited or verified by hand are updated in the same step. The longest matching pattern wins, and a hand edit always overrides a rule. Manage, edit, or delete rules anytime from **Category rules** at the top of **Cash Flow → Transactions**; deleting a rule puts its transactions back to their original category.
+**Filter and find transactions** on **Cash Flow → Transactions** using merchant/description search, searchable **Account**, **Category**, and contextual **Subcategory** pickers, **Date** presets (`Last 30 days`, `Last 90 days`, `This month`, `Last month`, `YTD`, prior year, or custom `YYYY-MM-DD` ranges), **Outflows / Inflows** type filtering, **Amount** presets (`Under $25`, `$25 – $100`, `$100 – $500`, `$500+`) or custom dollar bounds, **Clear filters**, live filtered counts and outflow/inflow totals, verification status chips (`All`, `Unverified`, `Verified`), and sorting by date or amount. Each row shows an inline verification badge (`Unverified` for default Plaid categories, `✓ Verified`, or `✓ By rule`).
+
+**Recategorize** any transaction into Plaid's categories or your own custom categories and subcategories: tap a transaction, pick from existing options or type a **New category…** / **New subcategory…**, and save. Turn on **Always categorize matching transactions this way** to create a rule: new transactions whose merchant or description contains the text you give are categorized automatically as they sync, and with **Also update past matches…** on, matching past transactions you haven't edited or verified by hand are updated in the same step. The longest matching pattern wins, and a hand edit always overrides a rule. The **Recategorize & rules** banner at the top of **Cash Flow → Transactions** gives quick access to **Category rules**, where you can edit or delete rules anytime; deleting a rule puts its transactions back to their original category.
 
 ## Budgets
 

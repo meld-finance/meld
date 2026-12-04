@@ -89,8 +89,8 @@ export const DOC_GROUPS = [
       {
         slug: 'features/home-and-spending',
         sourcePath: 'docs/features/home-and-spending.md',
-        title: 'Home, spending & budgets',
-        description: 'Net worth, cash flow, category drill-downs, recategorize rules, and monthly budgets.',
+        title: 'Home, cash flow & budgets',
+        description: 'Net worth, cash flow, side-by-side category explorer, transaction filters, custom rules, and monthly budgets.',
         icon: 'home',
       },
       {

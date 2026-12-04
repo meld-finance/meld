@@ -248,8 +248,8 @@ export const MELD_DOC_GUIDES: readonly MeldDocGuide[] = [
   },
   {
     "slug": "features/home-and-spending",
-    "title": "Home, spending & budgets",
-    "description": "Net worth, cash flow, category drill-downs, recategorize rules, and monthly budgets.",
+    "title": "Home, cash flow & budgets",
+    "description": "Net worth, cash flow, side-by-side category explorer, transaction filters, custom rules, and monthly budgets.",
     "sourcePath": "docs/features/home-and-spending.md",
     "sections": [
       {
@@ -1005,70 +1005,70 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
   {
     "id": "features/home-and-spending#overview",
     "doc": "features/home-and-spending",
-    "docTitle": "Home, spending & budgets",
+    "docTitle": "Home, cash flow & budgets",
     "heading": "Overview",
     "content": "Net worth on Home, cash flow, income and category breakdowns on Cash Flow, and monthly budget targets."
   },
   {
     "id": "features/home-and-spending#where-to-find-it",
     "doc": "features/home-and-spending",
-    "docTitle": "Home, spending & budgets",
+    "docTitle": "Home, cash flow & budgets",
     "heading": "Where to find it",
     "content": "- **Home** — net worth trend, Worth your attention, Coming up\n- **Cash Flow → Overview** — cash flow, side-by-side spending and income category breakdown, interactive charts, and category drill-downs\n- **Cash Flow → Income** — bank deposit income, taxable vs. retirement interest and dividends, and your annual gross earned baseline\n- **Cash Flow → Transactions** — search, searchable account/category/subcategory pickers, date/amount/type filters, sorting, credit card payment breakdown, recategorize, and rules\n- **Cash Flow → Budgets** — monthly targets per category"
   },
   {
     "id": "features/home-and-spending#net-worth",
     "doc": "features/home-and-spending",
-    "docTitle": "Home, spending & budgets",
+    "docTitle": "Home, cash flow & budgets",
     "heading": "Net worth",
     "content": "**Net worth** = linked balances + manual assets (home, vehicles; add them on the Accounts tab) + life insurance cash surrender value − credit, loan and mortgage balances. Meld records one snapshot per day (after each sync and every 6 hours), so the trend line starts after the second day."
   },
   {
     "id": "features/home-and-spending#cash-flow",
     "doc": "features/home-and-spending",
-    "docTitle": "Home, spending & budgets",
+    "docTitle": "Home, cash flow & budgets",
     "heading": "Cash flow",
     "content": "**Cash flow** counts cash and credit card accounts only. Transfers between your accounts and credit card payments are excluded, so card purchases aren't double counted. **Income (Net)** reflects money hitting your accounts categorized `INCOME` (net take-home pay after taxes and payroll deductions); spending is everything else, net of refunds. Recategorize a transaction (or edit its subcategory, such as `INCOME_CONTRACTOR` vs. `INCOME_SALARY`) to change where it counts."
   },
   {
     "id": "features/home-and-spending#income",
     "doc": "features/home-and-spending",
-    "docTitle": "Home, spending & budgets",
+    "docTitle": "Home, cash flow & budgets",
     "heading": "Income",
     "content": "**Cash Flow → Income** brings together all sources of income over the selected period without blending spendable cash flow with retirement-account compounding:\n\n- **Cash flow deposits:** Net `INCOME` deposits hitting checking and savings accounts, broken down by type (`Salary`, `Contractor`, `Interest earned`, etc.), by source, and as a filterable transaction list you can tap to recategorize (for example, moving a brokerage cash transfer tagged as `Contractor` to `Transfer in`).\n- **Interest & investment income (Taxable vs. Retirement):** Groups bank interest, brokerage cash-sweep and money-market settlement fund payouts (such as `SPAXX` or `VMFXX`), bond interest, and stock or fund dividends by account and tax treatment (**Taxable** vs. **Retirement & tax-advantaged**), showing paid-out cash vs. reinvested payouts. Bank interest is counted in **Cash flow income (Net)** and itemized here alongside brokerage interest so all interest is visible in one place.\n- **Annual gross earned income (baseline):** Compares your pre-tax W-2 and self-employment baseline (for you and your partner) alongside detected net paychecks and explains why bank take-home deposits differ from pre-tax pay used by **Plan → Tax**, **Plan → Retirement** (Social Security and bridge pay), and **Ask Meld**.\n- **Stock sales & realized capital gains:** Proceeds from selling stock are not counted as Cash Flow or dividend income; taxable realized gains are estimated from trade history in **Plan → Tax** and included in **Accounts → Investments → Performance**."
   },
   {
     "id": "features/home-and-spending#category-drill-down",
     "doc": "features/home-and-spending",
-    "docTitle": "Home, spending & budgets",
+    "docTitle": "Home, cash flow & budgets",
     "heading": "Category drill-down",
     "content": "**Cash Flow → Overview** includes an **All categories & income** button at the top (and on the Total Spending tile) that jumps straight to **Spending & Income by Category**, showing all spending categories alongside cash-flow income types for the selected period. Expand any spending category to see its subcategories, or expand any income type to see its deposit sources, and use **Expand all** / **Collapse all** to scan everything at once. Hovering over any slice or legend row in **Spending Breakdown** also opens a hovercard previewing that category's subcategories.\n\n**Drill into a category or subcategory** by tapping a row in **Spending & Income by Category** (or in Spending Breakdown, Top Movers, or Where You Spend the Most): spending by subcategory and merchant against a year earlier, and the transactions behind it. Tapping an expanded subcategory opens the drill-down already filtered to that subcategory. Subcategories are Plaid's detailed categories (e.g. Groceries vs. Restaurants under Food and drink) unless you set your own."
   },
   {
     "id": "features/home-and-spending#credit-card-payment-breakdown",
     "doc": "features/home-and-spending",
-    "docTitle": "Home, spending & budgets",
+    "docTitle": "Home, cash flow & budgets",
     "heading": "Credit card payment breakdown",
     "content": "**Inspect what went into a credit card payment** directly from **Cash Flow → Transactions** without losing your place in your checking account. Payments matched to a linked credit card show a badge (`Paid <card> · View charges`). Tap the payment row to expand an inline peek showing the billing cycle dates, whether the card's net activity matches the payment amount, top spending categories, and the biggest charges. Tap **View all charges** to open a dedicated sheet sorted largest-first—with instant search, category filters, date-window adjustments (`−1 wk` / `+1 wk` or custom dates), and inline recategorization—then close it to return right where you were in checking."
   },
   {
     "id": "features/home-and-spending#recategorize-and-rules",
     "doc": "features/home-and-spending",
-    "docTitle": "Home, spending & budgets",
+    "docTitle": "Home, cash flow & budgets",
     "heading": "Recategorize and rules",
-    "content": "**Filter and find transactions** on **Cash Flow → Transactions** using merchant search, searchable account, category, and subcategory pickers, date presets or custom date ranges, dollar amount ranges, outflow/inflow type filters, verification status (`All`, `Unverified`, `Verified`), and sorting by date or amount. Each row shows an inline verification badge (`Unverified` for default Plaid categories, `✓ Verified`, or `✓ By rule`).\n\n**Recategorize** any transaction into Plaid's categories or your own custom categories and subcategories: tap a transaction, pick from existing options or type a **New category…** / **New subcategory…**, and save. Turn on **Always categorize matching transactions this way** to create a rule: new transactions whose merchant or description contains the text you give are categorized automatically as they sync, and with **Also update past matches…** on, matching past transactions you haven't edited or verified by hand are updated in the same step. The longest matching pattern wins, and a hand edit always overrides a rule. Manage, edit, or delete rules anytime from **Category rules** at the top of **Cash Flow → Transactions**; deleting a rule puts its transactions back to their original category."
+    "content": "**Filter and find transactions** on **Cash Flow → Transactions** using merchant/description search, searchable **Account**, **Category**, and contextual **Subcategory** pickers, **Date** presets (`Last 30 days`, `Last 90 days`, `This month`, `Last month`, `YTD`, prior year, or custom `YYYY-MM-DD` ranges), **Outflows / Inflows** type filtering, **Amount** presets (`Under $25`, `$25 – $100`, `$100 – $500`, `$500+`) or custom dollar bounds, **Clear filters**, live filtered counts and outflow/inflow totals, verification status chips (`All`, `Unverified`, `Verified`), and sorting by date or amount. Each row shows an inline verification badge (`Unverified` for default Plaid categories, `✓ Verified`, or `✓ By rule`).\n\n**Recategorize** any transaction into Plaid's categories or your own custom categories and subcategories: tap a transaction, pick from existing options or type a **New category…** / **New subcategory…**, and save. Turn on **Always categorize matching transactions this way** to create a rule: new transactions whose merchant or description contains the text you give are categorized automatically as they sync, and with **Also update past matches…** on, matching past transactions you haven't edited or verified by hand are updated in the same step. The longest matching pattern wins, and a hand edit always overrides a rule. The **Recategorize & rules** banner at the top of **Cash Flow → Transactions** gives quick access to **Category rules**, where you can edit or delete rules anytime; deleting a rule puts its transactions back to their original category."
   },
   {
     "id": "features/home-and-spending#budgets",
     "doc": "features/home-and-spending",
-    "docTitle": "Home, spending & budgets",
+    "docTitle": "Home, cash flow & budgets",
     "heading": "Budgets",
     "content": "**Budgets** are monthly targets per category, set under **Cash Flow → Budgets**."
   },
   {
     "id": "features/home-and-spending#related",
     "doc": "features/home-and-spending",
-    "docTitle": "Home, spending & budgets",
+    "docTitle": "Home, cash flow & budgets",
     "heading": "Related",
     "content": "- [Recurring, autopay & alerts](recurring-and-alerts.md)\n- [Cash & emergency fund](cash.md) — spending feeds the emergency-fund target"
   },

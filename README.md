@@ -26,8 +26,8 @@ With Meld you link your accounts once and they sync automatically every few hour
 ## What it does
 
 - **Accounts & net worth.** Banks, cards, brokerages, 401(k)s, loans and mortgages through Plaid, plus your home, car and life insurance cash value, with daily net worth.
-- **Cash flow & spending.** See where money went and what changed against the same period last year, explore spending and income side by side by expanding any category into its subcategories, inspect what went into a credit card payment, and set monthly budgets. Card payments and transfers aren't counted twice.
-- **Custom categories & rules.** Organize transactions with your own categories and subcategories alongside the bank defaults. Tap any transaction to pick or type a custom category and subcategory, then turn on **Always categorize matching transactions this way** to save a rule that categorizes matching future syncs and updates matching past transactions in one step. Hand edits always take priority, and you can edit or delete rules anytime from the Rules screen.
+- **Cash flow & spending.** See where money went and what changed against the same period last year, explore spending and income side by side by expanding any category into its subcategories, search and filter transactions by account, category, subcategory, date, amount, or inflow/outflow type, inspect what went into a credit card payment, and set monthly budgets. Card payments and transfers aren't counted twice.
+- **Custom categories & rules.** Organize transactions with your own categories and subcategories alongside the bank defaults. Tap any transaction to pick or type a custom category and subcategory, then turn on **Always categorize matching transactions this way** to save a rule that categorizes matching future syncs and updates matching past transactions in one step. Hand edits always take priority, and you can edit or delete rules anytime from **Category rules** at the top of Transactions.
 - **Bills & autopay.** Meld finds your subscriptions, bills and paychecks, checks that each autopay's bank account will hold enough on the due date, and alerts you (on your phone too, with ntfy) when one won't.
 - **Cash & emergency fund.** Liquid cash across checking, savings, money market funds and T-bills, estimated APY, months of runway from your real spending, and idle-cash nudges.
 - **Investments across all your accounts.** See your overall asset allocation across multiple brokerage and retirement accounts combined, look-through sector/region/bond exposure inside funds, time-weighted returns and dividend income.
@@ -39,7 +39,7 @@ With Meld you link your accounts once and they sync automatically every few hour
 <table>
   <tr>
     <td width="50%"><img src="site/images/accounts.png" alt="Accounts and net worth across banks, cards, investments, loans and property"></td>
-    <td width="50%"><img src="site/images/spending.png" alt="Spending overview against last year, with insights"></td>
+    <td width="50%"><img src="site/images/spending.png" alt="Cash Flow overview with spending and income totals against last year, monthly spending chart, interactive category breakdown, and top movers"></td>
   </tr>
   <tr>
     <td><img src="site/images/recurring.png" alt="Recurring: subscriptions, bills, and autopays checked as Covered"></td>
