@@ -84,8 +84,36 @@ describe('estimateTax', () => {
 
   it('adds net investment income tax and additional Medicare tax over the thresholds', () => {
     const e = estimateTax(inputs({ wagesGross: 250_000, qualifiedDividends: 20_000 }));
+    expect(e.federal.niitTaxed).toBe(20_000);
     expect(e.federal.netInvestmentIncomeTax).toBe(760);
     expect(e.federal.additionalMedicareTax).toBe(450);
+
+    // MAGI-over-threshold cap: large gains push MAGI past $250K MFJ, so only the excess over $250K is taxed.
+    const magiCapped = estimateTax(
+      inputs({
+        filingStatus: 'married_joint',
+        wagesGross: 82_895,
+        qualifiedDividends: 10_000,
+        shortTermGains: 31_000,
+        longTermGains: 510_182,
+      }),
+    );
+    expect(magiCapped.federal.agi).toBe(634_077);
+    expect(magiCapped.federal.niitTaxed).toBe(384_077);
+    expect(magiCapped.federal.netInvestmentIncomeTax).toBe(Math.round(384_077 * 0.038 * 100) / 100);
+
+    // Investment-income cap: high W-2 wages well past $250K with smaller investment income caps NIIT at investment income.
+    const invCapped = estimateTax(
+      inputs({
+        filingStatus: 'married_joint',
+        wagesGross: 400_000,
+        interest: 3_500,
+        ordinaryDividends: 1_500,
+      }),
+    );
+    expect(invCapped.federal.agi).toBe(405_000);
+    expect(invCapped.federal.niitTaxed).toBe(5_000);
+    expect(invCapped.federal.netInvestmentIncomeTax).toBe(190);
   });
 
   it('nets losses against gains and caps the rest at $3,000 ($1,500 MFS), tracking ST-first carryforwards', () => {
@@ -387,6 +415,7 @@ describe('estimateTax', () => {
     expect(e.federal.zeroRateGainRoom).toBe(0);
     expect(e.federal.fifteenRateGainRoom).toBe(613_700 - e.federal.taxableIncome);
     expect(e.federal.niitThreshold).toBe(250_000);
+    expect(e.federal.niitTaxed).toBe(0);
     expect(e.federal.niitRoom).toBe(250_000 - e.federal.agi);
     expect(e.federal.capitalGainsBrackets.map((b) => [b.rate, b.taxed])).toEqual([
       [0, 98_900 - e.federal.ordinaryIncome],

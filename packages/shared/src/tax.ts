@@ -137,6 +137,8 @@ export const FederalTax = z.object({
   ordinaryTax: z.number(),
   capitalGainsTax: z.number(),
   netInvestmentIncomeTax: z.number(),
+  /** Investment income subject to the 3.8% NIIT: min(net investment income, max(0, MAGI - niitThreshold)). */
+  niitTaxed: z.number(),
   additionalMedicareTax: z.number(),
   selfEmploymentTax: z.number(),
   childTaxCredit: z.number(),
