@@ -1389,6 +1389,21 @@ function FederalBracketChart({
         (b, i) => i < 2 || b.taxed > 0 || (baseFed.capitalGainsBrackets[i]?.taxed ?? 0) > 0,
       );
 
+  const niitTaxedOf = (f: FederalTax) =>
+    typeof f.niitTaxed === 'number'
+      ? f.niitTaxed
+      : f.netInvestmentIncomeTax > 0
+        ? Math.round(f.netInvestmentIncomeTax / 0.038)
+        : 0;
+  const baseNiitTaxed = niitTaxedOf(baseFed);
+  const simNiitTaxed = niitTaxedOf(simFed);
+  const showNiitRow =
+    showAll ||
+    simFed.netInvestmentIncomeTax > 0 ||
+    baseFed.netInvestmentIncomeTax > 0 ||
+    simFed.niitRoom === 0 ||
+    niitTaxable < axisMax;
+
   const toggleHover = (info: HoverInfo) => {
     setHovered((prev) => (prev?.key === info.key ? null : info));
   };
@@ -1859,7 +1874,7 @@ function FederalBracketChart({
 
         <View style={[styles.breakdownBox, styles.breakdownCol, { borderColor: theme.border }]}>
           <TableHeader
-            title="LTCG & qual. dividends"
+            title={showNiitRow ? 'LTCG, qual. div. & NIIT' : 'LTCG & qual. dividends'}
             isSimulating={isSimulating}
             narrowMobile={narrowMobile}
           />
@@ -1867,7 +1882,7 @@ function FederalBracketChart({
             const baseTaxed = baseFed.capitalGainsBrackets[i]?.taxed ?? 0;
             const current = Math.abs(b.rate - simFed.capitalGainsBracketRate) < 1e-6;
             const changed = isSimulating && Math.round(b.taxed) !== Math.round(baseTaxed);
-            const tierLabel = b.upTo === null ? `over ${compact(b.from)}` : `up to ${compact(b.upTo)}`;
+            const tierLabel = b.upTo === null ? `over ${compact(b.from)}` : `${compact(b.from)}–${compact(b.upTo)}`;
             return (
               <ComparisonRow
                 key={`fed-cg-${b.rate}`}
@@ -1886,6 +1901,34 @@ function FederalBracketChart({
               />
             );
           })}
+          {showNiitRow && (
+            <>
+              <ComparisonRow
+                rateLabel="+3.8%"
+                rangeLabel={`NIIT · over ${compact(simFed.niitThreshold)} MAGI`}
+                currentAmount={baseNiitTaxed}
+                currentTax={baseFed.netInvestmentIncomeTax}
+                simAmount={simNiitTaxed}
+                simTax={simFed.netInvestmentIncomeTax}
+                isCurrentBracket={simFed.netInvestmentIncomeTax > 0}
+                isSimulating={isSimulating}
+                changed={
+                  isSimulating &&
+                  (Math.round(simNiitTaxed) !== Math.round(baseNiitTaxed) ||
+                    Math.round(simFed.netInvestmentIncomeTax) !== Math.round(baseFed.netInvestmentIncomeTax))
+                }
+                highlightColor={accents.orange.fg}
+                changeColor={accents.orange.fg}
+                narrowMobile={narrowMobile}
+                strongTopBorder
+              />
+              <ThemedText type="small" themeColor="textSecondary" style={[styles.niitTableNote, { borderTopColor: theme.border }]}>
+                NIIT stacks on investment income (gains, dividends, interest) above {compact(simFed.niitThreshold)} MAGI
+                {niitTaxable > 0 ? ` (~${compact(niitTaxable)} taxable here)` : ''}, adding 3.8% on top of LTCG tiers (
+                {niitTaxable <= zeroUpTo ? '0% → 3.8%, ' : ''}15% → 18.8%, 20% → 23.8%).
+              </ThemedText>
+            </>
+          )}
         </View>
       </View>
 
@@ -2543,6 +2586,7 @@ function ComparisonRow({
   highlightColor,
   changeColor,
   narrowMobile,
+  strongTopBorder,
 }: {
   rateLabel: string;
   rangeLabel: string;
@@ -2556,17 +2600,18 @@ function ComparisonRow({
   highlightColor: string;
   changeColor: string;
   narrowMobile: boolean;
+  strongTopBorder?: boolean;
 }) {
   const theme = useTheme();
   return (
-    <View style={[styles.sliceRow, { borderTopColor: theme.border }]}>
+    <View style={[styles.sliceRow, strongTopBorder && styles.sliceRowStrongTop, { borderTopColor: theme.border }]}>
       <View style={styles.sliceLeft}>
         <ThemedText
           type={isCurrentBracket ? 'smallBold' : 'small'}
           style={[styles.rateBadge, isCurrentBracket && { color: highlightColor }]}>
           {rateLabel}
         </ThemedText>
-        <ThemedText type="small" themeColor="textSecondary" numberOfLines={narrowMobile ? undefined : 1}>
+        <ThemedText type="small" themeColor="textSecondary" numberOfLines={narrowMobile ? undefined : 2}>
           {rangeLabel}
         </ThemedText>
       </View>
@@ -2962,8 +3007,18 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.one + 2,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
+  sliceRowStrongTop: {
+    borderTopWidth: 1,
+  },
   sliceLeft: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: Spacing.two, rowGap: 0, flexShrink: 1, minWidth: 0 },
-  rateBadge: { minWidth: 38, fontVariant: ['tabular-nums'] },
+  rateBadge: { minWidth: 44, fontVariant: ['tabular-nums'] },
+  niitTableNote: {
+    fontSize: 12,
+    lineHeight: 17,
+    paddingTop: Spacing.one + 2,
+    paddingBottom: 2,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
   sliceRight: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, flexShrink: 0 },
   sliceRightStacked: { flexDirection: 'column', alignItems: 'flex-end', gap: 0 },
   taxCol: { minWidth: 68, textAlign: 'right', fontVariant: ['tabular-nums'] },

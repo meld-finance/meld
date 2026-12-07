@@ -243,7 +243,8 @@ export function estimateTax(inputs: TaxInputs): TaxEstimate {
   const investmentIncome =
     inputs.interest + inputs.ordinaryDividends + inputs.qualifiedDividends + Math.max(0, capital.st + capital.lt);
   const niitThreshold = t.niitThreshold[status];
-  const netInvestmentIncomeTax = 0.038 * Math.min(investmentIncome, Math.max(0, agi - niitThreshold));
+  const niitTaxed = Math.min(investmentIncome, Math.max(0, agi - niitThreshold));
+  const netInvestmentIncomeTax = 0.038 * niitTaxed;
   const medicareWages = totalW2Gross;
   const additionalMedicareTax = 0.009 * Math.max(0, medicareWages + seEarnings - t.additionalMedicareThreshold[status]);
 
@@ -277,6 +278,7 @@ export function estimateTax(inputs: TaxInputs): TaxEstimate {
     ordinaryTax: round2(ordinaryTax),
     capitalGainsTax: round2(capitalGainsTax),
     netInvestmentIncomeTax: round2(netInvestmentIncomeTax),
+    niitTaxed: round2(niitTaxed),
     additionalMedicareTax: round2(additionalMedicareTax),
     selfEmploymentTax: round2(selfEmploymentTax),
     childTaxCredit: round2(childTaxCredit),
