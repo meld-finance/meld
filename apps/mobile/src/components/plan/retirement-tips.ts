@@ -72,6 +72,18 @@ export const TIPS = {
     title: 'Ways to adjust your plan',
     body: 'Each option shows a single change that reaches your target on its own—or, if you have room to spare, how far you could stretch while staying on target.\n\nYou can also combine smaller changes across saving, retirement age and spending. Tapping “Try it” previews the change without saving.',
   },
+  modelCompare: {
+    title: 'Compare models',
+    body: 'Evaluates your current scenario under four lenses: the classic 4% rule of thumb, Simple (full cash flow with no retirement tax), Detailed (with your current tax & withdrawal settings), and Detailed (best tax strategy—ranked for survival, penalty avoidance, and lowest lifetime tax).\n\nThe dashed line shows your steady-return Projected savings at retirement. Target basis adjusts the retirement-day balance needed (the bars): 90% Monte Carlo survival by default so Meld sits on the same footing as the 4% rule, or Steady for the top summary’s zero-crash target.',
+  },
+  targetBasis: {
+    title: 'Target basis (Monte Carlo vs. steady)',
+    body: 'Target basis only adjusts the retirement-day target needed to survive retirement—your projected savings line stays at your steady pre-retirement return (for market swings before retirement too, check the Monte Carlo chart).\n\nSteady return assumes markets earn the exact same average every year with zero crashes. Because a bad early sequence drains savings faster, that bare minimum only survives roughly 40% of historical runs.\n\n80%, 90%, and 95% solve for the retirement-day balance needed to survive that share of random market runs. 90% is default because it matches the ~90% survival rate behind the 4% rule.',
+  },
+  ruleOf4: {
+    title: 'The 4% rule of thumb',
+    body: 'A classic benchmark (25× your first-year retirement spending) designed so a balanced portfolio survives a 30-year retirement even through historic market downturns.\n\nIt ignores Social Security, pensions, life events, and post-75 spending slowdowns. Also note: Meld’s spending is after-tax, whereas the traditional 4% rule assumes taxes come out of that 4% withdrawal. Pick 3.5% for longer early retirements (35+ years) or 4.5% for shorter ones.',
+  },
   lifeEvents: {
     title: 'Life events',
     body: 'Big changes you can see coming: kids leaving home, paying off the mortgage, working part-time in retirement, an inheritance, a new roof. Each one changes your spending, income or saving from a certain age, or adds or takes a one-time sum.\n\nTime them by your age, your partner’s age, or a child’s age from your profile.',
@@ -162,7 +174,7 @@ export const TIPS = {
   },
   monteCarlo: {
     title: 'Chance of success',
-    body: 'Markets don’t return the same amount every year. Meld replays your plan many times, each with a different random run of good and bad years, and counts how often the money lasts.\n\nA bad run just after you retire hurts most, because you’re selling while prices are down. Many planners aim for 80% or more.',
+    body: 'Markets don’t return the same amount every year. Meld runs a Monte Carlo simulation—replaying your plan hundreds of times with different random sequences of good and bad years—and counts how often the money lasts.\n\nA bad run just after you retire hurts most, because you’re selling while prices are down. Many planners aim for 80% or more.',
   },
   volatility: {
     title: 'Volatility',

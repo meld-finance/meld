@@ -18,6 +18,7 @@ import {
   addDays,
   buildPlanNudges,
   CashflowPeriodQuery,
+  compareRetirementModels,
   currentValue,
   daysBetween,
   estimatePayoff,
@@ -739,6 +740,7 @@ export function createChatTools(db: Db): ChatTool[] {
               }
             : { ...ss.full!, fullRetirementAge: ss.yourFullRetirementAge };
         const nudges = buildPlanNudges(plan, d, summary.accounts, resolved.inputs, projection.atRetirement);
+        const cmp = compareRetirementModels(plan, summary, { targetBasis: 90, includeMonteCarlo: false });
         return {
           scenario: summary.scenario.name,
           otherScenarios: summary.scenarios.filter((s) => !s.active).map((s) => s.name),
@@ -758,6 +760,50 @@ export function createChatTools(db: Db): ChatTool[] {
           accounts: summary.accounts.map(({ id: _id, ...a }) => a),
           ...(nudges.length
             ? { nudges: nudges.map(({ id, tone, title, summary: s }) => ({ id, tone, title, summary: s })) }
+            : {}),
+          ...(cmp
+            ? {
+                modelComparison: {
+                  targetBasis: cmp.targetBasis,
+                  volatility: cmp.volatility,
+                  ruleOf4: {
+                    needed: cmp.ruleOfThumb.needed,
+                    gap: cmp.ruleOfThumb.gap,
+                    safeMonthlySpending: cmp.ruleOfThumb.safeMonthlySpending,
+                    impliedWithdrawalRate: cmp.ruleOfThumb.impliedWithdrawalRate,
+                    neededNetOfGuaranteedIncome: cmp.ruleOfThumb.neededNetOfGuaranteedIncome,
+                  },
+                  simple: {
+                    needed: cmp.simple.needed,
+                    steadyNeeded: cmp.simple.steadyNeeded,
+                    gap: cmp.simple.gap,
+                  },
+                  detailed: {
+                    needed: cmp.detailed.needed,
+                    steadyNeeded: cmp.detailed.steadyNeeded,
+                    gap: cmp.detailed.gap,
+                    lifetimeTax: cmp.detailed.lifetimeTax,
+                    effectiveTaxRate: cmp.detailed.effectiveTaxRate,
+                    withdrawalOrder: cmp.detailed.withdrawalOrder,
+                    rothConversionBracket: cmp.detailed.rothConversionBracket,
+                  },
+                  ...(cmp.detailedOptimal
+                    ? {
+                        detailedOptimal: {
+                          needed: cmp.detailedOptimal.needed,
+                          steadyNeeded: cmp.detailedOptimal.steadyNeeded,
+                          gap: cmp.detailedOptimal.gap,
+                          lifetimeTax: cmp.detailedOptimal.lifetimeTax,
+                          taxSavedVsCurrent: cmp.detailedOptimal.taxSavedVsCurrent,
+                          withdrawalOrder: cmp.detailedOptimal.withdrawalOrder,
+                          rothConversionBracket: cmp.detailedOptimal.rothConversionBracket,
+                          reason: cmp.detailedOptimal.reason,
+                        },
+                      }
+                    : {}),
+                  deltas: cmp.deltas,
+                },
+              }
             : {}),
           ...(simulation
             ? {

@@ -37,8 +37,7 @@ import {
 } from '@/components/charts/retirement-projection';
 import { Field, Input, Row } from '@/components/form-fields';
 import { RetirementTimeline, type TimelineEventInput, type TimelinePropertyInput } from '@/components/charts/retirement-timeline';
-import { Icon } from '@/components/icon';
-import { WithTip } from '@/components/info-tip';
+import { InfoTip, WithTip } from '@/components/info-tip';
 import {
   eventDraft,
   eventProblems,
@@ -59,15 +58,16 @@ import {
   type DetailedSettingsDraft,
 } from '@/components/plan/retirement-detailed';
 import { RetirementLevers, type LeverPatch } from '@/components/plan/retirement-levers';
+import { RetirementModelCompare } from '@/components/plan/retirement-model-compare';
 import { RetirementNudges } from '@/components/plan/retirement-nudges';
-import { AgeStepper, SaveBar, SocialSecurity, SpendingPath, Summary } from '@/components/plan/retirement-parts';
+import { AgeStepper, ComparePillButton, SaveBar, SocialSecurity, SpendingPath, Summary } from '@/components/plan/retirement-parts';
 import { RetirementProperties, type PropertyDraft } from '@/components/plan/retirement-properties';
 import { TIPS } from '@/components/plan/retirement-tips';
 import { ScenarioBar, ScenarioCompare } from '@/components/plan/scenarios';
 import { ThemedText } from '@/components/themed-text';
+import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useAccents } from '@/hooks/use-accents';
-import { useStartChat } from '@/hooks/use-start-chat';
 import { useTheme } from '@/hooks/use-theme';
 import { useContentWidth } from '@/lib/chat-panel';
 import { formatCompactCurrency, formatWholeCurrency } from '@/lib/format';
@@ -168,7 +168,6 @@ function RetirementPlanner({
 }) {
   const theme = useTheme();
   const accents = useAccents();
-  const chat = useStartChat();
   const save = useSaveRetirementPlan(scenarioId);
   const inputsRef = useRef<ViewInstance>(null);
   const [containerWidth, setContainerWidth] = useState(0);
@@ -211,7 +210,7 @@ function RetirementPlanner({
   const [lastTry, setLastTry] = useState<{ label: string; previous: Partial<Record<NumberField, string>> } | null>(null);
   const [section, setSection] = useState<WorkspaceSection>('core');
   const [chartMode, setChartMode] = useState<ChartMode>('balance');
-  const [compareOpen, setCompareOpen] = useState(false);
+  const [compareDrawer, setCompareDrawer] = useState<'scenarios' | 'models' | null>(null);
   const [panelHighlight, setPanelHighlight] = useState(false);
   const [activeAge, setActiveAge] = useState<number | null>(null);
   const [highlightedSpan, setHighlightedSpan] = useState<HighlightedSpan | null>(null);
@@ -1254,67 +1253,78 @@ function RetirementPlanner({
 
   return (
     <View onLayout={(e) => setContainerWidth(e.nativeEvent.layout.width)} style={styles.root}>
-      <ScenarioBar
-        summary={summary}
-        dirty={dirty}
-        onSelect={onSelectScenario}
-        compareCount={resolved.inputs ? summary.scenarios.length : undefined}
-        compareOpen={compareOpen}
-        onToggleCompare={() => setCompareOpen((v) => !v)}
-        rightSlot={
-          <>
-            {resolved.inputs && projection && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityHint="Ask the assistant about your retirement plan"
-                disabled={chat.isPending}
-                onPress={() =>
-                  chat.start(
-                    projection.gap > 0
-                      ? 'Look at my retirement plan. What are the most effective ways to close my retirement gap?'
-                      : 'Look at my retirement plan. Am I really on track, and what could put it at risk?',
-                  )
-                }
-                style={({ hovered, pressed }) => [
-                  styles.askPill,
-                  {
-                    backgroundColor: accents.blue.bg,
-                    borderColor: hovered ? accents.blue.fg : 'transparent',
-                  },
-                  (pressed || chat.isPending) && styles.pressed,
-                ]}>
-                <Icon name="sparkles" size={14} color={accents.blue.fg} />
-                <ThemedText type="smallBold" style={{ color: accents.blue.fg }}>
-                  {chat.isPending ? 'Opening…' : 'Ask Meld'}
-                </ThemedText>
-              </Pressable>
-            )}
-            <WithTip tip={TIPS.planningMode}>
-              <Segmented
-                size="small"
-                options={[
-                  { value: 'simple', label: 'Simple' },
-                  { value: 'detailed', label: 'Detailed', activeColor: accents.purple.fg, showDot: true },
-                ]}
-                value={planningMode}
-                onChange={switchMode}
-              />
-            </WithTip>
-          </>
-        }
-      />
-
-      {compareOpen && resolved.inputs && summary.scenarios.length > 1 && (
-        <ScenarioCompare
+      <View style={styles.topControls}>
+        <ScenarioBar
           summary={summary}
-          draft={draft}
           dirty={dirty}
-          onSelect={(id) => {
-            setCompareOpen(false);
-            onSelectScenario(id);
-          }}
-          onClose={() => setCompareOpen(false)}
+          onSelect={onSelectScenario}
+          compareOpen={compareDrawer === 'scenarios'}
+          onToggleCompare={() => setCompareDrawer((cur) => (cur === 'scenarios' ? null : 'scenarios'))}
         />
+
+        <ThemedView type="backgroundElement" style={[styles.modelBar, { borderColor: theme.border }]}>
+          <View style={styles.modelLabelGroup}>
+            <ThemedText type="smallBold">Model</ThemedText>
+            <InfoTip title={TIPS.planningMode.title}>{TIPS.planningMode.body}</InfoTip>
+          </View>
+          <Segmented
+            size="small"
+            options={[
+              { value: 'simple', label: 'Simple' },
+              { value: 'detailed', label: 'Detailed', activeColor: accents.purple.fg, showDot: true },
+            ]}
+            value={planningMode}
+            onChange={switchMode}
+          />
+          {resolved.inputs && (
+            <ComparePillButton
+              label="Compare"
+              expanded={compareDrawer === 'models'}
+              accessibilityLabel="Compare models"
+              onPress={() => setCompareDrawer((cur) => (cur === 'models' ? null : 'models'))}
+            />
+          )}
+        </ThemedView>
+      </View>
+
+      {compareDrawer === 'scenarios' && (
+        <Card
+          title="Compare scenarios"
+          tip={TIPS.scenarios}
+          subtitle="Your saved scenarios side by side. Spending is first-year retirement spending; “Lasts” is the share of 500 random-return runs where savings last."
+          action={<Button label="Close" variant="secondary" size="small" onPress={() => setCompareDrawer(null)} />}>
+          <ScenarioCompare
+            embedded
+            summary={summary}
+            draft={draft}
+            dirty={dirty}
+            onSelect={(id) => {
+              setCompareDrawer(null);
+              onSelectScenario(id);
+            }}
+          />
+        </Card>
+      )}
+
+      {compareDrawer === 'models' && resolved.inputs && (
+        <Card
+          title="Compare models"
+          tip={TIPS.modelCompare}
+          subtitle={`How different retirement models evaluate “${summary.scenario.name}”, in today’s dollars.`}
+          action={<Button label="Close" variant="secondary" size="small" onPress={() => setCompareDrawer(null)} />}>
+          <RetirementModelCompare
+            plan={draft}
+            summary={summary}
+            activeMode={planningMode}
+            volatility={monteCarlo.settings.volatility}
+            wide={isStudio}
+            onSwitchMode={switchMode}
+            onApplyOptimal={(withdrawalOrder, rothConversionBracket) => {
+              updateDetailed({ withdrawalOrder, rothConversionBracket });
+              if (planningMode !== 'detailed') switchMode('detailed');
+            }}
+          />
+        </Card>
       )}
 
       {/* On a phone the bar sits up top, where the numbers it saves are; on the web it follows you down the page. */}
@@ -1342,7 +1352,7 @@ function RetirementPlanner({
                   ? 'Projected savings'
                   : chartMode === 'cashflow'
                     ? 'Yearly cash flow'
-                    : 'Stress test (Monte Carlo)'
+                    : 'Monte Carlo simulation'
               }
               tip={chartMode === 'stress' ? TIPS.monteCarlo : TIPS.projected}
               subtitle={
@@ -1367,7 +1377,7 @@ function RetirementPlanner({
                     { value: 'cashflow', label: 'Cash flow' },
                     {
                       value: 'stress',
-                      label: compactChartToggle || successPct === null ? 'Stress test' : `Stress test · ${successPct}%`,
+                      label: compactChartToggle || successPct === null ? 'Monte Carlo' : `Monte Carlo · ${successPct}%`,
                     },
                   ]}
                   value={chartMode}
@@ -1663,15 +1673,27 @@ function PensionInputField({
 
 const styles = StyleSheet.create({
   root: { gap: Spacing.three },
-  askPill: {
+  topControls: {
+    zIndex: 20,
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 5,
-    borderWidth: 1,
-    borderRadius: Spacing.five,
-    paddingVertical: Spacing.one + Spacing.half,
-    paddingHorizontal: Spacing.two + Spacing.one,
+    gap: Spacing.two,
   },
+  modelBar: {
+    zIndex: 10,
+    flexShrink: 1,
+    maxWidth: '100%',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: Spacing.two,
+    borderWidth: 1,
+    borderRadius: Spacing.three + Spacing.one,
+    paddingVertical: Spacing.two + Spacing.half,
+    paddingHorizontal: Spacing.three,
+  },
+  modelLabelGroup: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
   studioGrid: {
     flexDirection: 'row',
     alignItems: 'flex-start',

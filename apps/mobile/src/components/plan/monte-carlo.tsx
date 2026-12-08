@@ -48,7 +48,7 @@ const runDate = (iso: string) => new Date(iso).toLocaleDateString('en-US', { mon
 export type MonteCarloState = ReturnType<typeof useMonteCarloSimulation>;
 
 /**
- * Shared debounced Monte Carlo state for the retirement summary KPI tile and the main chart's Stress test mode.
+ * Shared debounced Monte Carlo state for the retirement summary KPI tile and the main chart's Monte Carlo mode.
  */
 export function useMonteCarloSimulation(scenarioId: string, inputs: RetirementInputs | null) {
   const [volatilityText, setVolatilityText] = useState('');
@@ -132,7 +132,7 @@ function MiniStat({
   );
 }
 
-/** Stress test chart + compact stat strip rendered inside the main retirement chart card. */
+/** Monte Carlo chart + compact stat strip rendered inside the main retirement chart card. */
 export function MonteCarloChart({
   sim,
   activeAge,
@@ -205,7 +205,7 @@ export function MonteCarloChart({
   );
 }
 
-/** Volatility presets, trial count, and saved runs rendered below the chart in Stress test mode. */
+/** Volatility presets, trial count, and saved runs rendered below the chart in Monte Carlo mode. */
 export function MonteCarloControls({ sim, dirty }: { sim: MonteCarloState; dirty: boolean }) {
   const theme = useTheme();
 

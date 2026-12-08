@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { Icon } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
@@ -21,11 +21,22 @@ export type Tip = { title: string; body: string };
 
 export type InfoTipProps = { title: string; children: ReactNode };
 
+export type TipTriggerState = { hovered: boolean; pressed: boolean; open: boolean };
+
+export type TipTriggerProps = {
+  title: string;
+  body: ReactNode;
+  accessibilityLabel?: string;
+  hitSlop?: number;
+  style?: StyleProp<ViewStyle> | ((state: TipTriggerState) => StyleProp<ViewStyle>);
+  children: ReactNode | ((state: TipTriggerState) => ReactNode);
+};
+
 /**
- * A small ⓘ that explains a term in plain words. Hovering or focusing opens a hovercard on web;
- * clicking or tapping pins it open until clicking outside, pressing Escape, or scrolling.
+ * Interactive trigger that opens a plain-words hovercard on hover/focus (or pinned on tap/click)
+ * and closes on outside click, Escape, or scroll.
  */
-export function InfoTip({ title, children }: InfoTipProps) {
+export function TipTrigger({ title, body, accessibilityLabel, hitSlop, style, children }: TipTriggerProps) {
   const theme = useTheme();
   const viewport = useWindowDimensions();
   const anchor = useRef<ComponentRef<typeof Pressable>>(null);
@@ -159,14 +170,14 @@ export function InfoTip({ title, children }: InfoTipProps) {
               { backgroundColor: theme.backgroundElement, borderColor: theme.border },
             ]}>
             <ThemedText type="smallBold">{title}</ThemedText>
-            {typeof children === 'string' ? (
-              children.split('\n\n').map((p, i) => (
+            {typeof body === 'string' ? (
+              body.split('\n\n').map((p, i) => (
                 <ThemedText key={`${i}-${p}`} type="small" themeColor="textSecondary">
                   {p}
                 </ThemedText>
               ))
             ) : (
-              children
+              body
             )}
           </View>,
           document.body,
@@ -196,15 +207,34 @@ export function InfoTip({ title, children }: InfoTipProps) {
           if (modeRef.current === 'closed') openAs('hover');
         }}
         onBlur={scheduleCloseIfHover}
-        hitSlop={10}
+        hitSlop={hitSlop}
         accessibilityRole="button"
-        accessibilityLabel={`What’s ${title.toLowerCase()}?`}
+        accessibilityLabel={accessibilityLabel ?? `What’s ${title.toLowerCase()}?`}
         accessibilityState={{ expanded: open }}
-        style={({ hovered, pressed }) => [styles.icon, (hovered || pressed || open) && { opacity: 1 }]}>
-        <Icon name="info" size={15} themeColor={open ? 'tint' : 'textSecondary'} strokeWidth={2} />
+        style={(state) => (typeof style === 'function' ? style({ hovered: state.hovered, pressed: state.pressed, open }) : style)}>
+        {(state) =>
+          typeof children === 'function' ? children({ hovered: state.hovered, pressed: state.pressed, open }) : children
+        }
       </Pressable>
       {bubble}
     </>
+  );
+}
+
+/**
+ * A small ⓘ that explains a term in plain words. Hovering or focusing opens a hovercard on web;
+ * clicking or tapping pins it open until clicking outside, pressing Escape, or scrolling.
+ */
+export function InfoTip({ title, children }: InfoTipProps) {
+  return (
+    <TipTrigger
+      title={title}
+      body={children}
+      hitSlop={10}
+      accessibilityLabel={`What’s ${title.toLowerCase()}?`}
+      style={({ hovered, pressed, open }) => [styles.icon, (hovered || pressed || open) && { opacity: 1 }]}>
+      {({ open }) => <Icon name="info" size={15} themeColor={open ? 'tint' : 'textSecondary'} strokeWidth={2} />}
+    </TipTrigger>
   );
 }
 

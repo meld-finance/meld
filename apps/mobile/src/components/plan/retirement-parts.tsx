@@ -11,6 +11,7 @@ import {
 import { Linking, Platform, Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 
 import { Button } from '@/components/button';
+import { Icon } from '@/components/icon';
 import { WithTip } from '@/components/info-tip';
 import { StatTile, TileRow } from '@/components/investments/common';
 import { Input } from '@/components/form-fields';
@@ -268,7 +269,7 @@ export function Summary({
             caption={
               stressActive
                 ? `Showing below · ${trials.toLocaleString()} runs`
-                : `Of ${trials.toLocaleString()} market runs · Stress test →`
+                : `Of ${trials.toLocaleString()} runs · Monte Carlo →`
             }
             onPress={onPressStress}
           />
@@ -281,12 +282,12 @@ export function Summary({
             { backgroundColor: accents.purple.bg, borderColor: theme.detailedBorder },
           ]}>
           <View style={styles.taxBannerLeft}>
-            <View style={styles.taxBannerTop}>
-              <WithTip tip={TIPS.estimatedTaxes}>
-                <ThemedText type="smallBold" style={{ color: accents.purple.fg }}>
-                  Estimated lifetime tax · Detailed
-                </ThemedText>
-              </WithTip>
+            <WithTip tip={TIPS.estimatedTaxes}>
+              <ThemedText type="smallBold" style={{ color: accents.purple.fg }}>
+                Estimated lifetime tax · Detailed
+              </ThemedText>
+            </WithTip>
+            <View style={styles.taxBannerValueRow}>
               <ThemedText
                 style={[
                   styles.taxBannerValue,
@@ -294,10 +295,10 @@ export function Summary({
                 ]}>
                 {formatWholeCurrency(p.taxSummary.lifetimeTax)}
               </ThemedText>
+              <ThemedText type="small" themeColor="textSecondary" style={styles.taxBannerDetails}>
+                {taxDetails}
+              </ThemedText>
             </View>
-            <ThemedText type="small" themeColor="textSecondary">
-              {taxDetails}
-            </ThemedText>
           </View>
           {onPressTax && (
             <Pressable
@@ -440,7 +441,56 @@ export function SocialSecurity({
   );
 }
 
+/** Compact pill toggle for expanding a top-bar comparison drawer (Scenarios or Models). */
+export function ComparePillButton({
+  label = 'Compare',
+  expanded,
+  accessibilityLabel,
+  onPress,
+}: {
+  label?: string;
+  expanded: boolean;
+  accessibilityLabel: string;
+  onPress: () => void;
+}) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ expanded }}
+      onPress={onPress}
+      style={({ hovered, pressed }) => [
+        styles.comparePill,
+        {
+          backgroundColor: expanded ? theme.tint : theme.background,
+          borderColor: expanded || hovered ? theme.tint : theme.border,
+        },
+        pressed && styles.pressed,
+      ]}>
+      <Icon name="barChart" size={14} color={expanded ? '#FFFFFF' : theme.text} />
+      <ThemedText type="smallBold" style={{ color: expanded ? '#FFFFFF' : theme.text }}>
+        {label}
+      </ThemedText>
+      <Icon
+        name={expanded ? 'chevronUp' : 'chevronDown'}
+        size={13}
+        color={expanded ? '#FFFFFF' : theme.textSecondary}
+      />
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  comparePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderWidth: 1,
+    borderRadius: Spacing.five,
+    paddingVertical: Spacing.one + Spacing.half,
+    paddingHorizontal: Spacing.two + Spacing.one,
+  },
   missing: { gap: Spacing.two, alignItems: 'flex-start' },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
   pressed: { opacity: 0.75 },
@@ -476,9 +526,16 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.two + Spacing.half,
     paddingHorizontal: Spacing.three,
   },
-  taxBannerLeft: { flexGrow: 1, flexShrink: 1, minWidth: 220, gap: 2 },
-  taxBannerTop: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: Spacing.two },
-  taxBannerValue: { fontSize: 22, lineHeight: 28, fontWeight: '700', letterSpacing: -0.3, fontVariant: ['tabular-nums'] },
+  taxBannerLeft: { flexGrow: 1, flexShrink: 1, minWidth: 220, gap: Spacing.one },
+  taxBannerValueRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'baseline',
+    columnGap: Spacing.three,
+    rowGap: Spacing.half,
+  },
+  taxBannerValue: { fontSize: 22, lineHeight: 26, fontWeight: '700', letterSpacing: -0.3, fontVariant: ['tabular-nums'] },
+  taxBannerDetails: { flexShrink: 1 },
   taxBannerPill: {
     borderWidth: 1,
     borderRadius: Spacing.five,

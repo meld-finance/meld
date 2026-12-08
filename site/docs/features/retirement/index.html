@@ -113,7 +113,7 @@
         <h1>Retirement</h1>
         <p class="doc-summary">Today’s-dollar projections, Social Security, property sales, and the savings gap.</p>
         <div class="doc-meta">
-          <span class="doc-meta-pill">10 min read</span>
+          <span class="doc-meta-pill">13 min read</span>
           <a class="edit-link" href="https://github.com/meld-finance/meld/blob/main/docs/features/retirement.md">View docs/features/retirement.md on GitHub ↗</a>
         </div>
       </div>
@@ -126,6 +126,7 @@
           <a class="depth-2" href="#ways-to-adjust-your-plan">Ways to adjust your plan</a>
           <a class="depth-2" href="#social-security">Social Security</a>
           <a class="depth-2" href="#simple-vs-detailed-mode">Simple vs. Detailed mode</a>
+          <a class="depth-2" href="#compare-models-4-rule-vs-simple-vs-detailed">Compare models (4% rule vs. Simple vs. Detailed)</a>
           <a class="depth-2" href="#how-retirement-drawdowns-work-across-account-types">How retirement drawdowns work across account types</a>
           <a class="depth-3" href="#withdrawal-order-strategies">Withdrawal order strategies</a>
           <a class="depth-3" href="#annual-roth-conversions">Annual Roth conversions</a>
@@ -151,13 +152,13 @@
 
 <h2 id="the-projection--live-studio-workspace">The projection &amp; Live Studio workspace<a class="heading-anchor" href="#the-projection--live-studio-workspace" aria-label="Link to The projection &amp; Live Studio workspace">#</a></h2>
 
-<p><strong>Plan → Retirement</strong> projects your savings to retirement age, compares that with what you'll need for your money to last to the age you plan for, and shows the gap and the extra monthly saving that closes it. The main chart toggles between <strong>Balance</strong>, <strong>Cash flow</strong>, and <strong>Stress test</strong> (Monte Carlo), synced with the <strong>Chance of success</strong> tile and the interactive life-event timeline.</p>
+<p><strong>Plan → Retirement</strong> projects your savings to retirement age, compares that with what you'll need for your money to last to the age you plan for, and shows the gap and the extra monthly saving that closes it. The main chart toggles between <strong>Balance</strong>, <strong>Cash flow</strong>, and <strong>Monte Carlo</strong> (with interactive 10th/25th/50th/75th/90th percentile hover bands), synced with the <strong>Chance of success</strong> tile and the interactive life-event timeline.</p>
 
 <p>On desktop, Meld shows a <strong>side-by-side Live Studio</strong> workspace (stacking vertically on smaller screens):</p>
 
 <ul>
-<li><strong>Top control bar:</strong> Switch, copy, rename, or <strong>Compare</strong> saved scenarios on the left, and jump to <strong>Ask Meld</strong> or toggle <strong>Simple | Detailed</strong> mode on the right.</li>
-<li><strong>Forecast (left):</strong> Headline tiles (<strong>Projected</strong>, <strong>Needed</strong>, <strong>Status</strong>, <strong>Chance of success</strong>, plus an <strong>Estimated lifetime tax</strong> banner in Detailed mode), followed by the interactive chart card (<strong>Balance</strong> | <strong>Cash flow</strong> | <strong>Stress test</strong> + <strong>Timeline</strong>), a collapsible <strong>Ways to adjust / Room to spare</strong> bar, and one dismissible <strong>contextual tip</strong> at a time.</li>
+<li><strong>Top control bar:</strong> Two side-by-side pills—a <strong>Scenario</strong> pill to switch, copy, rename, delete, or <strong>Compare</strong> saved scenarios, and a <strong>Model</strong> pill to toggle <strong>Simple | Detailed</strong> or <strong>Compare</strong> retirement models.</li>
+<li><strong>Forecast (left):</strong> Headline tiles (<strong>Projected</strong>, <strong>Needed</strong>, <strong>Status</strong>, <strong>Chance of success</strong>, plus an <strong>Estimated lifetime tax</strong> banner in Detailed mode), followed by the interactive chart card (<strong>Balance</strong> | <strong>Cash flow</strong> | <strong>Monte Carlo</strong> + <strong>Timeline</strong>), collapsible <strong>Ways to adjust / Room to spare</strong> bar, and one dismissible <strong>contextual tip</strong> at a time.</li>
 <li><strong>Plan inputs (right):</strong> A tinted inputs panel with five tabs that feed the forecast live as you edit: <strong>Core plan</strong>, <strong>Taxes &amp; withdrawals</strong>, <strong>Life events</strong>, <strong>Accounts</strong>, and <strong>Properties</strong>.</li>
 </ul>
 
@@ -182,7 +183,7 @@
 <li><strong>When you have room to spare:</strong> see how much <strong>more</strong> you can afford to spend per month, how many years <strong>earlier</strong> you can retire, how much <strong>less</strong> you need to save now (down to $0/yr if current savings already cover the goal), and how old your savings still last (<strong>Lasts longer</strong>).</li>
 </ul>
 
-<p>Click <strong>Try it</strong> on any option to preview it in the chart, KPI tiles, and stress test without saving yet, or <strong>Undo</strong> to revert that preview.</p>
+<p>Click <strong>Try it</strong> on any option to preview it in the chart, KPI tiles, and Monte Carlo simulation without saving yet, or <strong>Undo</strong> to revert that preview.</p>
 
 <h2 id="social-security">Social Security<a class="heading-anchor" href="#social-security" aria-label="Link to Social Security">#</a></h2>
 
@@ -207,6 +208,20 @@
 <p><a class="doc-figure" href="../../images/features/retirement-detailed.png" target="_blank" rel="noopener"><img src="../../images/features/retirement-detailed.png" alt="Retirement Detailed view with estimated lifetime taxes, yearly cash flow drawdowns, withdrawal orders, and Roth conversions" loading="lazy"></a></p>
 
 <p>As your plan gets closer to retirement—or when taxes and withdrawal rules start to have a meaningful impact—Meld shows a dismissible <strong>contextual tip</strong> with plain-English explanations (&quot;What does this mean?&quot;) so you can understand why a setting matters before turning it on.</p>
+
+<h2 id="compare-models-4-rule-vs-simple-vs-detailed">Compare models (4% rule vs. Simple vs. Detailed)<a class="heading-anchor" href="#compare-models-4-rule-vs-simple-vs-detailed" aria-label="Link to Compare models (4% rule vs. Simple vs. Detailed)">#</a></h2>
+
+<p>Click <strong>Compare</strong> inside the <strong>Model</strong> pill to evaluate your active scenario across four modeling lenses in today's dollars:</p>
+
+<ul>
+<li><strong>Target basis (</strong>Steady<strong> | </strong>80%<strong> | </strong>90%<strong> | </strong>95%<strong>):</strong> By default, Simple and Detailed solve for the retirement-day balance needed to survive <strong>90%</strong> of randomized Monte Carlo market sequences—matching the historical ~90% survival rate behind the 4% rule so every row is apples-to-apples. Switch to <strong>Steady</strong> to compare against the deterministic zero-crash minimum shown in the top <strong>Needed</strong> tile, or pick <strong>80%</strong> / <strong>95%</strong> for different confidence levels. <strong>Target basis</strong> only changes the retirement-day targets (the bars); the dashed projected savings line always uses your steady pre-retirement return so it stays aligned with the top <strong>Projected</strong> tile. Hover or tap the projected pill to inspect its underlying return assumption.</li>
+<li><strong>4% rule (selectable 3.5% / 4% / 4.5%):</strong> Multiplies first-year retirement spending by <code>28.6×</code>, <code>25×</code>, or <code>22.2×</code> for a quick benchmark target, safe monthly spending at that rate, and your plan's implied initial portfolio draw rate. Because the classic 4% rule ignores Social Security, pensions, life events, and post-75 spending slowdowns, Meld also notes the target net of steady guaranteed income (and flags if Social Security starts after retirement).</li>
+<li><strong>Simple (no tax):</strong> Full year-by-year cash flow including Social Security, pensions, life events, spending slowdown, and property sales—with no retirement income taxes.</li>
+<li><strong>Detailed (tax-aware):</strong> Adds federal and state retirement taxes, three tax buckets, RMDs, and early-withdrawal penalties under your current withdrawal and Roth conversion settings, showing estimated lifetime tax and effective tax rate.</li>
+<li><strong>Detailed (best tax strategy):</strong> Shown whenever a different withdrawal order or Roth conversion bracket reduces lifetime tax, avoids early penalties, or stretches your projected savings further, with one-click <strong>Apply strategy</strong> (plus <strong>Use Simple</strong> / <strong>Use Detailed</strong> buttons to switch modes directly). When paying tax earlier raises the Monte Carlo crash buffer compared with your current settings, the card calls out that trade-off explicitly.</li>
+</ul>
+
+<p>A unified horizontal bar chart compares every model's 2-decimal target needed on one shared scale against a vertical dashed line for your steady pre-retirement projected savings at retirement, with subtle green (on-track) and red (shortfall) territory shading split at the projected line. Hover or tap any bar to see the full retirement-target assumption and exact shortfall or spare savings, followed by per-model cards with status, tax, and one-click strategy actions. Keep two caveats in mind when reading the 4% rule alongside Meld's projections: Meld's spending input is <strong>after-tax</strong> (Detailed mode adds taxes on top), whereas the traditional 4% rule assumes taxes come out of the 4% withdrawal; and the classic 4% rule was built around a <strong>30-year</strong> retirement, so consider <strong>3.5%</strong> for 35+ year early retirements or <strong>4.5%</strong> for shorter horizons under 25 years.</p>
 
 <h2 id="how-retirement-drawdowns-work-across-account-types">How retirement drawdowns work across account types<a class="heading-anchor" href="#how-retirement-drawdowns-work-across-account-types" aria-label="Link to How retirement drawdowns work across account types">#</a></h2>
 
@@ -285,7 +300,7 @@
 
 <p><strong>Properties</strong> you'd sell to fund retirement can count too. Turn on a home from the Accounts tab and set the age you'd sell it, its mortgage, and net rent per year (rent minus costs). At that age your share of the price (grown 1% a year after inflation by default, less 6% selling costs) minus what's left on the mortgage joins your savings; rent counts as saving before retirement and as income after, until the sale. The mortgage balance is projected from its rate and payment; taxes on the gain aren't included.</p>
 
-<p>Ask Meld can read the plan (including Detailed mode tax summaries, RMDs, and nudges) and try what-ifs (&quot;what if I retire at 60?&quot;, &quot;what if I convert to the 22% bracket?&quot;, &quot;what if I retire in Florida?&quot;) without changing what you saved.</p>
+<p>Ask Meld can read the plan (including Detailed mode tax summaries, RMDs, nudges, and the 4% rule vs. Simple vs. Detailed model comparison) and try what-ifs (&quot;what if I retire at 60?&quot;, &quot;what if I convert to the 22% bracket?&quot;, &quot;what if I retire in Florida?&quot;) without changing what you saved.</p>
       </div>
       <nav class="pager" aria-label="Page navigation">
       <a class="pager-card prev" href="../../features/investments/">
@@ -308,6 +323,7 @@
           <li><a class="toc-link depth-2" href="#ways-to-adjust-your-plan">Ways to adjust your plan</a></li>
           <li><a class="toc-link depth-2" href="#social-security">Social Security</a></li>
           <li><a class="toc-link depth-2" href="#simple-vs-detailed-mode">Simple vs. Detailed mode</a></li>
+          <li><a class="toc-link depth-2" href="#compare-models-4-rule-vs-simple-vs-detailed">Compare models (4% rule vs. Simple vs. Detailed)</a></li>
           <li><a class="toc-link depth-2" href="#how-retirement-drawdowns-work-across-account-types">How retirement drawdowns work across account types</a></li>
           <li><a class="toc-link depth-3" href="#withdrawal-order-strategies">Withdrawal order strategies</a></li>
           <li><a class="toc-link depth-3" href="#annual-roth-conversions">Annual Roth conversions</a></li>
