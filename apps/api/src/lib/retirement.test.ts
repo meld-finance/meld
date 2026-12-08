@@ -1,7 +1,9 @@
 import {
   buildRetirementNudges,
   calculateRmd,
+  COMPARE_MODEL_TRIALS,
   compareDetailedTaxStrategies,
+  compareRetirementModels,
   PARTNER_AGE_ID,
   claimedAnnualBenefit,
   claimingFactor,
@@ -1616,5 +1618,353 @@ describe('Detailed mode (3-bucket tax-aware retirement engine)', () => {
     expect(rothCmp.bestOrder).toBeNull();
     expect(rothCmp.bestConversion).toBeNull();
     expect(rothCmp.bestOverall).toBeNull();
+  });
+});
+
+describe('compareRetirementModels', () => {
+  const makeSummary = (
+    accounts: RetirementAccount[],
+    overrides: Partial<Parameters<typeof resolvePlan>[1]['defaults']> = {},
+  ) => ({
+    defaults: {
+      currentAge: 55,
+      birthYear: 1971,
+      married: false,
+      annualSpending: 80_000,
+      annualIncome: 150_000,
+      yourIncome: 150_000,
+      filingStatus: 'single' as const,
+      state: 'CA',
+      partner: null,
+      children: [] as Child[],
+      taxableBasisPercent: 50,
+      ...overrides,
+    },
+    accounts,
+    properties: [],
+    mortgages: [],
+  });
+
+  const acct = (id: string, subtype: string, value: number): RetirementAccount => ({
+    id,
+    name: subtype,
+    officialName: null,
+    institutionName: 'Vanguard',
+    mask: null,
+    subtype,
+    plaidSubtype: null,
+    subtypeOverride: null,
+    taxTreatment: taxTreatment(subtype),
+    value,
+    included: true,
+    excludedReason: null,
+  });
+
+  it('returns null when birth year or spending cannot be defaulted', () => {
+    const missingBirth = makeSummary([], { currentAge: null, birthYear: null });
+    expect(compareRetirementModels(EMPTY_RETIREMENT_PLAN, missingBirth)).toBeNull();
+
+    const missingSpend = makeSummary([], { annualSpending: null });
+    expect(compareRetirementModels(EMPTY_RETIREMENT_PLAN, missingSpend)).toBeNull();
+  });
+
+  it('computes 3.5%, 4%, and 4.5% rule targets, safe spending, implied draw, and guaranteed income offsets', () => {
+    const summary = makeSummary([acct('00000000-0000-4000-8000-000000000001', '401k', 1_000_000)], {
+      currentAge: 60,
+      birthYear: 1966,
+      annualSpending: 80_000,
+      annualIncome: 0,
+      yourIncome: 0,
+    });
+    const plan = {
+      ...EMPTY_RETIREMENT_PLAN,
+      retirementAge: 65,
+      lifeExpectancy: 95,
+      expectedReturn: 5,
+      annualContribution: 20_000,
+      spendingDeclinePercent: 0,
+      socialSecurityAnnual: 30_000,
+      socialSecurityAge: 67,
+      pensionAnnual: 10_000,
+    };
+
+    const c4 = compareRetirementModels(plan, summary)!;
+    expect(c4).not.toBeNull();
+    expect(c4.targetBasis).toBe(90);
+    expect(c4.volatility).toBe(12);
+    expect(c4.firstRetireAge).toBe(65);
+    expect(c4.lifeExpectancy).toBe(95);
+    expect(c4.horizonYears).toBe(30);
+    expect(c4.ruleOfThumb.withdrawalRate).toBe(4);
+    expect(c4.ruleOfThumb.multiple).toBe(25);
+    expect(c4.ruleOfThumb.spendingAtRetirement).toBe(80_000);
+    expect(c4.ruleOfThumb.needed).toBe(2_000_000);
+    expect(c4.ruleOfThumb.atRetirement).toBe(c4.simple.atRetirement);
+    expect(c4.ruleOfThumb.gap).toBe(2_000_000 - c4.simple.atRetirement);
+    expect(c4.ruleOfThumb.safeAnnualSpending).toBe(Math.round(c4.simple.atRetirement * 0.04));
+    expect(c4.ruleOfThumb.safeMonthlySpending).toBe(Math.round(c4.ruleOfThumb.safeAnnualSpending / 12));
+    // At age 65, pension (10k) is active, SS (30k) waits until 67 -> portfolio draw is 70k, lag is true.
+    expect(c4.ruleOfThumb.firstYearPortfolioDraw).toBe(70_000);
+    expect(c4.ruleOfThumb.impliedWithdrawalRate).toBe(
+      Math.round((70_000 / c4.simple.atRetirement) * 1000) / 10,
+    );
+    expect(c4.ruleOfThumb.steadyGuaranteedIncome).toBe(40_000);
+    expect(c4.ruleOfThumb.neededNetOfGuaranteedIncome).toBe(1_000_000);
+    expect(c4.ruleOfThumb.hasSocialSecurityLag).toBe(true);
+    // Steady basis matches deterministic projection.needed.
+    const steady = compareRetirementModels(plan, summary, { targetBasis: 'steady' })!;
+    expect(steady.simple.needed).toBe(c4.simple.steadyNeeded);
+    expect(steady.detailed.needed).toBe(c4.detailed.steadyNeeded);
+
+    const c35 = compareRetirementModels(plan, summary, { withdrawalRate: 3.5 })!;
+    expect(c35.ruleOfThumb.multiple).toBe(28.57);
+    expect(c35.ruleOfThumb.needed).toBe(Math.ceil(80_000 / 0.035));
+
+    const c45 = compareRetirementModels(plan, summary, { withdrawalRate: 4.5 })!;
+    expect(c45.ruleOfThumb.multiple).toBe(22.22);
+    expect(c45.ruleOfThumb.needed).toBe(Math.ceil(80_000 / 0.045));
+  });
+
+  it('orders needed monotonically across steady, 80%, 90%, 95%, matches steady at 0% volatility, and aligns 90% with 4% rule', () => {
+    const summary = makeSummary([acct('00000000-0000-4000-8000-000000000001', '401k', 1_000_000)], {
+      currentAge: 65,
+      birthYear: 1961,
+      annualSpending: 100_000,
+      annualIncome: 0,
+      yourIncome: 0,
+    });
+    const plan = {
+      ...EMPTY_RETIREMENT_PLAN,
+      retirementAge: 65,
+      lifeExpectancy: 95,
+      expectedReturn: 5,
+      spendingDeclinePercent: 0,
+      socialSecurityAnnual: 0,
+      pensionAnnual: 0,
+    };
+
+    const cSteady = compareRetirementModels(plan, summary, { targetBasis: 'steady' })!;
+    const c80 = compareRetirementModels(plan, summary, { targetBasis: 80 })!;
+    const c90 = compareRetirementModels(plan, summary, { targetBasis: 90 })!;
+    const c95 = compareRetirementModels(plan, summary, { targetBasis: 95 })!;
+
+    expect(c80.simple.needed).toBeGreaterThan(cSteady.simple.needed);
+    expect(c90.simple.needed).toBeGreaterThanOrEqual(c80.simple.needed);
+    expect(c95.simple.needed).toBeGreaterThanOrEqual(c90.simple.needed);
+    expect(c80.detailed.needed).toBeGreaterThan(cSteady.detailed.needed);
+    expect(c90.detailed.needed).toBeGreaterThanOrEqual(c80.detailed.needed);
+    expect(c95.detailed.needed).toBeGreaterThanOrEqual(c90.detailed.needed);
+
+    // Apples-to-apples sanity check: 30-yr 90% survival target with no SS/decline sits near 25x spending ($2.5M),
+    // and starting at that balance achieves >= 90% Monte Carlo survival under the same simulation settings.
+    expect(c90.simple.needed).toBeGreaterThan(2_200_000);
+    expect(c90.simple.needed).toBeLessThan(2_900_000);
+    const simpleInputs = resolvePlan({ ...plan, planningMode: 'simple' }, summary).inputs!;
+    const verifySim = simulateRetirement(
+      { ...simpleInputs, startingBalance: c90.simple.needed },
+      { trials: COMPARE_MODEL_TRIALS, volatility: 12, seed: 1 },
+    );
+    expect(verifySim.successRate).toBeGreaterThanOrEqual(0.9);
+
+    // Zero volatility invariance: 90% basis matches steady exactly for both Simple and Detailed.
+    const zeroVol = compareRetirementModels(plan, summary, {
+      targetBasis: 90,
+      simulation: { trials: 200, volatility: 0, seed: 1 },
+    })!;
+    expect(zeroVol.simple.needed).toBe(zeroVol.simple.steadyNeeded);
+    expect(zeroVol.detailed.needed).toBe(zeroVol.detailed.steadyNeeded);
+
+    // includeOptimal: false skips strategy search cleanly.
+    const noOpt = compareRetirementModels(plan, summary, { includeOptimal: false })!;
+    expect(noOpt.detailedOptimal).toBeNull();
+    expect(noOpt.detailedAlreadyOptimal).toBe(false);
+  });
+
+  it('shows Simple below 4% rule with SS/slowdown, and Detailed higher for pre-tax but identical for 100% Roth', () => {
+    const pretaxSummary = makeSummary([acct('00000000-0000-4000-8000-000000000001', '401k', 1_500_000)], {
+      currentAge: 60,
+      birthYear: 1966,
+      annualSpending: 100_000,
+    });
+    const plan = {
+      ...EMPTY_RETIREMENT_PLAN,
+      retirementAge: 65,
+      lifeExpectancy: 95,
+      expectedReturn: 5,
+      spendingDeclinePercent: 1,
+      socialSecurityAnnual: 36_000,
+      socialSecurityAge: 65,
+    };
+
+    const pretaxCmp = compareRetirementModels(plan, pretaxSummary)!;
+    expect(pretaxCmp.simple.needed).toBeLessThan(pretaxCmp.ruleOfThumb.needed);
+    expect(pretaxCmp.detailed.needed).toBeGreaterThan(pretaxCmp.simple.needed);
+    expect(pretaxCmp.detailed.lifetimeTax).toBeGreaterThan(0);
+    expect(pretaxCmp.deltas.simpleVsRule).toBe(pretaxCmp.simple.needed - pretaxCmp.ruleOfThumb.needed);
+    expect(pretaxCmp.deltas.detailedVsSimple).toBe(pretaxCmp.detailed.needed - pretaxCmp.simple.needed);
+
+    const rothSummary = makeSummary([acct('00000000-0000-4000-8000-000000000002', 'roth', 1_500_000)], {
+      currentAge: 60,
+      birthYear: 1966,
+      annualSpending: 100_000,
+      annualIncome: 0,
+      yourIncome: 0,
+    });
+    const rothCmp = compareRetirementModels({ ...plan, socialSecurityAnnual: 0 }, rothSummary)!;
+    expect(Math.abs(rothCmp.detailed.needed - rothCmp.simple.needed)).toBeLessThanOrEqual(1_000);
+    expect(Math.abs(rothCmp.detailed.steadyNeeded - rothCmp.simple.steadyNeeded)).toBeLessThan(100);
+    expect(rothCmp.detailed.lifetimeTax).toBe(0);
+    expect(rothCmp.detailedOptimal).toBeNull();
+    expect(rothCmp.detailedAlreadyOptimal).toBe(false);
+  });
+
+  it('populates detailedOptimal when a better strategy exists and sets detailedAlreadyOptimal when already optimal', () => {
+    const mixedSummary = makeSummary(
+      [
+        acct('00000000-0000-4000-8000-000000000001', '401k', 2_000_000),
+        acct('00000000-0000-4000-8000-000000000002', 'roth', 500_000),
+        acct('00000000-0000-4000-8000-000000000003', 'brokerage', 4_000_000),
+      ],
+      {
+        currentAge: 39,
+        birthYear: 1987,
+        annualSpending: 180_000,
+        annualIncome: 0,
+        yourIncome: 0,
+        married: true,
+        filingStatus: 'married_joint',
+      },
+    );
+    const suboptPlan = {
+      ...EMPTY_RETIREMENT_PLAN,
+      planningMode: 'detailed' as const,
+      retirementAge: 39,
+      lifeExpectancy: 95,
+      expectedReturn: 4,
+      spendingDeclinePercent: 1,
+      socialSecurityAnnual: 48_000,
+      socialSecurityAge: 67,
+      withdrawalOrder: 'taxable_first' as const,
+      rothConversionBracket: null,
+    };
+
+    const cmp = compareRetirementModels(suboptPlan, mixedSummary)!;
+    expect(cmp.activeMode).toBe('detailed');
+    expect(cmp.detailedOptimal).not.toBeNull();
+    expect(cmp.detailedAlreadyOptimal).toBe(false);
+    expect(cmp.detailedOptimal!.lifetimeTax).toBeLessThan(cmp.detailed.lifetimeTax);
+    expect(cmp.detailedOptimal!.taxSavedVsCurrent).toBe(cmp.detailed.lifetimeTax - cmp.detailedOptimal!.lifetimeTax);
+    expect(cmp.deltas.optimalVsDetailed).toBe(cmp.detailedOptimal!.needed - cmp.detailed.needed);
+
+    const optPlan = {
+      ...suboptPlan,
+      withdrawalOrder: cmp.detailedOptimal!.withdrawalOrder,
+      rothConversionBracket: cmp.detailedOptimal!.rothConversionBracket,
+    };
+    const alreadyOptCmp = compareRetirementModels(optPlan, mixedSummary)!;
+    expect(alreadyOptCmp.detailedOptimal).toBeNull();
+    expect(alreadyOptCmp.detailedAlreadyOptimal).toBe(true);
+    expect(alreadyOptCmp.deltas.optimalVsDetailed).toBeNull();
+  });
+
+  it('respects excludedAccountIds via withPlan', () => {
+    const id1 = '00000000-0000-4000-8000-000000000001';
+    const id2 = '00000000-0000-4000-8000-000000000002';
+    const summary = makeSummary([acct(id1, '401k', 600_000), acct(id2, 'brokerage', 400_000)], {
+      currentAge: 65,
+      birthYear: 1961,
+    });
+    const allIn = compareRetirementModels(
+      { ...EMPTY_RETIREMENT_PLAN, retirementAge: 65, lifeExpectancy: 95 },
+      summary,
+    )!;
+    const excluded = compareRetirementModels(
+      { ...EMPTY_RETIREMENT_PLAN, retirementAge: 65, lifeExpectancy: 95, excludedAccountIds: [id2] },
+      summary,
+    )!;
+    expect(allIn.simple.atRetirement).toBe(1_000_000);
+    expect(excluded.simple.atRetirement).toBe(600_000);
+    expect(excluded.ruleOfThumb.atRetirement).toBe(600_000);
+  });
+
+  it('handles staggered partner retirement and already-retired users', () => {
+    const id1 = '00000000-0000-4000-8000-000000000001';
+    const summary = makeSummary([acct(id1, '401k', 1_200_000)], {
+      currentAge: 58,
+      birthYear: 1968,
+      married: true,
+      filingStatus: 'married_joint',
+      annualSpending: 90_000,
+      annualIncome: 220_000,
+      yourIncome: 100_000,
+      partner: {
+        name: 'Alex',
+        currentAge: 55,
+        birthYear: 1971,
+        annualIncome: 120_000,
+      },
+    });
+    const staggeredPlan = {
+      ...EMPTY_RETIREMENT_PLAN,
+      retirementAge: 60,
+      partnerRetirementAge: 65, // age 68 in your ages
+      lifeExpectancy: 95,
+      partnerLifeExpectancy: 95,
+      spendingDeclinePercent: 0,
+      socialSecurityAnnual: 0,
+      partnerSocialSecurityAnnual: 0,
+    };
+
+    const cmp = compareRetirementModels(staggeredPlan, summary)!;
+    expect(cmp.firstRetireAge).toBe(60);
+    expect(cmp.lifeExpectancy).toBe(98); // Alex 95 -> your 98
+    expect(cmp.horizonYears).toBe(38);
+    expect(cmp.ruleOfThumb.firstYearPortfolioDraw).toBe(90_000);
+    // Implied draw uses balance at fullRetireAge (68), not firstRetireAge (60).
+    const simpleInputs = resolvePlan({ ...staggeredPlan, planningMode: 'simple' }, summary).inputs!;
+    const fullProj = projectRetirement(simpleInputs);
+    const balAt68 = fullProj.points.find((p) => p.age === 68)!.balance;
+    expect(balAt68).not.toBe(cmp.simple.atRetirement);
+    expect(cmp.ruleOfThumb.impliedWithdrawalRate).toBe(Math.round((90_000 / balAt68) * 1000) / 10);
+
+    // Already retired user (currentAge > retirementAge).
+    const retiredSummary = makeSummary([acct(id1, '401k', 2_000_000)], {
+      currentAge: 70,
+      birthYear: 1956,
+      annualSpending: 80_000,
+      annualIncome: 0,
+      yourIncome: 0,
+    });
+    const retiredCmp = compareRetirementModels(
+      { ...EMPTY_RETIREMENT_PLAN, retirementAge: 65, lifeExpectancy: 95, socialSecurityAnnual: 24_000 },
+      retiredSummary,
+    )!;
+    expect(retiredCmp.firstRetireAge).toBe(70);
+    expect(retiredCmp.horizonYears).toBe(25);
+    expect(retiredCmp.ruleOfThumb.atRetirement).toBe(2_000_000);
+    expect(retiredCmp.ruleOfThumb.hasSocialSecurityLag).toBe(false);
+    expect(retiredCmp.simple.extraMonthly).toBeNull();
+  });
+
+  it('populates Monte Carlo success rates only when includeMonteCarlo is true', () => {
+    const summary = makeSummary([acct('00000000-0000-4000-8000-000000000001', '401k', 1_200_000)], {
+      currentAge: 60,
+      birthYear: 1966,
+      annualSpending: 80_000,
+    });
+    const plan = { ...EMPTY_RETIREMENT_PLAN, retirementAge: 65, lifeExpectancy: 95 };
+
+    const withoutMc = compareRetirementModels(plan, summary, { includeMonteCarlo: false })!;
+    expect(withoutMc.simple.successRate).toBeNull();
+    expect(withoutMc.detailed.successRate).toBeNull();
+
+    const withMc = compareRetirementModels(plan, summary, {
+      includeMonteCarlo: true,
+      simulation: { trials: 100, volatility: 12, seed: 1 },
+    })!;
+    expect(withMc.simple.successRate).toBeGreaterThanOrEqual(0);
+    expect(withMc.simple.successRate).toBeLessThanOrEqual(1);
+    expect(withMc.detailed.successRate).toBeGreaterThanOrEqual(0);
+    expect(withMc.detailed.successRate).toBeLessThanOrEqual(1);
   });
 });

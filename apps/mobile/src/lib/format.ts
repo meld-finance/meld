@@ -29,6 +29,14 @@ export function formatCompactCurrency(amount: number): string {
   return compactCurrency.format(amount);
 }
 
+/** Keeps 2 decimals for $1M+ values (e.g. $2.63M) so retirement targets & shortfalls align clearly. */
+export function formatCompactTarget(amount: number): string {
+  const abs = Math.abs(amount);
+  const sign = amount < 0 ? '−' : '';
+  if (abs >= 999_950) return `${sign}$${(abs / 1_000_000).toFixed(2)}M`;
+  return `${sign}${compactCurrency.format(abs)}`;
+}
+
 /** "2026-10" → "Oct" (or "Oct 2025" with `withYear`). */
 export function formatMonth(month: string, withYear = false): string {
   const [y, m] = month.split('-').map(Number);

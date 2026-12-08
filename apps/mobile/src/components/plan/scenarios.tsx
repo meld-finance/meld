@@ -8,7 +8,7 @@ import {
   type RetirementPlan,
   type RetirementSummary,
 } from '@meld/shared';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
@@ -16,6 +16,7 @@ import { Card } from '@/components/card';
 import { Dropdown } from '@/components/dropdown';
 import { Input } from '@/components/form-fields';
 import { InfoTip } from '@/components/info-tip';
+import { ComparePillButton } from '@/components/plan/retirement-parts';
 import { TIPS } from '@/components/plan/retirement-tips';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -23,7 +24,7 @@ import { Spacing, type ThemeColor } from '@/constants/theme';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useTheme } from '@/hooks/use-theme';
 import { confirm } from '@/lib/confirm';
-import { formatCompactCurrency } from '@/lib/format';
+import { formatCompactCurrency, formatCompactTarget } from '@/lib/format';
 import { useCreateScenario, useDeleteScenario, useUpdateScenario } from '@/lib/queries';
 
 /** Fewer runs than the main card: one simulation per scenario. */
@@ -33,24 +34,20 @@ const COMPARE_TRIALS = 500;
 const leave = async (dirty: boolean) =>
   !dirty || confirm('Discard your changes?', 'Changes to this scenario haven’t been saved.', 'Discard');
 
-/** Compact toolbar for picking, copying, renaming, and removing scenarios; the active one is used across Meld. */
+/** Compact toolbar for picking, copying, renaming, comparing, and removing scenarios; the active one is used across Meld. */
 export function ScenarioBar({
   summary,
   dirty,
   onSelect,
-  compareCount,
-  compareOpen,
+  compareOpen = false,
   onToggleCompare,
-  rightSlot,
 }: {
   summary: RetirementSummary;
   dirty: boolean;
   /** null selects the active scenario. */
   onSelect: (id: string | null) => void;
-  compareCount?: number;
   compareOpen?: boolean;
   onToggleCompare?: () => void;
-  rightSlot?: ReactNode;
 }) {
   const theme = useTheme();
   const create = useCreateScenario();
@@ -131,19 +128,18 @@ export function ScenarioBar({
                 onPress={() => update.mutate({ id: scenario.id, active: true })}
               />
             )}
-            {compareCount !== undefined && compareCount > 1 && onToggleCompare && (
-              <Button
-                label={`Compare (${compareCount})`}
-                variant={compareOpen ? 'primary' : 'secondary'}
-                size="small"
-                onPress={onToggleCompare}
-              />
-            )}
             {scenarios.length > 1 && (
               <Button label="Delete" variant="secondary" size="small" loading={remove.isPending} onPress={deleteScenario} />
             )}
+            {onToggleCompare && (
+              <ComparePillButton
+                label={scenarios.length > 1 ? `Compare (${scenarios.length})` : 'Compare'}
+                expanded={compareOpen}
+                accessibilityLabel="Compare scenarios"
+                onPress={onToggleCompare}
+              />
+            )}
           </View>
-          {rightSlot && <View style={styles.rightSlot}>{rightSlot}</View>}
         </View>
       )}
       {error && <ThemedText type="small" themeColor="negative">{error.message}</ThemedText>}
@@ -170,12 +166,14 @@ export function ScenarioCompare({
   dirty,
   onSelect,
   onClose,
+  embedded = false,
 }: {
   summary: RetirementSummary;
   draft: RetirementPlan;
   dirty: boolean;
   onSelect: (id: string) => void;
   onClose?: () => void;
+  embedded?: boolean;
 }) {
   const theme = useTheme();
   const draftKey = useDebouncedValue(JSON.stringify(draft), 250);
@@ -196,10 +194,10 @@ export function ScenarioCompare({
               : String(inputs.retirementAge),
         },
         { text: formatCompactCurrency(p.spendingAtRetirement) },
-        { text: formatCompactCurrency(p.atRetirement) },
-        { text: formatCompactCurrency(p.needed) },
+        { text: formatCompactTarget(p.atRetirement) },
+        { text: formatCompactTarget(p.needed) },
         {
-          text: p.gap > 0 ? `Short ${formatCompactCurrency(p.gap)}` : `+${formatCompactCurrency(-p.gap)}`,
+          text: p.gap > 0 ? `Short ${formatCompactTarget(p.gap)}` : `+${formatCompactTarget(-p.gap)}`,
           color: p.gap > 0 ? 'negative' : 'positive',
           bold: true,
         },
@@ -217,11 +215,13 @@ export function ScenarioCompare({
     if (id !== summary.scenario.id && (await leave(dirty))) onSelect(id);
   }
 
-  return (
-    <Card
-      title="Compare scenarios"
-      subtitle={`Spending is in the first year of retirement. “Lasts” is the share of ${COMPARE_TRIALS} random-return runs where the money lasts.`}
-      action={onClose ? <Button label="Close" variant="secondary" size="small" onPress={onClose} /> : undefined}>
+  const content =
+    summary.scenarios.length <= 1 ? (
+      <ThemedText type="small" themeColor="textSecondary">
+        You have 1 saved scenario (“{summary.scenario.name}”). Click Copy in the top bar to create another scenario (like
+        “Retire at 60”) and compare them side by side.
+      </ThemedText>
+    ) : (
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
         <View>
           <View style={[styles.tableRow, { borderColor: theme.border }]}>
@@ -277,13 +277,26 @@ export function ScenarioCompare({
           })}
         </View>
       </ScrollView>
+    );
+
+  if (embedded) return content;
+
+  return (
+    <Card
+      title="Compare scenarios"
+      subtitle={`Spending is in the first year of retirement. “Lasts” is the share of ${COMPARE_TRIALS} random-return runs where the money lasts.`}
+      action={onClose ? <Button label="Close" variant="secondary" size="small" onPress={onClose} /> : undefined}>
+      {content}
     </Card>
   );
 }
 
 const styles = StyleSheet.create({
   toolbar: {
-    zIndex: 20,
+    zIndex: 25,
+    flexGrow: 1,
+    flexShrink: 1,
+    maxWidth: '100%',
     borderWidth: 1,
     borderRadius: Spacing.three + Spacing.one,
     paddingVertical: Spacing.two + Spacing.half,
@@ -292,17 +305,15 @@ const styles = StyleSheet.create({
   },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
   labelGroup: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
-  picker: { flexGrow: 1, flexBasis: 170, maxWidth: 260 },
+  picker: { flexGrow: 1, flexShrink: 1, flexBasis: 150, maxWidth: 220 },
   grow: { flexGrow: 1, flexBasis: 220 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
-  rightSlot: {
-    marginLeft: 'auto',
-    maxWidth: '100%',
-    flexShrink: 1,
+  actions: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
     gap: Spacing.two,
+    flexShrink: 1,
+    maxWidth: '100%',
   },
   tableRow: {
     flexDirection: 'row',

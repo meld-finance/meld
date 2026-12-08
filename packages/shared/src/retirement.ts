@@ -1000,29 +1000,45 @@ function summarizeTaxPass(pass: {
   };
 }
 
-function projectRetirementDetailed(i: RetirementInputs, cfg: DetailedRetirementConfig): RetirementProjection {
+function retirementBucketShares(
+  atStartSnapshot: ReturnType<typeof initBucketState>,
+  cfg: DetailedRetirementConfig,
+) {
+  const snapTotal = totalBuckets(atStartSnapshot);
+  return {
+    sharePretax: snapTotal > 0 ? atStartSnapshot.pretax / snapTotal : cfg.contributionSplit.pretax,
+    shareRoth: snapTotal > 0 ? atStartSnapshot.roth / snapTotal : cfg.contributionSplit.roth,
+    shareTaxable: snapTotal > 0 ? atStartSnapshot.taxable / snapTotal : cfg.contributionSplit.taxable,
+    taxableBasisRatio: atStartSnapshot.taxable > 0 ? atStartSnapshot.taxableBasis / atStartSnapshot.taxable : 0.5,
+    share457b: atStartSnapshot.pretax > 0 ? atStartSnapshot.pretax457b / atStartSnapshot.pretax : 0,
+    shareRothBasis: atStartSnapshot.roth > 0 ? atStartSnapshot.rothBasis / atStartSnapshot.roth : 0,
+  };
+}
+
+function scaleRetirementStartState(
+  totalAtStart: number,
+  shares: ReturnType<typeof retirementBucketShares>,
+): ReturnType<typeof initBucketState> {
+  return {
+    pretax: totalAtStart * shares.sharePretax,
+    roth: totalAtStart * shares.shareRoth,
+    taxable: totalAtStart * shares.shareTaxable,
+    taxableBasis: totalAtStart * shares.shareTaxable * shares.taxableBasisRatio,
+    pretax457b: totalAtStart * shares.sharePretax * shares.share457b,
+    rothBasis: totalAtStart * shares.shareRoth * shares.shareRothBasis,
+  };
+}
+
+function projectRetirementDetailedWithPass(i: RetirementInputs, cfg: DetailedRetirementConfig) {
   const pass = runDetailedForwardPass(i, cfg);
   const { r, start, taxCtx, points, atRetirement, atStartSnapshot, depletionAge } = pass;
   const firstRetire = firstRetireAge(i);
 
   // Solve minimum balance needed at `start` preserving the bucket composition at `start`.
-  const snapTotal = totalBuckets(atStartSnapshot);
-  const sharePretax = snapTotal > 0 ? atStartSnapshot.pretax / snapTotal : cfg.contributionSplit.pretax;
-  const shareRoth = snapTotal > 0 ? atStartSnapshot.roth / snapTotal : cfg.contributionSplit.roth;
-  const shareTaxable = snapTotal > 0 ? atStartSnapshot.taxable / snapTotal : cfg.contributionSplit.taxable;
-  const taxableBasisRatio = atStartSnapshot.taxable > 0 ? atStartSnapshot.taxableBasis / atStartSnapshot.taxable : 0.5;
-  const share457b = atStartSnapshot.pretax > 0 ? atStartSnapshot.pretax457b / atStartSnapshot.pretax : 0;
-  const shareRothBasis = atStartSnapshot.roth > 0 ? atStartSnapshot.rothBasis / atStartSnapshot.roth : 0;
+  const shares = retirementBucketShares(atStartSnapshot, cfg);
 
   const survivesFromStart = (totalAtStart: number): boolean => {
-    const s = {
-      pretax: totalAtStart * sharePretax,
-      roth: totalAtStart * shareRoth,
-      taxable: totalAtStart * shareTaxable,
-      taxableBasis: totalAtStart * shareTaxable * taxableBasisRatio,
-      pretax457b: totalAtStart * sharePretax * share457b,
-      rothBasis: totalAtStart * shareRoth * shareRothBasis,
-    };
+    const s = scaleRetirementStartState(totalAtStart, shares);
     for (let age = start; age < i.lifeExpectancy; age++) {
       if (age > start) {
         const lump = salesAt(i, age) + onceAt(i, age);
@@ -1064,16 +1080,23 @@ function projectRetirementDetailed(i: RetirementInputs, cfg: DetailedRetirementC
   }
 
   return {
-    points,
-    sales: projectedSales(i),
-    spendingAtRetirement: Math.round(spendingAt(i, start)),
-    atRetirement: atRetirementDollars,
-    needed: neededDollars,
-    gap,
-    extraMonthly,
-    depletionAge,
-    taxSummary: summarizeTaxPass(pass),
+    pass,
+    projection: {
+      points,
+      sales: projectedSales(i),
+      spendingAtRetirement: Math.round(spendingAt(i, start)),
+      atRetirement: atRetirementDollars,
+      needed: neededDollars,
+      gap,
+      extraMonthly,
+      depletionAge,
+      taxSummary: summarizeTaxPass(pass),
+    } satisfies RetirementProjection,
   };
+}
+
+function projectRetirementDetailed(i: RetirementInputs, cfg: DetailedRetirementConfig): RetirementProjection {
+  return projectRetirementDetailedWithPass(i, cfg).projection;
 }
 
 export const WITHDRAWAL_ORDERS: readonly WithdrawalOrder[] = ['taxable_first', 'bracket_fill', 'pretax_first', 'pro_rata'];
@@ -1940,5 +1963,404 @@ export function retirementLevers(
     spending,
     socialSecurity: null,
     longevity,
+  };
+}
+
+// --- Model comparison (Rule of 4% vs. Simple vs. Detailed) ------------------
+
+export const RULE_WITHDRAWAL_RATES = [3.5, 4, 4.5] as const;
+export type RuleWithdrawalRate = (typeof RULE_WITHDRAWAL_RATES)[number];
+
+export const MODEL_TARGET_BASES = ['steady', 80, 90, 95] as const;
+export type ModelTargetBasis = (typeof MODEL_TARGET_BASES)[number];
+export const COMPARE_MODEL_TRIALS = 250;
+
+export type RuleOfThumbModel = {
+  withdrawalRate: number;
+  multiple: number;
+  spendingAtRetirement: number;
+  needed: number;
+  atRetirement: number;
+  gap: number;
+  safeAnnualSpending: number;
+  safeMonthlySpending: number;
+  firstYearPortfolioDraw: number;
+  impliedWithdrawalRate: number | null;
+  horizonYears: number;
+  steadyGuaranteedIncome: number;
+  neededNetOfGuaranteedIncome: number;
+  hasSocialSecurityLag: boolean;
+};
+
+export type ProjectedModelRow = {
+  atRetirement: number;
+  needed: number;
+  steadyNeeded: number;
+  gap: number;
+  extraMonthly: number | null;
+  depletionAge: number | null;
+  endingBalance: number;
+  successRate: number | null;
+};
+
+export type DetailedModelRow = ProjectedModelRow & {
+  withdrawalOrder: WithdrawalOrder;
+  rothConversionBracket: RothConversionBracket | null;
+  lifetimeTax: number;
+  lifetimeEarlyPenalty: number;
+  lifetimeRmd: number;
+  lifetimeRothConversions: number;
+  effectiveTaxRate: number;
+};
+
+export type RetirementModelComparison = {
+  activeMode: PlanningMode;
+  targetBasis: ModelTargetBasis;
+  volatility: number;
+  firstRetireAge: number;
+  lifeExpectancy: number;
+  horizonYears: number;
+  ruleOfThumb: RuleOfThumbModel;
+  simple: ProjectedModelRow;
+  detailed: DetailedModelRow;
+  detailedOptimal: (DetailedModelRow & { reason: StrategyRankReason; taxSavedVsCurrent: number }) | null;
+  detailedAlreadyOptimal: boolean;
+  deltas: {
+    simpleVsRule: number;
+    detailedVsSimple: number;
+    optimalVsDetailed: number | null;
+  };
+};
+
+/** Closed-form backward recurrence for the retirement-day balance that survives `targetRate` of random return paths. */
+function solveConfidenceNeededSimple(
+  i: RetirementInputs,
+  start: number,
+  targetRate: number,
+  returns: Float64Array,
+  trials: number,
+  steps: number,
+): { needed: number; trialReqs: Float64Array; hardestOrder: Int32Array } {
+  const trialReqs = new Float64Array(trials);
+  const hardestOrder = new Int32Array(trials);
+  for (let t = 0; t < trials; t++) hardestOrder[t] = t;
+  if (steps <= 0) return { needed: 0, trialReqs, hardestOrder };
+
+  for (let t = 0; t < trials; t++) {
+    let req = 0;
+    const baseIdx = t * steps;
+    for (let y = steps - 1; y >= 0; y--) {
+      const age = start + y;
+      const factor = Math.max(1e-9, 1 + returns[baseIdx + y]!);
+      const phase = yearPhase(i, age);
+      let b1: number;
+      if (phase === 'bridge') {
+        const b = bridgeFlowAt(i, age);
+        b1 = b.withdrawal > 0 ? b.withdrawal + req / factor : Math.max(0, (req - b.saving) / factor);
+      } else {
+        const need = withdrawalAt(i, age);
+        b1 = Math.max(0, need + req / factor);
+      }
+      const lump = y > 0 ? salesAt(i, age) + onceAt(i, age) : 0;
+      req = Math.max(0, b1 - lump);
+    }
+    trialReqs[t] = req;
+  }
+  hardestOrder.sort((a, b) => trialReqs[b]! - trialReqs[a]!);
+  // Ascending index `ceil(rate * trials) - 1` corresponds to descending index `trials - ceil(rate * trials)`.
+  const ascIdx = Math.min(trials - 1, Math.max(0, Math.ceil(targetRate * trials - 1e-9) - 1));
+  const hardestIdx = trials - 1 - ascIdx;
+  return {
+    needed: Math.max(0, Math.ceil(trialReqs[hardestOrder[hardestIdx]!]! - 0.005)),
+    trialReqs,
+    hardestOrder,
+  };
+}
+
+/** Early-exit binary search for the retirement-day balance that survives `targetRate` of random return paths in Detailed mode. */
+function solveConfidenceNeededDetailed(
+  i: RetirementInputs,
+  cfg: DetailedRetirementConfig,
+  pass: Pick<ReturnType<typeof runDetailedForwardPass>, 'start' | 'taxCtx' | 'atStartSnapshot'>,
+  baseNeeded: number,
+  simpleSolved: { simpleNeeded: number; simpleBaseNeeded: number; trialReqs: Float64Array; hardestOrder: Int32Array },
+  targetRate: number,
+  returns: Float64Array,
+  trials: number,
+  steps: number,
+): number {
+  if (steps <= 0) return 0;
+  const shares = retirementBucketShares(pass.atStartSnapshot, cfg);
+  const requiredSurvivors = Math.ceil(targetRate * trials - 1e-9);
+  const maxAllowedFailures = trials - requiredSurvivors;
+  const { simpleNeeded, simpleBaseNeeded, trialReqs, hardestOrder } = simpleSolved;
+
+  const meetsConfidence = (totalAtStart: number): boolean => {
+    let failed = 0;
+    let survived = 0;
+    for (let k = 0; k < trials; k++) {
+      const t = hardestOrder[k]!;
+      let trialFailed = false;
+      if (!cfg.includeCatchUps && totalAtStart < trialReqs[t]! - 1) {
+        trialFailed = true;
+      } else {
+        const s = scaleRetirementStartState(totalAtStart, shares);
+        const baseIdx = t * steps;
+        for (let y = 0; y < steps; y++) {
+          const age = pass.start + y;
+          if (y > 0 && applyBucketLump(s, salesAt(i, age) + onceAt(i, age))) {
+            trialFailed = true;
+            break;
+          }
+          if (stepDetailedYear(i, age, s, cfg, pass.taxCtx, returns[baseIdx + y]!).short) {
+            trialFailed = true;
+            break;
+          }
+        }
+      }
+      if (trialFailed) {
+        if (++failed > maxAllowedFailures) return false;
+      } else if (++survived >= requiredSurvivors) {
+        return true;
+      }
+    }
+    return survived >= requiredSurvivors;
+  };
+
+  if (meetsConfidence(0)) return 0;
+  const taxRatio = simpleBaseNeeded > 0 ? Math.max(1, baseNeeded / simpleBaseNeeded) : 1;
+  const guess = Math.max(baseNeeded, Math.round(simpleNeeded * taxRatio));
+  let lo = Math.max(0, Math.floor(guess * 0.9));
+  let hi = Math.max(lo + 10_000, Math.ceil(guess * 1.1));
+  if (lo > 0 && meetsConfidence(lo)) {
+    hi = lo;
+    lo = 0;
+  } else {
+    while (hi < 1e9 && !meetsConfidence(hi)) {
+      lo = hi;
+      hi = Math.max(hi * 2, hi + 100_000);
+    }
+  }
+  const tol = Math.max(50, Math.min(1_000, Math.round(hi * 0.0005)));
+  for (let iter = 0; iter < 14 && hi - lo > tol; iter++) {
+    const mid = (lo + hi) / 2;
+    if (meetsConfidence(mid)) hi = mid;
+    else lo = mid;
+  }
+  return Math.ceil(hi);
+}
+
+function toProjectedModelRow(
+  proj: RetirementProjection,
+  neededOverride: number | null,
+  successRate: number | null,
+): ProjectedModelRow {
+  const needed = neededOverride ?? proj.needed;
+  return {
+    atRetirement: proj.atRetirement,
+    needed,
+    steadyNeeded: proj.needed,
+    gap: needed - proj.atRetirement,
+    extraMonthly: proj.extraMonthly,
+    depletionAge: proj.depletionAge,
+    endingBalance: proj.points.at(-1)?.balance ?? 0,
+    successRate,
+  };
+}
+
+function toDetailedModelRow(
+  proj: RetirementProjection,
+  cfg: DetailedRetirementConfig,
+  neededOverride: number | null,
+  successRate: number | null,
+): DetailedModelRow {
+  return {
+    ...toProjectedModelRow(proj, neededOverride, successRate),
+    withdrawalOrder: cfg.withdrawalOrder,
+    rothConversionBracket: cfg.rothConversionBracket,
+    lifetimeTax: proj.taxSummary?.lifetimeTax ?? 0,
+    lifetimeEarlyPenalty: proj.taxSummary?.lifetimeEarlyPenalty ?? 0,
+    lifetimeRmd: proj.taxSummary?.lifetimeRmd ?? 0,
+    lifetimeRothConversions: proj.taxSummary?.lifetimeRothConversions ?? 0,
+    effectiveTaxRate: proj.taxSummary?.effectiveTaxRate ?? 0,
+  };
+}
+
+/**
+ * Evaluates the same retirement plan across the 4% rule of thumb, Simple (no tax),
+ * Detailed (current tax settings), and Detailed (optimal withdrawal/conversion strategy).
+ */
+export function compareRetirementModels(
+  plan: RetirementPlan,
+  summary: SummaryParts,
+  options?: {
+    withdrawalRate?: number;
+    targetBasis?: ModelTargetBasis;
+    includeMonteCarlo?: boolean;
+    includeOptimal?: boolean;
+    simulation?: SimulationSettings;
+  },
+): RetirementModelComparison | null {
+  const scoped = withPlan(summary, plan);
+  const simpleResolved = resolvePlan({ ...plan, planningMode: 'simple' }, scoped);
+  const detailedResolved = resolvePlan({ ...plan, planningMode: 'detailed' }, scoped);
+  if (!simpleResolved.inputs || !detailedResolved.inputs || !detailedResolved.inputs.detailed) return null;
+
+  const simpleInputs = simpleResolved.inputs;
+  const detailedInputs = detailedResolved.inputs;
+  const detailedCfg = detailedInputs.detailed!;
+
+  const withdrawalRate =
+    options?.withdrawalRate && Number.isFinite(options.withdrawalRate) && options.withdrawalRate > 0
+      ? options.withdrawalRate
+      : 4;
+  const targetBasis: ModelTargetBasis = options?.targetBasis ?? 90;
+  const includeMonteCarlo = options?.includeMonteCarlo ?? false;
+  const includeOptimal = options?.includeOptimal ?? true;
+  const simSettings = options?.simulation ?? { ...SIMULATION_DEFAULTS, trials: COMPARE_MODEL_TRIALS };
+
+  const startAge = Math.max(firstRetireAge(simpleInputs), simpleInputs.currentAge);
+  const fullStartAge = Math.max(fullRetireAge(simpleInputs), simpleInputs.currentAge);
+  const horizonYears = Math.max(1, simpleInputs.lifeExpectancy - startAge);
+  const postSteps = Math.max(0, simpleInputs.lifeExpectancy - startAge);
+  const postReturns =
+    targetBasis !== 'steady' && simSettings.volatility > 0 && postSteps > 0
+      ? precomputeReturns(simpleInputs.expectedReturn, simSettings, postSteps)
+      : null;
+
+  const simpleProj = projectRetirement(simpleInputs);
+  const simpleSolved =
+    postReturns && targetBasis !== 'steady'
+      ? solveConfidenceNeededSimple(simpleInputs, startAge, targetBasis / 100, postReturns, simSettings.trials, postSteps)
+      : null;
+  const simpleNeeded = simpleSolved ? simpleSolved.needed : simpleProj.needed;
+
+  const { pass: detailedPass, projection: detailedProj } = projectRetirementDetailedWithPass(detailedInputs, detailedCfg);
+  const detailedNeeded =
+    postReturns && simpleSolved && targetBasis !== 'steady'
+      ? solveConfidenceNeededDetailed(
+          detailedInputs,
+          detailedCfg,
+          detailedPass,
+          detailedProj.needed,
+          {
+            simpleNeeded,
+            simpleBaseNeeded: simpleProj.needed,
+            trialReqs: simpleSolved.trialReqs,
+            hardestOrder: simpleSolved.hardestOrder,
+          },
+          targetBasis / 100,
+          postReturns,
+          simSettings.trials,
+          postSteps,
+        )
+      : detailedProj.needed;
+
+  const simpleSim = includeMonteCarlo ? simulateRetirement(simpleInputs, simSettings) : null;
+  const detailedSim = includeMonteCarlo ? simulateRetirement(detailedInputs, simSettings) : null;
+
+  const multiple = Math.round((100 / withdrawalRate) * 100) / 100;
+  const ruleSpending = simpleProj.spendingAtRetirement;
+  const ruleNeeded = ruleSpending <= 0 ? 0 : Math.ceil(ruleSpending / (withdrawalRate / 100));
+  const safeAnnualSpending = Math.round(simpleProj.atRetirement * (withdrawalRate / 100));
+  const safeMonthlySpending = Math.round(safeAnnualSpending / 12);
+  const firstYearPortfolioDraw = Math.max(0, Math.round(withdrawalAt(simpleInputs, fullStartAge)));
+  const balanceAtFullStart =
+    simpleProj.points.find((pt) => pt.age === fullStartAge)?.balance ?? simpleProj.atRetirement;
+  const impliedWithdrawalRate =
+    balanceAtFullStart > 0 ? Math.round((firstYearPortfolioDraw / balanceAtFullStart) * 1000) / 10 : null;
+  const steadyGuaranteedIncome =
+    simpleInputs.socialSecurityAnnual +
+    simpleInputs.pensionAnnual +
+    (simpleInputs.partner ? simpleInputs.partner.socialSecurityAnnual + simpleInputs.partner.pensionAnnual : 0);
+  const neededNetOfGuaranteedIncome = Math.ceil(
+    Math.max(0, ruleSpending - steadyGuaranteedIncome) / (withdrawalRate / 100),
+  );
+  const hasSocialSecurityLag =
+    (simpleInputs.socialSecurityAnnual > 0 && simpleInputs.socialSecurityAge > startAge) ||
+    (!!simpleInputs.partner &&
+      simpleInputs.partner.socialSecurityAnnual > 0 &&
+      simpleInputs.partner.socialSecurityAgeInYours > startAge);
+
+  const strategyCmp = includeOptimal ? compareDetailedTaxStrategies(detailedInputs) : null;
+  let detailedOptimal: RetirementModelComparison['detailedOptimal'] = null;
+  if (strategyCmp?.bestOverall) {
+    const best = strategyCmp.bestOverall.outcome;
+    const cur = strategyCmp.current;
+    const sameSurvival = best.depletionAge === cur.depletionAge;
+    const samePenaltyStatus = (best.lifetimeEarlyPenalty === 0) === (cur.lifetimeEarlyPenalty === 0);
+    const alreadyBest = sameSurvival && samePenaltyStatus && cur.lifetimeTax - best.lifetimeTax <= TAX_TIE_TOLERANCE;
+    if (!alreadyBest) {
+      const optCfg: DetailedRetirementConfig = {
+        ...detailedCfg,
+        withdrawalOrder: best.withdrawalOrder,
+        rothConversionBracket: best.rothConversionBracket,
+      };
+      const optInputs: RetirementInputs = { ...detailedInputs, detailed: optCfg };
+      const { pass: optPass, projection: optProj } = projectRetirementDetailedWithPass(optInputs, optCfg);
+      const optNeeded =
+        postReturns && simpleSolved && targetBasis !== 'steady'
+          ? solveConfidenceNeededDetailed(
+              optInputs,
+              optCfg,
+              optPass,
+              optProj.needed,
+              {
+                simpleNeeded,
+                simpleBaseNeeded: simpleProj.needed,
+                trialReqs: simpleSolved.trialReqs,
+                hardestOrder: simpleSolved.hardestOrder,
+              },
+              targetBasis / 100,
+              postReturns,
+              simSettings.trials,
+              postSteps,
+            )
+          : optProj.needed;
+      const optSim = includeMonteCarlo ? simulateRetirement(optInputs, simSettings) : null;
+      const taxSavedVsCurrent = Math.max(
+        0,
+        (detailedProj.taxSummary?.lifetimeTax ?? 0) - (optProj.taxSummary?.lifetimeTax ?? 0),
+      );
+      detailedOptimal = {
+        ...toDetailedModelRow(optProj, optCfg, optNeeded, optSim ? optSim.successRate : null),
+        reason: strategyCmp.bestOverall.reason,
+        taxSavedVsCurrent,
+      };
+    }
+  }
+
+  return {
+    activeMode: plan.planningMode,
+    targetBasis,
+    volatility: simSettings.volatility,
+    firstRetireAge: startAge,
+    lifeExpectancy: simpleInputs.lifeExpectancy,
+    horizonYears,
+    ruleOfThumb: {
+      withdrawalRate,
+      multiple,
+      spendingAtRetirement: ruleSpending,
+      needed: ruleNeeded,
+      atRetirement: simpleProj.atRetirement,
+      gap: ruleNeeded - simpleProj.atRetirement,
+      safeAnnualSpending,
+      safeMonthlySpending,
+      firstYearPortfolioDraw,
+      impliedWithdrawalRate,
+      horizonYears,
+      steadyGuaranteedIncome,
+      neededNetOfGuaranteedIncome,
+      hasSocialSecurityLag,
+    },
+    simple: toProjectedModelRow(simpleProj, simpleNeeded, simpleSim ? simpleSim.successRate : null),
+    detailed: toDetailedModelRow(detailedProj, detailedCfg, detailedNeeded, detailedSim ? detailedSim.successRate : null),
+    detailedOptimal,
+    detailedAlreadyOptimal: !!strategyCmp?.bestOverall && detailedOptimal === null,
+    deltas: {
+      simpleVsRule: simpleNeeded - ruleNeeded,
+      detailedVsSimple: detailedNeeded - simpleNeeded,
+      optimalVsDetailed: detailedOptimal ? detailedOptimal.needed - detailedNeeded : null,
+    },
   };
 }

@@ -1,5 +1,5 @@
 import { useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { Icon } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
@@ -18,11 +18,19 @@ export type Tip = { title: string; body: string };
 
 export type InfoTipProps = { title: string; children: ReactNode };
 
-/**
- * A small ⓘ that explains a term in plain words. Tapping opens a bubble next to it; tapping anywhere
- * (or Escape on the web) closes it.
- */
-export function InfoTip({ title, children }: InfoTipProps) {
+export type TipTriggerState = { hovered: boolean; pressed: boolean; open: boolean };
+
+export type TipTriggerProps = {
+  title: string;
+  body: ReactNode;
+  accessibilityLabel?: string;
+  hitSlop?: number;
+  style?: StyleProp<ViewStyle> | ((state: TipTriggerState) => StyleProp<ViewStyle>);
+  children: ReactNode | ((state: TipTriggerState) => ReactNode);
+};
+
+/** Interactive trigger that opens a plain-words modal bubble when tapped. */
+export function TipTrigger({ title, body, accessibilityLabel, hitSlop, style, children }: TipTriggerProps) {
   const theme = useTheme();
   const window = useWindowDimensions();
   const anchor = useRef<ComponentRef<typeof Pressable>>(null);
@@ -46,18 +54,25 @@ export function InfoTip({ title, children }: InfoTipProps) {
     };
   })();
 
+  const isOpen = !!at;
+
   return (
     <>
       <Pressable
         ref={anchor}
         onPress={open}
-        hitSlop={10}
+        hitSlop={hitSlop}
         accessibilityRole="button"
-        accessibilityLabel={`What’s ${title.toLowerCase()}?`}
-        style={({ hovered, pressed }) => [styles.icon, (hovered || pressed || at) && { opacity: 1 }]}>
-        <Icon name="info" size={15} themeColor={at ? 'tint' : 'textSecondary'} strokeWidth={2} />
+        accessibilityLabel={accessibilityLabel ?? `What’s ${title.toLowerCase()}?`}
+        accessibilityState={{ expanded: isOpen }}
+        style={(state) =>
+          typeof style === 'function' ? style({ hovered: false, pressed: state.pressed, open: isOpen }) : style
+        }>
+        {(state) =>
+          typeof children === 'function' ? children({ hovered: false, pressed: state.pressed, open: isOpen }) : children
+        }
       </Pressable>
-      <Modal transparent visible={!!at} onRequestClose={close} animationType="fade">
+      <Modal transparent visible={isOpen} onRequestClose={close} animationType="fade">
         <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel="Close" />
         {place && (
           <ThemedView
@@ -66,20 +81,37 @@ export function InfoTip({ title, children }: InfoTipProps) {
             style={[styles.bubble, place, { borderColor: theme.border }]}>
             <ScrollView contentContainerStyle={styles.bubbleContent} showsVerticalScrollIndicator>
               <ThemedText type="smallBold">{title}</ThemedText>
-              {typeof children === 'string' ? (
-                children.split('\n\n').map((p, i) => (
+              {typeof body === 'string' ? (
+                body.split('\n\n').map((p, i) => (
                   <ThemedText key={`${i}-${p}`} type="small" themeColor="textSecondary">
                     {p}
                   </ThemedText>
                 ))
               ) : (
-                children
+                body
               )}
             </ScrollView>
           </ThemedView>
         )}
       </Modal>
     </>
+  );
+}
+
+/**
+ * A small ⓘ that explains a term in plain words. Tapping opens a bubble next to it; tapping anywhere
+ * (or Escape on the web) closes it.
+ */
+export function InfoTip({ title, children }: InfoTipProps) {
+  return (
+    <TipTrigger
+      title={title}
+      body={children}
+      hitSlop={10}
+      accessibilityLabel={`What’s ${title.toLowerCase()}?`}
+      style={({ hovered, pressed, open }) => [styles.icon, (hovered || pressed || open) && { opacity: 1 }]}>
+      {({ open }) => <Icon name="info" size={15} themeColor={open ? 'tint' : 'textSecondary'} strokeWidth={2} />}
+    </TipTrigger>
   );
 }
 
