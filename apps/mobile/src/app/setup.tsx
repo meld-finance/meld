@@ -41,9 +41,9 @@ export default function SetupScreen() {
         <Card title="Finish setting up in .env">
           <ThemedText themeColor="textSecondary">
             This Meld reads its settings from <ThemedText type="code">.env</ThemedText>. Set{' '}
-            <ThemedText type="code">APP_PASSPHRASE</ThemedText> (or <ThemedText type="code">APP_PASSPHRASE_OFF=1</ThemedText>), then
-            either <ThemedText type="code">PLAID_CLIENT_ID</ThemedText> and a Plaid secret, or{' '}
-            <ThemedText type="code">MELD_DEMO=1</ThemedText> to look around with demo data, and restart Meld.
+            <ThemedText type="code">APP_PASSPHRASE</ThemedText> (or <ThemedText type="code">APP_PASSPHRASE_OFF=1</ThemedText>), then{' '}
+            <ThemedText type="code">MELD_DIRECT=1</ThemedText> for your own accounts (or{' '}
+            <ThemedText type="code">MELD_DEMO=1</ThemedText> to look around with demo data), and restart Meld.
           </ThemedText>
         </Card>
       </Shell>
@@ -63,6 +63,11 @@ export default function SetupScreen() {
   function startSandbox() {
     endTour();
     complete.mutate({ passphrase: chosenPassphrase });
+  }
+
+  function startDirect() {
+    endTour();
+    complete.mutate({ passphrase: chosenPassphrase, direct: true });
   }
 
   function connect() {
@@ -167,9 +172,9 @@ export default function SetupScreen() {
       <Card title="Where your data goes">
         <DataFlow />
         <ThemedText type="small" themeColor="textSecondary">
-          Meld runs here, the way a spreadsheet does. Plaid passes your balances and transactions from your bank to this
-          computer, as it does for apps like Venmo. AI is off until you turn it on in Ask Meld, and then it only sees what a
-          question needs.
+          Meld runs here, the way a spreadsheet does. With Meld Direct, your accounts sync straight from your browser,
+          isolated Vault sessions, statements, instant push alerts, or personal APIs—with no third-party aggregator holding
+          your bank credentials. AI is off until you turn it on in Ask Meld, and then it only sees what a question needs.
         </ThemedText>
       </Card>
       <View style={styles.choices}>
@@ -185,8 +190,13 @@ export default function SetupScreen() {
         />
         <Choice
           title="Connect my banks"
-          body="Make a free Plaid account (about 10 minutes, with pictures of each step), then link your accounts."
-          action={<Button label="Connect my banks" variant="secondary" onPress={() => setStep('banks')} disabled={complete.isPending} />}
+          body="Start with your own empty database right away using Meld Direct (Vault, Browser Companion, statements, push alerts, or direct APIs)—no Plaid account needed."
+          action={
+            <View style={styles.choiceButtons}>
+              <Button label="Use my own accounts" variant="secondary" onPress={startDirect} loading={complete.isPending} />
+              <Button label="Legacy Plaid keys" variant="secondary" onPress={() => setStep('banks')} disabled={complete.isPending} />
+            </View>
+          }
         />
       </View>
       {saving}

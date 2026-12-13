@@ -32,11 +32,13 @@ export async function ensureDatabase(url: string) {
 
 /** Whether the database holds anything other than demo data, which seeding would wipe. */
 async function hasRealData(db: Db): Promise<boolean> {
-  const [row] = await db
+  const [plaidRow] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(schema.plaidItems)
     .where(sql`${schema.plaidItems.plaidItemId} not like ${`${DEMO_ID_PREFIX}%`}`);
-  return (row?.n ?? 0) > 0;
+  if ((plaidRow?.n ?? 0) > 0) return true;
+  const [directRow] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.connections);
+  return (directRow?.n ?? 0) > 0;
 }
 
 /** Today's close for each demo ticker, falling back to the built-in prices. */

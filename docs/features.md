@@ -4,7 +4,7 @@
 
 What each part of Meld does and how it works. For installing, see [Install](install.md). Each area below has its own guide with screenshots.
 
-> **Built for the US.** Meld is built for US households—US banks through Plaid, US dollars, 401(k)/IRA/HSA accounts, Social Security, and US federal & state taxes—and won't work well outside the US.
+> **Built for the US.** Meld is built for US households—US banks and brokerages through Meld Direct (or optional Plaid keys), US dollars, 401(k)/IRA/HSA accounts, Social Security, and US federal & state taxes—and won't work well outside the US.
 >
 > **Not financial advice.** Meld's estimates and suggestions (tax, retirement, estate, Ask Meld) are simple planning and educational tools, not professional financial, tax or legal advice.
 
@@ -25,7 +25,7 @@ Five tabs:
 | Guide | What it's for |
 | --- | --- |
 | [Demo data & tour](features/demo.md) | Look around with the Rivera household and the product tour |
-| [Linking accounts](features/accounts.md) | Connect banks with Plaid, sync, reconnect, Sandbox |
+| [Linking accounts](features/accounts.md) | Meld Direct (Vault, Browser Companion, Statements, Apple Pay / email alerts, FinanceKit, IBKR/Schwab/OFX) & optional Plaid |
 | [Home, cash flow & budgets](features/home-and-spending.md) | Net worth, cash flow, income, categories, rules, budgets |
 | [Recurring, autopay & alerts](features/recurring-and-alerts.md) | Subscriptions, bills, autopay coverage, ntfy push |
 | [Cash & emergency fund](features/cash.md) | Liquid cash, APYs, runway, idle-cash nudges |

@@ -128,17 +128,18 @@
 
 <p>Unlike hosted finance apps, Meld has no servers: your history and bank connections exist only on your computer, and AI sees only what a question needs.</p>
 
-<p>Meld talks to these outside services only. Each one is optional except Plaid (not used for demo data) and GitHub's update check.</p>
+<p>Meld talks to these outside services only. Every service below is optional except GitHub's update check on the desktop app.</p>
 
 <div class="table-wrap">
 <table>
 <thead><tr><th scope="col">Service</th><th scope="col">When</th><th scope="col">What's sent</th></tr></thead>
 <tbody>
-<tr><td><strong>Plaid</strong> (with your own keys)</td><td>Linking accounts and every sync (every 6 hours, or on <strong>Refresh</strong>)</td><td>Your bank sign-in goes to Plaid and your bank through Plaid's own window, never through Meld. Meld receives balances, transactions, holdings, investment activity and loan details. Tapping <strong>Get from bank</strong> on an account's estate screen also fetches that checking or savings account's full number (Plaid Auth); it's kept, encrypted, only if you save it.</td></tr>
+<tr><td><strong>Meld Direct</strong> (your banks directly)</td><td><strong>Meld Vault</strong>, <strong>Browser Companion</strong> (<code>127.0.0.1</code>), or direct connectors (<strong>IBKR Flex</strong>, <strong>Schwab</strong>, <strong>Direct OFX</strong>, <strong>SimpleFIN</strong>)</td><td>Direct HTTPS to your institution (or SimpleFIN if configured). Vault and Companion never store bank passwords, and auto-learned portal schemas strip 100% of numbers/PII locally. OFX/QFX/CSV/FDX files and FinanceKit/Shortcuts pushes stay on your devices.</td></tr>
+<tr><td><strong>Plaid</strong> (optional, with your own keys)</td><td>Linking accounts and every sync (every 6 hours, or on <strong>Refresh</strong>)</td><td>Your bank sign-in goes to Plaid and your bank in Plaid's window, never through Meld. Meld receives balances, transactions, holdings, investment activity and loans (plus checking/savings numbers via Plaid Auth only if you tap <strong>Get from bank</strong> and save).</td></tr>
 <tr><td><strong>GitHub</strong></td><td>Mac app update checks (on launch &amp; every 4 hours); <strong>What's new</strong></td><td>Nothing about you or your finances: just requests for Meld's public release list (GitHub sees your IP). Updates download only when you click <strong>Update</strong>.</td></tr>
 <tr><td><strong>Yahoo Finance</strong></td><td>Investments → Performance &amp; Equity, and demo data</td><td>Ticker symbols only, to fetch daily prices.</td></tr>
 <tr><td><strong>Anthropic</strong> (if you add an API key)</td><td>Ask Meld with a Claude model</td><td>Your question, any files or screenshots you attach, a compact overview snapshot (totals, counts, basic profile), and whatever the AI looks up to answer (for example matching transactions, holdings or budgets).</td></tr>
-<tr><td></td><td>Insurance or Equity → Upload PDF / Paste table</td><td>The <strong>whole PDF</strong> or pasted text you submit.</td></tr>
+<tr><td></td><td>Insurance, Equity or Statement → Upload PDF / Paste</td><td>The <strong>whole PDF</strong> or pasted text you submit (OFX/QFX/CSV/FDX files are parsed offline locally).</td></tr>
 <tr><td></td><td>Home or vehicle value lookup</td><td>The property address, or the vehicle's year, make, model, mileage and ZIP code.</td></tr>
 <tr><td></td><td>Accounts → Investments → Exposure</td><td>Fund tickers and names.</td></tr>
 <tr><td><strong>OpenAI</strong> (if you sign in with ChatGPT)</td><td>Ask Meld with a ChatGPT model, on your ChatGPT plan</td><td>The same as Ask Meld above (including attached files or screenshots). Requests are sent with <code>store: false</code>.</td></tr>
@@ -161,7 +162,7 @@
 <h2 id="whats-protected-on-disk">What's protected on disk<a class="heading-anchor" href="#whats-protected-on-disk" aria-label="Link to What's protected on disk">#</a></h2>
 
 <ul>
-<li>Plaid access tokens, full account and policy numbers kept for the family packet, uploaded insurance, equity and estate PDFs, Ask Meld chat attachments, Plaid, Anthropic and OpenRouter keys saved from the app, and your ChatGPT sign-in are encrypted (AES-256-GCM) with <code>ENCRYPTION_KEY</code>. The Mac app makes that key on first run and keeps it in your macOS Keychain (Windows: Credential Manager); Docker reads it from <code>.env</code>. A copy of the data or documents folder can't be opened without it.</li>
+<li>Meld Direct credentials (IBKR, Schwab, Direct OFX, SimpleFIN), scoped Companion/webhook tokens, Plaid tokens, saved full account/policy numbers, uploaded PDFs, Ask Meld attachments, saved API keys, and your ChatGPT sign-in are encrypted (AES-256-GCM) with <code>ENCRYPTION_KEY</code>. The Mac app keeps that key in macOS Keychain (Windows: Credential Manager); Docker reads it from <code>.env</code>. A copy of the data or documents folder can't be opened without it.</li>
 <li>The passphrase you choose in the app is stored only as a salted scrypt hash.</li>
 <li>Everything else (transactions, balances, holdings) is stored unencrypted in the database, protected by your computer's own security. Turn on full-disk encryption (FileVault on macOS, BitLocker on Windows) if you haven't already.</li>
 <li>With Docker, <code>.env</code> holds your secrets. <code>scripts/setup.sh</code> creates it readable only by you; don't commit or share it.</li>

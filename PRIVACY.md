@@ -6,15 +6,16 @@ Meld runs on your own computer. There is no Meld server, no account with the aut
 
 Unlike hosted finance apps, Meld has no servers: your history and bank connections exist only on your computer, and AI sees only what a question needs.
 
-Meld talks to these outside services only. Each one is optional except Plaid (not used for demo data) and GitHub's update check.
+Meld talks to these outside services only. Every service below is optional except GitHub's update check on the desktop app.
 
 | Service | When | What's sent |
 | --- | --- | --- |
-| **Plaid** (with your own keys) | Linking accounts and every sync (every 6 hours, or on **Refresh**) | Your bank sign-in goes to Plaid and your bank through Plaid's own window, never through Meld. Meld receives balances, transactions, holdings, investment activity and loan details. Tapping **Get from bank** on an account's estate screen also fetches that checking or savings account's full number (Plaid Auth); it's kept, encrypted, only if you save it. |
+| **Meld Direct** (your banks directly) | **Meld Vault**, **Browser Companion** (`127.0.0.1`), or direct connectors (**IBKR Flex**, **Schwab**, **Direct OFX**, **SimpleFIN**) | Direct HTTPS to your institution (or SimpleFIN if configured). Vault and Companion never store bank passwords, and auto-learned portal schemas strip 100% of numbers/PII locally. OFX/QFX/CSV/FDX files and FinanceKit/Shortcuts pushes stay on your devices. |
+| **Plaid** (optional, with your own keys) | Linking accounts and every sync (every 6 hours, or on **Refresh**) | Your bank sign-in goes to Plaid and your bank in Plaid's window, never through Meld. Meld receives balances, transactions, holdings, investment activity and loans (plus checking/savings numbers via Plaid Auth only if you tap **Get from bank** and save). |
 | **GitHub** | Mac app update checks (on launch & every 4 hours); **What's new** | Nothing about you or your finances: just requests for Meld's public release list (GitHub sees your IP). Updates download only when you click **Update**. |
 | **Yahoo Finance** | Investments → Performance & Equity, and demo data | Ticker symbols only, to fetch daily prices. |
 | **Anthropic** (if you add an API key) | Ask Meld with a Claude model | Your question, any files or screenshots you attach, a compact overview snapshot (totals, counts, basic profile), and whatever the AI looks up to answer (for example matching transactions, holdings or budgets). |
-| | Insurance or Equity → Upload PDF / Paste table | The **whole PDF** or pasted text you submit. |
+| | Insurance, Equity or Statement → Upload PDF / Paste | The **whole PDF** or pasted text you submit (OFX/QFX/CSV/FDX files are parsed offline locally). |
 | | Home or vehicle value lookup | The property address, or the vehicle's year, make, model, mileage and ZIP code. |
 | | Accounts → Investments → Exposure | Fund tickers and names. |
 | **OpenAI** (if you sign in with ChatGPT) | Ask Meld with a ChatGPT model, on your ChatGPT plan | The same as Ask Meld above (including attached files or screenshots). Requests are sent with `store: false`. |
@@ -33,7 +34,7 @@ Anthropic's API doesn't train on your data by default and keeps it for a limited
 
 ## What's protected on disk
 
-- Plaid access tokens, full account and policy numbers kept for the family packet, uploaded insurance, equity and estate PDFs, Ask Meld chat attachments, Plaid, Anthropic and OpenRouter keys saved from the app, and your ChatGPT sign-in are encrypted (AES-256-GCM) with `ENCRYPTION_KEY`. The Mac app makes that key on first run and keeps it in your macOS Keychain (Windows: Credential Manager); Docker reads it from `.env`. A copy of the data or documents folder can't be opened without it.
+- Meld Direct credentials (IBKR, Schwab, Direct OFX, SimpleFIN), scoped Companion/webhook tokens, Plaid tokens, saved full account/policy numbers, uploaded PDFs, Ask Meld attachments, saved API keys, and your ChatGPT sign-in are encrypted (AES-256-GCM) with `ENCRYPTION_KEY`. The Mac app keeps that key in macOS Keychain (Windows: Credential Manager); Docker reads it from `.env`. A copy of the data or documents folder can't be opened without it.
 - The passphrase you choose in the app is stored only as a salted scrypt hash.
 - Everything else (transactions, balances, holdings) is stored unencrypted in the database, protected by your computer's own security. Turn on full-disk encryption (FileVault on macOS, BitLocker on Windows) if you haven't already.
 - With Docker, `.env` holds your secrets. `scripts/setup.sh` creates it readable only by you; don't commit or share it.

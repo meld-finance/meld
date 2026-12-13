@@ -12,6 +12,7 @@ import { loadSecrets } from './secrets';
 import type { Direction } from './transfer';
 import { createTray } from './tray';
 import { Updater } from './updater';
+import { VaultManager } from './vault';
 
 /** Meld's usual address, so a phone bookmark (via Tailscale) keeps working; another is picked if it's taken. */
 const PREFERRED_PORT = 47800;
@@ -49,6 +50,8 @@ function isTrustedUrl(url: string) {
     return false;
   }
 }
+
+const vault = new VaultManager();
 
 const updater = new Updater({
   isTrustedUrl,
@@ -167,7 +170,10 @@ async function start() {
     env,
     port,
     onCrash: (code) => showError(new Error(`Meld’s server stopped unexpectedly (${code}).`)),
-    onMessage: (msg) => updater.handleApiMessage(msg, (reply) => api?.send(reply)),
+    onMessage: (msg) => {
+      updater.handleApiMessage(msg, (reply) => api?.send(reply));
+      vault.handleApiMessage(msg, (reply) => api?.send(reply));
+    },
   });
   await api.start();
   api.send({ type: 'update-state', state: updater.current } satisfies DesktopUpdateIpcMessage);

@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "Meld Browser Companion",
+  "version": "0.1.0",
+  "description": "Sync your logged-in bank, card, brokerage, and 401(k) tabs directly to Meld on 127.0.0.1 with zero stored credentials.",
+  "permissions": [
+    "storage",
+    "tabs",
+    "scripting"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "service-worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Meld Browser Companion",
+    "default_popup": "popup/popup.html"
+  }
+}

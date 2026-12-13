@@ -21,6 +21,7 @@ import { registerAlertRoutes } from './routes/alerts';
 import { registerCashRoutes } from './routes/cash';
 import { registerChatRoutes } from './routes/chat';
 import { registerChatGPTRoutes } from './routes/chatgpt';
+import { registerConnectRoutes } from './routes/connect';
 import { registerEstateRoutes } from './routes/estate';
 import { registerEquityRoutes } from './routes/equity';
 import { registerInsuranceRoutes } from './routes/insurance';
@@ -41,6 +42,7 @@ import { evaluateAlerts } from './services/alerts';
 import { ReleaseNotes, appVersion } from './services/releases';
 import type { PhoneAccessService } from './services/tailscale';
 import type { DesktopUpdater } from './services/updater';
+import type { DesktopVaultBridge } from './services/vault';
 import type { DocumentStorage } from './storage';
 import { API_PREFIX, registerWebApp } from './web';
 
@@ -62,6 +64,8 @@ export type AppDeps = {
   phoneAccess?: PhoneAccessService | null;
   /** Desktop app updates over parent-child IPC; only the packaged desktop app has it. */
   updater?: DesktopUpdater | null;
+  /** Desktop isolated Vault browser sessions over parent-child IPC; desktop app only. */
+  vault?: DesktopVaultBridge | null;
   /** Release notes from GitHub; tests can pass their own. */
   releases?: ReleaseNotes;
   /** Runtime demo/real DB mode controller; defaults to static `deps.db` and `env.MELD_DEMO`. */
@@ -154,7 +158,15 @@ async function createApp(env: Env) {
     reply.header('X-Frame-Options', 'DENY');
   });
 
-  await app.register(cors, { origin: env.CORS_ORIGINS, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] });
+  await app.register(cors, {
+    origin: (origin, cb) => {
+      if (!origin) return cb(null, true);
+      if (/^(chrome-extension|moz-extension|safari-web-extension):\/\//i.test(origin)) return cb(null, true);
+      if (env.CORS_ORIGINS.includes(origin)) return cb(null, true);
+      cb(null, false);
+    },
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+  });
   await app.register(jwt, { secret: env.SESSION_SECRET });
   // Off by default; routes opt in (the login route, against passphrase guessing).
   await app.register(rateLimit, { global: false });
@@ -194,11 +206,13 @@ async function registerApi(app: FastifyInstance, deps: AppDeps) {
       cloudAIProvider: deps.ai?.name === 'anthropic' || deps.ai?.name === 'openrouter' ? deps.ai.name : null,
       version,
       updates: !!deps.updater,
+      ...(deps.vault ? { vault: true } : {}),
     }),
   );
   await registerReleaseRoutes(app, deps.releases ?? new ReleaseNotes());
 
   await registerPlaidRoutes(app, runtimeDeps);
+  await registerConnectRoutes(app, runtimeDeps);
   await registerAccountRoutes(app, runtimeDeps);
   await registerTransactionRoutes(app, runtimeDeps);
   await registerOverviewRoutes(app, runtimeDeps);

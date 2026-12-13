@@ -2,7 +2,7 @@
 
 # Install Meld
 
-Meld is a desktop app for macOS and Windows. It bundles everything it needs (its own Postgres database, the API and the web app), so there's nothing else to install and no command line. You'll want a free [Plaid developer account](plaid.md) to connect banks; you can create it while Meld is open. Meld is built for US households (US dollars, US banks via Plaid, and US tax and retirement rules) and won't work well outside the US.
+Meld is a desktop app for macOS and Windows. It bundles everything it needs (its own Postgres database, the API and the web app), so there's nothing else to install, no command line, and no account or API keys needed to start—**Meld Direct** connects straight to your banks and brokerages from your computer (with optional legacy [Plaid](plaid.md) support). Meld is built for US households (US dollars, US banks and brokerages, and US tax and retirement rules) and won't work well outside the US.
 
 ## Mac
 
@@ -27,10 +27,10 @@ Your data lives in `%APPDATA%\Meld`. The keys that encrypt it are in Windows Cre
 
 ## First run
 
-Meld opens on a welcome screen with a picture of where your data goes: your banks connect through Plaid, everything is stored on this computer, and AI is off until you turn it on. Then pick one:
+Meld opens on a welcome screen with a picture of where your data goes: your banks connect directly to this computer through Meld Direct, everything is stored here, and AI is off until you turn it on. Then pick one:
 
-- **Look around first (demo data).** Meld fills in a made-up household (the Riveras) and lets you choose **Start with tour** (a short walk through common money questions: net worth, an autopay that won't be covered, a subscription price rise, cash earning too little, retirement, tax moves and estate gaps) or **Explore on my own**. Nothing to set up and nothing sent anywhere, apart from the demo funds' ticker symbols, which Meld uses to get today's prices from Yahoo Finance. When you're ready, click **Connect my banks** in the top demo bar or under **Settings → Bank connections**.
-- **Connect my banks.** A guided Plaid sign-up, with a picture of each screen: about 10 minutes, ending with your client ID and production secret. [Plaid setup](plaid.md) has the same steps. Meld then opens on your own accounts; link your banks from **Accounts → Link account**.
+- **Look around first (demo data).** Meld fills in a made-up household (the Riveras) and lets you choose **Start with tour** (a short walk through common money questions: net worth, an autopay that won't be covered, a subscription price rise, cash earning too little, retirement, tax moves and estate gaps) or **Explore on my own**. Nothing to set up and nothing sent anywhere, apart from the demo funds' ticker symbols, which Meld uses to get today's prices from Yahoo Finance. When you're ready, click **Connect my banks** in the top demo bar or under **Settings → Bank connections (Meld Direct)**.
+- **Connect my banks (Use my own accounts).** Opens straight on your own personal database with no Plaid sign-up required. Connect institutions anytime from **Accounts → Connect account** using Meld Vault, the Browser Companion extension, Statement Dropzone, Apple Pay / email push alerts, FinanceKit, or direct personal APIs (or optional legacy [Plaid keys](plaid.md)).
 
 There's no passphrase step. Meld's own window always opens straight in. To open Meld in a browser or on your phone, choose a passphrase under **Settings → Passphrase for browsers and phones**, or when you turn on [phone access](phone-access.md).
 

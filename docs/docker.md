@@ -21,7 +21,7 @@ git clone https://github.com/meld-finance/meld.git && cd meld
 docker compose up -d --build
 ```
 
-Open `http://localhost:8080` in your browser. Any settings not set in `.env` are asked on first run and saved in the `meld-config` Docker volume: a passphrase (a browser is the only way into Docker, so it comes first), then demo data or your Plaid keys ([Plaid setup](plaid.md) has every step with pictures). AI is set up later from Ask Meld or **Settings → AI**. Values in `.env` always take precedence over settings saved in the app.
+Open `http://localhost:8080` in your browser. Any settings not set in `.env` are asked on first run and saved in the `meld-config` Docker volume: a passphrase (a browser is the only way into Docker, so it comes first), then demo data or your own real accounts via **Meld Direct** (`MELD_DIRECT=1` in `.env`, supporting the Browser Companion extension, Statement Dropzone, Apple Pay / email push webhooks, FinanceKit, and direct IBKR/Schwab/OFX/SimpleFIN APIs—or optional legacy [Plaid setup](plaid.md)). AI is set up later from Ask Meld or **Settings → AI**. Values in `.env` always take precedence over settings saved in the app.
 
 Demo data lives in its own `meld_demo` database, which Meld creates on the same Postgres server the first time you choose it, so existing installs need nothing new. Set `MELD_DEMO=1` in `.env` to start with it, or `DEMO_DATABASE_URL` to put it elsewhere.
 

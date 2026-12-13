@@ -1,6 +1,6 @@
 import { createDb, type Db } from '../db/client';
 import { migrateAll } from '../db/migrations';
-import { databaseUrlFor, demoDatabaseUrl, plaidConfigured, type Env } from '../env';
+import { demoDatabaseUrl, realDatabaseUrl, type Env } from '../env';
 import { HttpError } from '../lib/http';
 import { fetchYahooCloses } from '../lib/prices';
 import { ensureDatabase, ensureDemoData, seedDemo } from './seed';
@@ -60,7 +60,7 @@ export function createDemoModeController(options: DemoModeControllerOptions): Ru
     onRealDbReady,
   } = options;
 
-  const realUrl = databaseUrlFor(env, env.PLAID_ENV) ?? (!env.MELD_DEMO ? env.DATABASE_URL : undefined);
+  const realUrl = realDatabaseUrl(env) ?? (!env.MELD_DEMO ? env.DATABASE_URL : undefined);
   const demoUrl = demoDatabaseUrl(env);
   // Strictly refuse demo mode if it would share the real database URL.
   const demoAvailable = !!demoUrl && demoUrl !== realUrl;
@@ -100,11 +100,8 @@ export function createDemoModeController(options: DemoModeControllerOptions): Ru
         return;
       }
 
-      if (!plaidConfigured(env)) {
-        throw new HttpError(400, 'Add your Plaid keys first, so Meld can show your own accounts.');
-      }
       if (!realUrl) {
-        throw new HttpError(409, 'No real database is configured for the current Plaid environment.');
+        throw new HttpError(409, 'No real database is configured.');
       }
       if (!realConn) {
         if (!realMigrated) {

@@ -4,7 +4,7 @@
 
 Meld brings your bank accounts, cards, investments, loans and insurance into one place, tells you what needs doing, and answers questions about your money with AI. It runs on your own computer: there's no Meld server and no account to create, and your data stays in a database on your machine.
 
-> **Built for the US.** Meld is designed for US households (USD, US bank connections through Plaid, 401(k)/IRA/HSA accounts, Social Security, and US federal & state taxes) and won't work well outside the US.
+> **Built for the US.** Meld is designed for US households (USD, US bank and brokerage connections through Meld Direct or optional Plaid keys, 401(k)/IRA/HSA accounts, Social Security, and US federal & state taxes) and won't work well outside the US.
 
 Download for Mac: [Apple silicon](https://github.com/meld-finance/meld/releases/latest/download/Meld-arm64.dmg) or [Intel](https://github.com/meld-finance/meld/releases/latest/download/Meld-x64.dmg) · [Windows (preview)](https://github.com/meld-finance/meld/releases/latest/download/Meld-x64-setup.exe) · [Website](https://meld-finance.github.io/meld/) · [Docs](https://meld-finance.github.io/meld/docs/) · [Install](docs/install.md) · [Features](docs/features.md) · [Phone access](docs/phone-access.md) · [Docker](docs/docker.md) · [Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Feedback](https://tally.so/r/VpJD5M?source=github)
 
@@ -25,7 +25,7 @@ With Meld you link your accounts once and they sync automatically every few hour
 
 ## What it does
 
-- **Accounts & net worth.** Banks, cards, brokerages, 401(k)s, loans and mortgages through Plaid, plus your home, car and life insurance cash value, with daily net worth.
+- **Accounts & net worth.** Banks, cards, brokerages, 401(k)s, loans and mortgages through **Meld Direct** (isolated Meld Vault sessions, Browser Companion extension, watched Statement Dropzone with penny-exact verification, instant Apple Pay & email alerts, FinanceKit, and direct IBKR/Schwab/OFX/SimpleFIN connectors—or optional Plaid keys), plus your home, car and life insurance cash value, with daily net worth.
 - **Cash flow & spending.** See where money went and what changed against the same period last year, explore spending and income side by side by expanding any category into its subcategories, search and filter transactions by account, category, subcategory, date, amount, or inflow/outflow type, inspect what went into a credit card payment, and set monthly budgets. Card payments and transfers aren't counted twice.
 - **Custom categories & rules.** Organize transactions with your own categories and subcategories alongside the bank defaults. Tap any transaction to pick or type a custom category and subcategory, then turn on **Always categorize matching transactions this way** to save a rule that categorizes matching future syncs and updates matching past transactions in one step. Hand edits always take priority, and you can edit or delete rules anytime from **Category rules** at the top of Transactions.
 - **Bills & autopay.** Meld finds your subscriptions, bills and paychecks, checks that each autopay's bank account will hold enough on the due date, and alerts you (on your phone too, with ntfy) when one won't.
@@ -57,7 +57,7 @@ More in [docs/features.md](docs/features.md).
 
 | | Price | What it covers | Bank syncing | Where your data lives | Setup |
 | --- | --- | --- | --- | --- | --- |
-| **Meld** | **Free** | Spending & custom rules, bills, investments, retirement, tax, insurance, estate, and AI over all of it | Your own Plaid keys (free for up to 10 bank logins; any number of accounts per login) | **Your computer or your server** | 🟡 Some setup: a Mac or Windows app plus a free Plaid developer account (usually approved automatically). Docker is optional |
+| **Meld** | **Free** | Spending & custom rules, bills, investments, retirement, tax, insurance, estate, and AI over all of it | **Meld Direct built in** (Vault, Browser Companion, Statements, Apple Pay / email alerts, FinanceKit, IBKR/Schwab/OFX; optional BYO Plaid) | **Your computer or your server** | 🟢 Easy: install the Mac or Windows app and connect directly (zero third-party aggregator sign-up required). Docker is optional |
 | ***Budgeting apps*** | | | | | |
 | Monarch | $99.99/yr ($199.99 Plus) | Spending, budgets, net worth | Built in | Their servers | 🟢 Easy |
 | YNAB | $109/yr | Budgeting | Built in | Their servers | 🟢 Easy |
@@ -77,13 +77,13 @@ More in [docs/features.md](docs/features.md).
 
 <sub>US list prices for annual plans as of November 2026 (Monarch Plus is $199.99/yr). ChatGPT and Claude are monthly: ChatGPT Finances works on every US plan, including Free; Claude Personal Finance needs Pro ($17/mo billed yearly), Max ($100/mo) or Ultra ($200/mo). Meld isn't affiliated with these companies or projects.</sub>
 
-The trade-off is setup: you create your own free Plaid account, about 10 minutes with [step-by-step pictures](docs/plaid.md) (Plaid should approve it automatically for personal use). You can look around with demo data first. That's also why it's worth it: your data sits in a database on your own computer with no central service storing it, and you use your own Plaid keys to connect directly to your banks.
+You can look around with demo data first, or switch straight to your own accounts with **Meld Direct**—no Plaid sign-up, no subscription, and no 10-bank cap. Your data sits in a database on your own computer with no central service storing it. (If you prefer Plaid, you can still add your own free Plaid keys under **Connect → Legacy Plaid**; see [docs/plaid.md](docs/plaid.md).)
 
 > **Not financial advice.** Meld's estimates and suggestions (tax, retirement, estate, Ask Meld) are for planning and education, not professional financial, tax or legal advice. Check anything important with a professional.
 
 ## What you need
 
-- **Your own free [Plaid](https://dashboard.plaid.com/signup) account, when you're ready for real data.** Meld has no server of its own, so it connects directly to your banks with your Plaid keys. Sign-up takes about 10 minutes and Plaid usually approves it automatically; the free Trial plan covers up to 10 bank logins, and each login can include any number of accounts at that bank. [docs/plaid.md](docs/plaid.md) shows every screen. Until then, Meld's demo data needs nothing.
+- **No accounts or API keys required to start.** Meld Direct connects straight from your computer (via Meld Vault, the Browser Companion extension, Statement Dropzone, instant Apple Pay / email alerts, or personal APIs like IBKR Flex, Schwab, Direct OFX, and SimpleFIN). Optional legacy [Plaid](docs/plaid.md) keys are also supported.
 - **Optional AI:** [Ollama](https://ollama.com) for completely free local chat models, a ChatGPT Go, Plus, Pro or Business plan (sign in under **Settings → AI → ChatGPT plan**), an [OpenRouter API key](https://openrouter.ai/settings/keys) for Gemini, GPT, Claude and more (Ask Meld, PDF extraction and value lookups), or an [Anthropic API key](https://console.anthropic.com/) for Ask Meld with Claude, PDF extraction and value lookups.
 
 ## Install on a Mac

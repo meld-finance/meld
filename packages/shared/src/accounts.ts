@@ -11,7 +11,7 @@ export const AccountType = z.enum([
 ]);
 export type AccountType = z.infer<typeof AccountType>;
 
-export const AccountSource = z.enum(['plaid', 'manual']);
+export const AccountSource = z.enum(['plaid', 'manual', 'direct']);
 export type AccountSource = z.infer<typeof AccountSource>;
 
 export const Account = z.object({

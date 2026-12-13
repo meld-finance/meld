@@ -102,13 +102,20 @@ describe('demo mode controller', () => {
     expect(controller.getDb()).toBe(realDb);
   });
 
-  it('refuses to leave demo mode when Plaid keys are missing', async () => {
+  it('allows leaving demo mode via Meld Direct even when Plaid keys are not configured', async () => {
+    const realDb = { kind: 'real' } as unknown as Db;
+    const demoDb = { kind: 'demo' } as unknown as Db;
+    const migrate = vi.fn(async () => {});
     const controller = createDemoModeController({
       env: makeEnv({ MELD_DEMO: '1', PLAID_CLIENT_ID: '', PLAID_PRODUCTION_SECRET: '' }),
-      initialDb: {} as Db,
+      initialDb: demoDb,
+      createDb: vi.fn(() => ({ db: realDb, sql: { end: async () => {} } })),
+      migrate,
     });
-    await expect(controller.setDemo!(false)).rejects.toThrow(/Add your Plaid keys first/);
-    expect(controller.isDemo()).toBe(true);
+    await controller.setDemo!(false);
+    expect(migrate).toHaveBeenCalledWith('postgres://meld:meld@127.0.0.1:5432/meld');
+    expect(controller.isDemo()).toBe(false);
+    expect(controller.getDb()).toBe(realDb);
   });
 
   it('disables demo mode switching when no separate demo database URL is configured', async () => {

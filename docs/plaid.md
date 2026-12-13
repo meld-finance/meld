@@ -1,8 +1,10 @@
 [Meld home page](https://meld-finance.github.io/meld/) · [Docs](https://meld-finance.github.io/meld/docs/) · [README](../README.md) · [Install](install.md) · [Features](features.md) · [Phone access](phone-access.md)
 
-# Connecting your accounts with Plaid
+# Connecting your accounts with Plaid (optional legacy connector)
 
-Meld pulls balances, transactions, investments and loans from your banks and brokerages through [Plaid](https://plaid.com), the service apps like Venmo use to connect to banks. You use **your own** free Plaid account, so the connection is between you, Plaid and your bank. Meld's author never sees your keys or your data.
+> **Tip:** You don't need a Plaid account to use Meld. **Meld Direct** (built in under **Accounts → Connect account**) connects directly via Meld Vault, the Browser Companion extension, Statement Dropzone, instant Apple Pay & email alerts, FinanceKit, and direct IBKR/Schwab/OFX/SimpleFIN connectors with no 10-bank limit. See [Connecting accounts (Meld Direct)](features/accounts.md).
+
+If you prefer Plaid, Meld can also pull balances, transactions, investments and loans through [Plaid](https://plaid.com), the service apps like Venmo use to connect to banks. You use **your own** free Plaid account, so the connection is between you, Plaid and your bank. Meld's author never sees your keys or your data.
 
 Plaid's sign-up is built for companies writing apps, so it asks a few questions that don't obviously apply to you. This page shows exactly what to click, as of November 2026. Plaid changes its site from time to time, so if something here doesn't match, look for the closest option and check [Plaid's docs](https://plaid.com/docs/).
 

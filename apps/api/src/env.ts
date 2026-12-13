@@ -48,8 +48,12 @@ const EnvSchema = z
      * never asks for a passphrase. Browsers and phones still need one.
      */
     DESKTOP_TOKEN: z.string().default(''),
-    /** Show made-up demo data (in DEMO_DATABASE_URL) instead of banks linked through Plaid. */
+    /** Show made-up demo data (in DEMO_DATABASE_URL) instead of real accounts. */
     MELD_DEMO: flag,
+    /** Use real accounts via Meld Direct without requiring Plaid developer keys. */
+    MELD_DIRECT: flag,
+    /** Optional watched directory for automatic Statement Dropzone (.ofx/.qfx/.csv/.fdx) ingestion. */
+    DROPZONE_DIR: z.string().default(''),
     SESSION_SECRET: z.string().min(32, 'SESSION_SECRET must be at least 32 characters'),
     ENCRYPTION_KEY: z
       .string()
@@ -135,7 +139,11 @@ const EnvSchema = z
     MELD_VERSION: z.string().default(''),
   })
   .transform((env, ctx) => {
-    const DATABASE_URL = env.DATABASE_URL ?? (env.MELD_DEMO ? demoDatabaseUrl(env) : databaseUrlFor(env, env.PLAID_ENV));
+    const hasPlaid = !!env.PLAID_CLIENT_ID && !!(env.PLAID_ENV === 'production' ? env.PLAID_PRODUCTION_SECRET : env.PLAID_SANDBOX_SECRET);
+    const chosenRealUrl = hasPlaid
+      ? databaseUrlFor(env, env.PLAID_ENV)
+      : (env.PRODUCTION_DATABASE_URL ?? databaseUrlFor(env, env.PLAID_ENV));
+    const DATABASE_URL = env.DATABASE_URL ?? (env.MELD_DEMO ? demoDatabaseUrl(env) : chosenRealUrl);
     if (!DATABASE_URL) {
       const [path, when] = env.MELD_DEMO
         ? ['DEMO_DATABASE_URL', 'MELD_DEMO=1']
@@ -154,6 +162,12 @@ const databaseUrlKey = (plaidEnv: PlaidEnv) =>
 
 export function databaseUrlFor(urls: DatabaseUrls, plaidEnv: PlaidEnv): string | undefined {
   return urls[databaseUrlKey(plaidEnv)];
+}
+
+/** Real accounts database URL: honors PLAID_ENV when Plaid keys are active, otherwise prefers PRODUCTION_DATABASE_URL. */
+export function realDatabaseUrl(env: Env): string | undefined {
+  if (plaidConfigured(env)) return databaseUrlFor(env, env.PLAID_ENV);
+  return env.PRODUCTION_DATABASE_URL ?? databaseUrlFor(env, env.PLAID_ENV);
 }
 
 /** DEMO_DATABASE_URL, else a `meld_demo` database next to the real one, so Docker and .env installs need nothing new. */
@@ -203,7 +217,7 @@ export function plaidConfigured(env: Env): boolean {
  */
 export function setupComplete(env: Env): boolean {
   const canSignIn = passphraseSet(env) || env.APP_PASSPHRASE_OFF || !!env.DESKTOP_TOKEN;
-  return canSignIn && (env.MELD_DEMO || plaidConfigured(env));
+  return canSignIn && (env.MELD_DEMO || env.MELD_DIRECT || plaidConfigured(env));
 }
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {

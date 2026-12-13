@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Meld Browser Companion</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="header">
+    <div>
+      <h1 class="title">Meld Companion</h1>
+      <p class="subtitle">Zero-password local bank sync (127.0.0.1)</p>
+    </div>
+    <span id="connection-pill" class="pill pill-idle">Checking…</span>
+  </header>
+
+  <main class="main">
+    <section class="card" aria-labelledby="sync-heading">
+      <h2 id="sync-heading" class="section-title">Active Bank Tab</h2>
+      <p id="active-tab-label" class="muted">Inspecting current tab…</p>
+      <div class="btn-row">
+        <button id="sync-tab-btn" type="button" class="btn btn-primary">Sync Current Tab</button>
+        <button id="pin-bank-btn" type="button" class="btn btn-secondary">Save to Morning Sync</button>
+      </div>
+      <label for="fetch-exports-toggle" class="check-row">
+        <input type="checkbox" id="fetch-exports-toggle" name="fetchExportLinks" class="visually-hidden-fallback" checked>
+        <span>Capture page QFX/OFX/CSV link when available</span>
+      </label>
+    </section>
+
+    <section class="card" aria-labelledby="morning-heading">
+      <div class="row-between">
+        <h2 id="morning-heading" class="section-title">Morning Sync List</h2>
+        <span id="saved-count" class="muted">0 banks</span>
+      </div>
+      <ul id="saved-banks-list" class="bank-list"></ul>
+      <div class="btn-row">
+        <button id="open-all-btn" type="button" class="btn btn-secondary">Open Saved Banks</button>
+        <button id="sync-all-btn" type="button" class="btn btn-primary">Sync Open Tabs</button>
+      </div>
+    </section>
+
+    <details id="pairing-details" class="card">
+      <summary class="section-title summary-row">Local Meld Pairing</summary>
+      <form id="pairing-form" action="#pair" method="POST" class="form">
+        <div class="field">
+          <label for="api-url">Local Meld API URL <span aria-hidden="true">*</span></label>
+          <input
+            type="url"
+            id="api-url"
+            name="apiUrl"
+            required
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+            enterkeyhint="next"
+            aria-describedby="url-hint"
+            value="http://127.0.0.1:47800/api">
+          <span id="url-hint" class="hint">Loopback only (127.0.0.1:47800/api or 127.0.0.1:4000).</span>
+        </div>
+
+        <div class="field">
+          <div class="row-between">
+            <label for="ext-token">Companion Pairing Token <span aria-hidden="true">*</span></label>
+            <button id="toggle-token-btn" type="button" class="link-btn" aria-pressed="false">Show</button>
+          </div>
+          <input
+            type="password"
+            id="ext-token"
+            name="extensionToken"
+            required
+            minlength="12"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+            enterkeyhint="done"
+            aria-describedby="token-hint">
+          <span id="token-hint" class="hint">Copy from Meld → Connect → Browser Companion.</span>
+        </div>
+
+        <button id="save-pairing-btn" type="submit" class="btn btn-primary">Save &amp; Verify Connection</button>
+      </form>
+    </details>
+
+    <div id="status-banner" role="status" aria-live="polite" class="status-banner" hidden></div>
+  </main>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

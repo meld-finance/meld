@@ -1,0 +1,16 @@
+{
+  "name": "@meld/extension",
+  "version": "0.1.0",
+  "description": "Meld Browser Companion (Manifest V3): sync any logged-in bank, credit union, brokerage, or 401(k) tab straight to Meld on 127.0.0.1 with zero stored credentials.",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.5",
+    "vitest": "^5.0.5"
+  }
+}

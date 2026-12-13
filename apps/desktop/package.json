@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@meld/connect": "*",
     "@meld/shared": "*",
     "@napi-rs/keyring": "2.1.2",
     "electron": "45.2.3",

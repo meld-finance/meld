@@ -110,10 +110,10 @@
           <span class="sep" aria-hidden="true">/</span>
           <span aria-current="page">Linking accounts</span>
         </nav>
-        <h1>Linking accounts</h1>
+        <h1>Connecting accounts (Meld Direct)</h1>
         <p class="doc-summary">Link banks with Plaid, sync balances and history, reconnect when needed, and use Sandbox.</p>
         <div class="doc-meta">
-          <span class="doc-meta-pill">2 min read</span>
+          <span class="doc-meta-pill">3 min read</span>
           <a class="edit-link" href="https://github.com/meld-finance/meld/blob/main/docs/features/accounts.md">View docs/features/accounts.md on GitHub ↗</a>
         </div>
       </div>
@@ -121,61 +121,63 @@
         <summary>On this page</summary>
         <nav aria-label="On this page">
           <a class="depth-2" href="#where-to-find-it">Where to find it</a>
-          <a class="depth-2" href="#syncing">Syncing</a>
-          <a class="depth-3" href="#account-labels">Account labels</a>
-          <a class="depth-3" href="#account-types--overrides">Account types &amp; overrides</a>
-          <a class="depth-2" href="#keys-and-environments">Keys and environments</a>
-          <a class="depth-2" href="#reconnect-and-mobile">Reconnect and mobile</a>
+          <a class="depth-2" href="#five-ways-to-connect-mix-and-match-freely">Five ways to connect (mix and match freely)</a>
+          <a class="depth-2" href="#account-labels-types--overrides">Account labels, types &amp; overrides</a>
+          <a class="depth-2" href="#environments-and-databases">Environments and databases</a>
           <a class="depth-2" href="#related">Related</a>
         </nav>
       </details>
       <div class="prose">
-        <p>Meld pulls balances, transactions, investments and loans through <a href="https://plaid.com" target="_blank" rel="noopener">Plaid</a> with <strong>your own</strong> free developer keys. Step-by-step screenshots of Plaid's sign-up live in <a href="../../plaid/">Connecting your accounts with Plaid</a>.</p>
+        <p>Meld connects to your banks, credit cards, brokerages, and 401(k)s directly from your own computer and phone through <strong>Meld Direct</strong>—with <strong>no third-party cloud aggregator required, no developer account sign-up, and no 10-institution limit</strong>. Optional legacy <a href="../../plaid/">Plaid</a> keys remain supported if you prefer them.</p>
 
 <p><a class="doc-figure" href="../../images/features/accounts.png" target="_blank" rel="noopener"><img src="../../images/features/accounts.png" alt="Accounts tab with linked balances and net worth" loading="lazy"></a></p>
 
 <h2 id="where-to-find-it">Where to find it<a class="heading-anchor" href="#where-to-find-it" aria-label="Link to Where to find it">#</a></h2>
 
 <ul>
-<li><strong>Accounts → Link account</strong> in the web app</li>
-<li>Keys: first-run setup, <strong>Connect your banks</strong>, or <strong>Settings → Bank connections</strong></li>
-<li>Sandbox: <strong>Settings → Bank connections → Developer options</strong></li>
+<li><strong>Accounts → Connect account</strong> in the app (opens <strong>Add an account</strong>, where you search for your bank and follow a guided sign-in or upload flow)</li>
+<li><strong>Settings → Bank connections (Meld Direct)</strong></li>
+<li><strong>Other ways to import</strong> (at the bottom of <strong>Add an account</strong>): statement uploads, Browser Companion extension, Apple Pay &amp; email alerts, Direct OFX / SimpleFIN / personal APIs, or optional legacy Plaid keys</li>
 </ul>
 
-<h2 id="syncing">Syncing<a class="heading-anchor" href="#syncing" aria-label="Link to Syncing">#</a></h2>
+<h2 id="five-ways-to-connect-mix-and-match-freely">Five ways to connect (mix and match freely)<a class="heading-anchor" href="#five-ways-to-connect-mix-and-match-freely" aria-label="Link to Five ways to connect (mix and match freely)">#</a></h2>
 
-<p>Use <strong>Accounts → Link account</strong>. Accounts and balances sync immediately; transaction history (up to 2 years) arrives over the next minute or so and is fetched automatically. Every linked connection also re-syncs every 6 hours while the API is running, or on demand with <strong>Refresh</strong>.</p>
+<p>Meld Direct is powered by the standalone open-source <code>@meld/connect</code> SDK and reconciles multiple channels onto the same account automatically:</p>
 
-<h3 id="account-labels">Account labels<a class="heading-anchor" href="#account-labels" aria-label="Link to Account labels">#</a></h3>
+<ol>
+<li><strong>Meld Vault &amp; 2-Year Autopilot (Desktop app)</strong> — Opens an isolated, sandboxed browser partition (<code>persist:meld-vault-*</code>) inside Meld Desktop. Sign in once on your bank's real website with Passkeys, Touch ID, or 2FA—Meld never sees or stores your password. After login, <strong>Autopilot</strong> automatically gathers all your accounts, widens API and activity ranges up to 24 months (730 days), follows pagination cursors in an off-screen worker view, captures investment positions, cost basis, CUSIPs, dividends, trades, and card/loan APRs, backfills 24 months of historical Net Worth snapshots on Day 1, and closes automatically when finished.</li>
+<li><strong>Meld Browser Companion (Manifest V3 Extension)</strong> — Load <code>apps/extension/extension</code> unpacked in Chrome, Brave, Arc, or Edge and pair it with your local <code>127.0.0.1</code> token. Syncs any bank tab you are already signed into, or runs a 1-click <strong>Morning Sync</strong> across your saved bank tabs.</li>
+<li><strong>Statements &amp; Watched Dropzone</strong> — Upload or drag <code>.qfx</code>, <code>.ofx</code>, <code>.csv</code>, <code>.fdx</code>, or <code>.pdf</code> statements (or drop them into your watched local <code>dropzone</code> folder). Offline parsers use <code>&lt;FITID&gt;</code> and deterministic hashing so overlapping exports never duplicate, and verify <code>opening + Δ = closing</code> to the penny.</li>
+<li><strong>Instant Push &amp; Wallet (Apple Pay, Bank Email Alerts &amp; FinanceKit)</strong> — Receive pending card swipes in under 5 seconds via an iOS <strong>Shortcuts → Transaction</strong> webhook over Tailscale or forwarded bank transaction alert emails, and sync Apple Card, Apple Cash, and Apple Savings on-device via <strong>Apple FinanceKit</strong>. When your statement or Vault/QFX sync arrives days later, Meld's fuzzy reconciler promotes the pending swipe (including restaurant tip adjustments) while keeping your custom category and notes.</li>
+<li><p><strong>Direct Personal APIs &amp; Protocols (24/7 Unattended)</strong> — Refresh automatically every 6 hours using first-party personal credentials encrypted locally with AES-256-GCM:</p>
+<ul>
+<li><strong>Interactive Brokers</strong> (official Flex Web Service token + Query ID for positions, exact cost basis, trades, and dividends)</li>
+<li><strong>Charles Schwab</strong> (official Individual Developer OAuth2 API at <code>developer.schwab.com</code>)</li>
+<li><strong>Direct OFX 1.x/2.x</strong> (presets for Fidelity, Vanguard, Amex, and custom credit unions)</li>
+<li><strong>SimpleFIN Bridge</strong> (optional $15/yr open-protocol bridge token)</li>
+</ul></li>
+</ol>
 
-<p>Across balances, transactions, investments, cash, bills, and planning views, Meld displays the institution name alongside the account name and last 4 digits. When a bank reports only a masked number in the short name (such as <code>****1234</code>), Meld uses the official account name or account type instead so accounts remain recognizable. In compact tables and dropdowns, long names wrap or reveal the full bank and account label on hover.</p>
+<h2 id="account-labels-types--overrides">Account labels, types &amp; overrides<a class="heading-anchor" href="#account-labels-types--overrides" aria-label="Link to Account labels, types &amp; overrides">#</a></h2>
 
-<h3 id="account-types--overrides">Account types &amp; overrides<a class="heading-anchor" href="#account-types--overrides" aria-label="Link to Account types &amp; overrides">#</a></h3>
+<p>Across balances, transactions, investments, cash, bills, and planning views, Meld displays the institution name alongside the account name and last 4 digits.</p>
 
-<p>For investment accounts, Meld uses Plaid's reported account subtype—such as 401(k), 403(b), 457(b), Roth 401(k), Traditional/Roth IRA, HSA, 529, or brokerage—to sort accounts in Retirement, Tax, and Estate.</p>
+<p>For investment accounts, open any account's page and pick the exact tax-advantaged subtype under <strong>Account type</strong> (such as 401(k), 403(b), 457(b), Roth 401(k), Traditional/Roth IRA, HSA, 529, or brokerage). Saved overrides stay put across syncs.</p>
 
-<p>If a bank reports an investment account without a clear subtype (<code>other</code>, blank, or generic <code>retirement</code>) or misclassifies a plan (for example, a Roth 403(b) reported as a plain <code>403b</code>), open the account's page and pick the exact type under <strong>Account type</strong>. Meld also surfaces a confirmation nudge when an imported investment account needs a clearer type. Saved overrides stay put across Plaid syncs, and you can click <strong>Reset to bank default</strong> at any time.</p>
-
-<h2 id="keys-and-environments">Keys and environments<a class="heading-anchor" href="#keys-and-environments" aria-label="Link to Keys and environments">#</a></h2>
+<h2 id="environments-and-databases">Environments and databases<a class="heading-anchor" href="#environments-and-databases" aria-label="Link to Environments and databases">#</a></h2>
 
 <ul>
-<li><strong>Production keys:</strong> your own Plaid client ID and production secret (<code>PLAID_CLIENT_ID</code>, <code>PLAID_PRODUCTION_SECRET</code>, <code>PLAID_ENV=production</code> in <code>.env</code>). The guided sign-up shows each Plaid screen; <a href="../../plaid/">Connecting your accounts with Plaid</a> has the same steps. The free Trial plan covers up to 10 bank logins, and each login can include any number of accounts at that bank.</li>
-<li><strong>Sandbox</strong> (for developers): paste the Sandbox secret and switch environments (<code>PLAID_SANDBOX_SECRET</code>, <code>PLAID_ENV=sandbox</code>). Pick any institution and sign in with <code>user_good</code> / <code>pass_good</code>.</li>
-<li>Each environment, and demo data, has its own database (<code>SANDBOX_DATABASE_URL</code>, <code>PRODUCTION_DATABASE_URL</code>, <code>DEMO_DATABASE_URL</code>), so they never mix. Switching restarts the API.</li>
+<li>Real data lives in <code>PRODUCTION_DATABASE_URL</code> (<code>meld</code>), strictly isolated from demo data (<code>meld_demo</code>) and Plaid Sandbox (<code>meld_sandbox</code>).</li>
+<li>Switch between demo data and your real accounts anytime without restarting from <strong>Account menu → Demo mode…</strong> or <strong>Settings → Demo mode</strong>.</li>
 </ul>
-
-<h2 id="reconnect-and-mobile">Reconnect and mobile<a class="heading-anchor" href="#reconnect-and-mobile" aria-label="Link to Reconnect and mobile">#</a></h2>
-
-<p>If a bank needs you to sign in again, the connection shows <strong>Reconnect</strong>, which reopens Plaid Link in update mode.</p>
-
-<p>Linking on iOS/Android arrives with the mobile phase; use the web app until then.</p>
 
 <h2 id="related">Related<a class="heading-anchor" href="#related" aria-label="Link to Related">#</a></h2>
 
 <ul>
-<li><a href="../../features/demo/">Demo data &amp; tour</a> — explore without keys first</li>
-<li><a href="../../features/home-and-spending/">Home, spending &amp; budgets</a> — what linked data feeds</li>
-<li><a href="../../features/investments/">Investments &amp; loans</a> — holdings and liabilities sync</li>
+<li><a href="../../features/demo/">Demo data &amp; tour</a> — explore with the sample household first</li>
+<li><a href="../../features/home-and-spending/">Home, spending &amp; budgets</a> — what connected data feeds</li>
+<li><a href="../../features/investments/">Investments &amp; loans</a> — holdings, lots, and liabilities sync</li>
+<li><a href="../../plaid/">Legacy Plaid setup</a> — optional BYO Plaid developer keys</li>
 </ul>
       </div>
       <nav class="pager" aria-label="Page navigation">
@@ -194,11 +196,9 @@
     <div class="toc-title">On this page</div>
     <ul class="toc-list">
       <li><a class="toc-link depth-2" href="#where-to-find-it">Where to find it</a></li>
-          <li><a class="toc-link depth-2" href="#syncing">Syncing</a></li>
-          <li><a class="toc-link depth-3" href="#account-labels">Account labels</a></li>
-          <li><a class="toc-link depth-3" href="#account-types--overrides">Account types &amp; overrides</a></li>
-          <li><a class="toc-link depth-2" href="#keys-and-environments">Keys and environments</a></li>
-          <li><a class="toc-link depth-2" href="#reconnect-and-mobile">Reconnect and mobile</a></li>
+          <li><a class="toc-link depth-2" href="#five-ways-to-connect-mix-and-match-freely">Five ways to connect (mix and match freely)</a></li>
+          <li><a class="toc-link depth-2" href="#account-labels-types--overrides">Account labels, types &amp; overrides</a></li>
+          <li><a class="toc-link depth-2" href="#environments-and-databases">Environments and databases</a></li>
           <li><a class="toc-link depth-2" href="#related">Related</a></li>
     </ul>
   </aside>

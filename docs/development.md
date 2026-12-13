@@ -3,10 +3,12 @@
 # Development
 
 ```
-apps/api        Fastify + TypeScript API: Plaid, AI, data (Postgres via Drizzle); also serves the web app under /api
-apps/mobile     Expo (expo-router) app → web, iOS, Android
-apps/desktop    Electron app for macOS and Windows (Windows is a preview): bundled Postgres + the API + the web app, menu bar / tray, Tailscale
-packages/shared Zod schemas + types shared by app and API
+apps/api         Fastify + TypeScript API: Meld Direct ingestion, Plaid, AI, Postgres via Drizzle
+apps/mobile      Expo (expo-router) app → web, iOS, Android
+apps/desktop     Electron app for macOS and Windows: bundled Postgres + API + web app, Meld Vault, tray, Tailscale
+apps/extension   Manifest V3 Meld Browser Companion extension (load unpacked from apps/extension/extension)
+packages/connect Standalone @meld/connect SDK: OFX/QFX/CSV/FDX/email parsers, fuzzy reconciliation, structure-only recipes, direct APIs
+packages/shared  Zod schemas + types shared by app, desktop, and API
 ```
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md) before opening a pull request.

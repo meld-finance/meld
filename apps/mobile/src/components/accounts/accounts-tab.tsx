@@ -8,6 +8,7 @@ import {
   ownedValue,
   type Account,
   type BalanceSnapshot,
+  type ConnectionSummary,
   type ManualAsset,
   type PlaidItemSummary,
 } from '@meld/shared';
@@ -42,11 +43,14 @@ import { POLICY_TYPE_LABELS } from '@/lib/insurance';
 import {
   useAccounts,
   useBalanceComparison,
+  useConnections,
   useInsurancePolicies,
   useItems,
   useManualAssets,
   useNetWorth,
+  useRemoveConnection,
   useRemoveItem,
+  useSyncConnection,
   useSyncItem,
 } from '@/lib/queries';
 
@@ -87,6 +91,7 @@ export function AccountsTab({ header }: { header: (actions: ReactNode) => ReactN
   const width = useContentWidth();
   const accounts = useAccounts({ includeHidden: true });
   const items = useItems();
+  const connections = useConnections();
   const netWorth = useNetWorth();
   const comparison = useBalanceComparison(COMPARE_DAYS);
   const policies = useInsurancePolicies();
@@ -99,29 +104,34 @@ export function AccountsTab({ header }: { header: (actions: ReactNode) => ReactN
   const plaidReady = status?.plaidReady ?? false;
   const switchDemo = useSwitchDemoMode();
 
-  const queries = [accounts, items, netWorth, comparison, policies, assets];
+  const queries = [accounts, items, connections, netWorth, comparison, policies, assets];
   const refreshing = queries.some((q) => q.isRefetching);
   const onRefresh = () => void Promise.all(queries.map((q) => q.refetch()));
   const sidePanel = width >= SIDE_PANEL_MIN_WIDTH;
 
   const headerEl = header(
-    // Demo data has nothing to link to; return to real accounts if Plaid is ready, else guide setup.
     demo ? (
-      plaidReady ? (
+      <View style={styles.buttons}>
         <Button
-          label="Back to my accounts"
+          label="Use my own accounts"
           variant="secondary"
           loading={switchDemo.isPending}
           onPress={() => switchDemo.mutate({ enabled: false })}
         />
-      ) : (
-        <Button label="Connect my banks" onPress={() => router.push('/connect')} />
-      )
+        <Button label="Connect banks" onPress={() => router.push('/connect')} />
+      </View>
     ) : (
-      <PlaidLinkButton
-        onLinked={() => setMessage({ text: 'Account linked. Transaction history may take a minute to arrive.' })}
-        onError={(text) => setMessage({ text, error: true })}
-      />
+      <View style={styles.buttons}>
+        {plaidReady && (
+          <PlaidLinkButton
+            variant="secondary"
+            label="Plaid Link"
+            onLinked={() => setMessage({ text: 'Account linked. Transaction history may take a minute to arrive.' })}
+            onError={(text) => setMessage({ text, error: true })}
+          />
+        )}
+        <Button label="Connect account" onPress={() => router.push('/connect')} />
+      </View>
     ),
   );
   const messageEl = message && (
@@ -153,6 +163,7 @@ export function AccountsTab({ header }: { header: (actions: ReactNode) => ReactN
     <AllAccounts
       accounts={accounts.data}
       items={items.data}
+      connections={connections.data ?? []}
       policies={policies.data ?? []}
       assets={assets.data ?? []}
       comparison={comparison.data}
@@ -196,6 +207,7 @@ export function AccountsTab({ header }: { header: (actions: ReactNode) => ReactN
 function AllAccounts({
   accounts,
   items,
+  connections,
   policies,
   assets,
   comparison,
@@ -207,6 +219,7 @@ function AllAccounts({
 }: {
   accounts: Account[];
   items: PlaidItemSummary[];
+  connections: ConnectionSummary[];
   policies: NonNullable<ReturnType<typeof useInsurancePolicies>['data']>;
   assets: ManualAsset[];
   comparison: BalanceSnapshot | null | undefined;
@@ -307,7 +320,11 @@ function AllAccounts({
       return next;
     });
 
-  const attention = items.filter((i) => i.status !== 'active');
+  const attention = [
+    ...items.filter((i) => i.status !== 'active'),
+    ...connections.filter((c) => c.status !== 'active'),
+  ];
+  const totalConnections = items.length + connections.length;
   const connectionsOpen = showConnections ?? attention.length > 0;
   const needsReview = accounts.filter((a) => !a.hidden && needsAccountSubtypeReview(a));
 
@@ -398,12 +415,21 @@ function AllAccounts({
       )}
 
       <ConnectionsBanner
-        items={items}
+        totalCount={totalConnections}
         attention={attention.length}
         open={connectionsOpen}
         onToggle={() => setShowConnections(!connectionsOpen)}
       />
-      {connectionsOpen && items.map((item) => <ConnectionRow key={item.id} item={item} onMessage={onMessage} />)}
+      {connectionsOpen && (
+        <>
+          {connections.map((conn) => (
+            <DirectConnectionRow key={conn.id} conn={conn} onMessage={onMessage} />
+          ))}
+          {items.map((item) => (
+            <ConnectionRow key={item.id} item={item} onMessage={onMessage} />
+          ))}
+        </>
+      )}
     </Card>
   );
 }
@@ -576,31 +602,31 @@ function OverflowMenu({
 }
 
 function ConnectionsBanner({
-  items,
+  totalCount,
   attention,
   open,
   onToggle,
 }: {
-  items: PlaidItemSummary[];
+  totalCount: number;
   attention: number;
   open: boolean;
   onToggle: () => void;
 }) {
   const accent = useAccents()[attention ? 'orange' : 'green'];
   const [title, body] =
-    items.length === 0
+    totalCount === 0
       ? [
-          'Link your first account.',
-          'Connect banks, cards, brokerages and loans through Plaid. Meld only reads balances and transactions; it can’t move money.',
+          'Connect your first account.',
+          'Sync directly via Meld Vault, Browser Companion, Statement Dropzone, Apple Pay / email alerts, or personal APIs — no Plaid middleman needed.',
         ]
       : attention
         ? [
-            `${attention} of your ${items.length} connections ${attention === 1 ? 'needs' : 'need'} attention.`,
+            `${attention} of your ${totalCount} connections ${attention === 1 ? 'needs' : 'need'} attention.`,
             'Sign in again or refresh below to keep their balances current.',
           ]
         : [
-            'Your accounts are securely connected with Plaid.',
-            'Meld refreshes balances every few hours, and can only read your data; it can’t move money.',
+            'Your accounts sync locally with Meld Direct.',
+            'Meld only reads your balances, transactions, and statements on this computer; it can never move money.',
           ];
   return (
     <View style={[styles.banner, { backgroundColor: accent.bg }]}>
@@ -613,9 +639,82 @@ function ConnectionsBanner({
           {body}
         </ThemedText>
       </View>
-      {items.length > 0 && (
+      {totalCount === 0 ? (
+        <Button label="Connect account" size="small" onPress={() => router.push('/connect')} />
+      ) : (
         <Button label={open ? 'Hide connections' : 'Manage connections'} variant="secondary" size="small" onPress={onToggle} />
       )}
+    </View>
+  );
+}
+
+function DirectConnectionRow({ conn, onMessage }: { conn: ConnectionSummary; onMessage: (m: Message) => void }) {
+  const theme = useTheme();
+  const sync = useSyncConnection();
+  const remove = useRemoveConnection();
+  const name = conn.institutionName ?? conn.label;
+  const needsLogin = conn.status === 'login_required';
+  const canRefresh = conn.canSyncUnattended || conn.kind === 'vault';
+
+  async function refresh() {
+    try {
+      const r = await sync.mutateAsync(conn.id);
+      onMessage({
+        text: `${conn.label} synced: ${r.accounts} accounts, ${r.added} transactions${r.promoted ? ` (${r.promoted} pending reconciled)` : ''}.`,
+      });
+    } catch (e) {
+      onMessage({ text: (e as Error).message, error: true });
+    }
+  }
+
+  async function removeConn() {
+    const ok = await confirm(
+      `Remove ${conn.label}?`,
+      `This disconnects ${conn.label} and deletes its ${conn.accountCount} accounts and their transactions from Meld.`,
+      'Remove',
+    );
+    if (!ok) return;
+    try {
+      await remove.mutateAsync(conn.id);
+      onMessage({ text: `${conn.label} removed.` });
+    } catch (e) {
+      onMessage({ text: (e as Error).message, error: true });
+    }
+  }
+
+  const badgeParts = [
+    `${conn.accountCount} ${conn.accountCount === 1 ? 'account' : 'accounts'}`,
+    conn.lastSyncedAt ? `synced ${formatRelativeTime(conn.lastSyncedAt)}` : null,
+    conn.statementVerified === true ? 'penny-verified ✓' : conn.statementVerified === false ? 'balance gap flagged' : null,
+  ].filter(Boolean);
+
+  return (
+    <View style={[styles.connection, { borderColor: theme.border }]}>
+      <InstitutionAvatar name={name} />
+      <View style={styles.grow}>
+        <ThemedText type="smallBold">{conn.label}</ThemedText>
+        <ThemedText
+          type="small"
+          style={{ color: needsLogin || conn.status === 'error' ? theme.warning : theme.textSecondary }}>
+          {needsLogin
+            ? 'Sign-in needed to keep syncing'
+            : conn.status === 'error'
+              ? `Sync error: ${conn.lastError ?? 'unknown'}`
+              : badgeParts.join(' · ')}
+        </ThemedText>
+      </View>
+      <View style={styles.buttons}>
+        {canRefresh && (
+          <Button
+            label={conn.kind === 'vault' ? 'Open Vault' : 'Refresh'}
+            variant="secondary"
+            size="small"
+            loading={sync.isPending}
+            onPress={() => void refresh()}
+          />
+        )}
+        <Button label="Remove" variant="danger" size="small" loading={remove.isPending} onPress={() => void removeConn()} />
+      </View>
     </View>
   );
 }

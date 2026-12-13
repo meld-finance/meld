@@ -21,4 +21,6 @@ export type AppFeatures = {
   version: string | null;
   /** This install can check for, download and install app updates over the API (packaged desktop app). */
   updates: boolean;
+  /** This install can open isolated Meld Vault browser sessions (Electron desktop app). */
+  vault?: boolean;
 };

@@ -88,8 +88,10 @@ export const SetupRequest = z.object({
    * means no passphrase, so anyone who can reach Meld can use it.
    */
   passphrase: Passphrase.optional(),
-  /** Omitted: start with demo data and connect banks later. */
+  /** Omitted: start with demo data unless `direct: true` is set. */
   plaid: PlaidKeys.optional(),
+  /** Start straight on your own real accounts using Meld Direct (no Plaid keys required). */
+  direct: z.boolean().optional(),
   ai: AISettings.optional(),
 });
 export type SetupRequest = z.input<typeof SetupRequest>;

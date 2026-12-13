@@ -137,14 +137,15 @@ export async function registerSetupRoutes(
     requireEditable();
     const body = parse(SetupRequest, req.body);
     const hash = body.passphrase ? await hashPassphrase(body.passphrase) : undefined;
-    const { plaid, ai } = body;
+    const { plaid, direct, ai } = body;
     await save((current) => ({
       ...current,
       APP_PASSPHRASE_HASH: hash,
       // The desktop app's window signs itself in, so no passphrase there means no browser or phone access yet, not an open door.
       APP_PASSPHRASE_OFF: hash || env.DESKTOP_TOKEN ? undefined : '1',
-      // No Plaid keys yet: show demo data until banks are connected.
-      MELD_DEMO: plaid ? undefined : '1',
+      // No Plaid keys and not starting directly on real accounts: show demo data first.
+      MELD_DEMO: plaid || direct ? undefined : '1',
+      MELD_DIRECT: direct ? '1' : undefined,
       ...(plaid && {
         PLAID_CLIENT_ID: plaid.clientId,
         PLAID_SANDBOX_SECRET: plaid.sandboxSecret,
@@ -269,9 +270,8 @@ export async function registerSetupRoutes(
       }
       if (body.demo === true) next.MELD_DEMO = '1';
       else if (body.demo === false) {
-        const secret = next.PLAID_ENV === 'production' ? next.PLAID_PRODUCTION_SECRET : next.PLAID_SANDBOX_SECRET;
-        if (!next.PLAID_CLIENT_ID || !secret) throw new HttpError(400, 'Add your Plaid keys first, so Meld can show your own accounts.');
         delete next.MELD_DEMO;
+        next.MELD_DIRECT = '1';
       }
       if (body.ai) {
         if (body.ai.removeAnthropicKey) delete next.ANTHROPIC_API_KEY;

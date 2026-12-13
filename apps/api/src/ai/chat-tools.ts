@@ -44,12 +44,13 @@ import {
 import { and, asc, count, desc, eq, gte, ilike, isNull, lte } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client';
-import { accounts, alerts, institutions, investmentTransactions, manualAssets, securities } from '../db/schema';
+import { accounts, alerts, institutions, investmentTransactions, manualAssets, plaidItems, securities } from '../db/schema';
 import { round2 } from '../lib/format';
 import { computeNetWorth, insuranceCashValues, localDate } from '../lib/networth';
 import { effectiveAccountSubtype, listAccounts, listLiabilities } from '../services/accounts';
 import { listAlerts } from '../services/alerts';
 import { getCashPlan } from '../services/cash';
+import { listConnections } from '../services/connect';
 import { getEquitySummary } from '../services/equity';
 import { getEstateSummary } from '../services/estate';
 import { getIncomeSummary } from '../services/income';
@@ -248,11 +249,11 @@ export function createChatTools(db: Db): ChatTool[] {
     tool({
       name: 'get_accounts',
       description:
-        'Visible linked and manual accounts with ids, type, subtype, balances, credit limits, and ownershipPercent (null = 100%). Credit/loan/mortgage balances are amounts owed.',
+        'Visible linked and manual accounts with ids, type, subtype, balances, credit limits, ownershipPercent (null = 100%), and institution sync connections. Credit/loan/mortgage balances are amounts owed.',
       input: z.object({}),
       label: () => 'Checked accounts and balances',
       run: async () => {
-        const [list, manual] = await Promise.all([
+        const [list, manual, directConnections, legacyPlaid] = await Promise.all([
           listAccounts(db, eq(accounts.hidden, false)),
           db
             .select({
@@ -264,10 +265,25 @@ export function createChatTools(db: Db): ChatTool[] {
               depreciationPercent: manualAssets.depreciationPercent,
             })
             .from(manualAssets),
+          listConnections(db),
+          db
+            .select({
+              id: plaidItems.id,
+              institutionName: institutions.name,
+              status: plaidItems.status,
+              lastError: plaidItems.lastError,
+              lastSyncedAt: plaidItems.lastSyncedAt,
+              accountCount: count(accounts.id),
+            })
+            .from(plaidItems)
+            .leftJoin(institutions, eq(institutions.id, plaidItems.institutionId))
+            .leftJoin(accounts, eq(accounts.plaidItemId, plaidItems.id))
+            .groupBy(plaidItems.id, institutions.name),
         ]);
         return {
           accounts: list.map((a) => ({
             id: a.id,
+            source: a.source,
             name: a.name,
             ...(a.officialName && a.officialName !== a.name && { officialName: a.officialName }),
             institution: a.institutionName,
@@ -283,6 +299,14 @@ export function createChatTools(db: Db): ChatTool[] {
             ownershipPercent: a.ownershipPercent,
           })),
           manualAssets: manual.map((m) => ({ ...m, value: currentValue(m) })),
+          connections: [
+            ...directConnections,
+            ...legacyPlaid.map((p) => ({
+              ...p,
+              kind: 'plaid' as const,
+              lastSyncedAt: p.lastSyncedAt?.toISOString() ?? null,
+            })),
+          ],
         };
       },
     }),

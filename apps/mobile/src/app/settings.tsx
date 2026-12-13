@@ -65,6 +65,7 @@ function SettingsCards({ view }: { view: SettingsView }) {
         Saving keys restarts Meld, which takes a few seconds. Keys are stored encrypted on this computer.
       </ThemedText>
       {view.demo && <DemoCard view={view} />}
+      <DirectConnectionsCard view={view} />
       <PlaidCard view={view} fixed={fixed('plaid')} />
       {!view.demo && showDemo && <DemoCard view={view} />}
       <AICard view={view} fixed={fixed('ai')} />
@@ -98,15 +99,12 @@ function DemoCard({ view }: { view: SettingsView }) {
             : 'Meld is showing a made-up household. Connect your banks when you’re ready for your own numbers.'}
         </ThemedText>
         <View style={[formStyles.buttons, styles.wrap]}>
-          {view.plaidReady ? (
-            <Button
-              label="Back to my accounts"
-              loading={switchDemo.isPending}
-              onPress={() => switchDemo.mutate({ enabled: false })}
-            />
-          ) : (
-            <Button label="Connect my banks" onPress={() => router.push('/connect')} />
-          )}
+          <Button
+            label="Back to my accounts"
+            loading={switchDemo.isPending}
+            onPress={() => switchDemo.mutate({ enabled: false })}
+          />
+          <Button label="Connect banks" variant="secondary" onPress={() => router.push('/connect')} />
           {!tour.active && (
             <Button
               label="Start guided tour"
@@ -221,6 +219,23 @@ function SaveRow({
   );
 }
 
+function DirectConnectionsCard({ view }: { view: SettingsView }) {
+  return (
+    <Card
+      title="Bank connections (Meld Direct)"
+      subtitle="Zero-aggregator sync via Meld Vault, Browser Companion, Statement Dropzone, instant alerts, and direct APIs">
+      <ThemedText type="small" themeColor="textSecondary">
+        {view.demo
+          ? 'Switch out of demo mode or open the Connection Hub to link your own banks, cards, brokerages, and 401(k)s with no Plaid account required.'
+          : 'Manage isolated Vault sessions, Browser Companion pairing, Statement Dropzone files, Apple Pay / email alert webhooks, FinanceKit, IBKR, Schwab, Direct OFX, and SimpleFIN.'}
+      </ThemedText>
+      <View style={[formStyles.buttons, styles.wrap]}>
+        <Button label="Open Connection Hub" onPress={() => router.push('/connect')} />
+      </View>
+    </Card>
+  );
+}
+
 function PlaidCard({ view, fixed }: { view: SettingsView; fixed: boolean }) {
   const initial: PlaidForm = { clientId: view.plaid.clientId, sandboxSecret: '', productionSecret: '', env: view.plaid.env };
   const [form, setForm] = useState(initial);
@@ -232,7 +247,7 @@ function PlaidCard({ view, fixed }: { view: SettingsView; fixed: boolean }) {
 
   if (view.demo) {
     return (
-      <Card title="Bank connections" subtitle="Showing demo data">
+      <Card title="Legacy Plaid keys (optional)" subtitle="Showing demo data">
         {fixed ? (
           <FromEnvNote />
         ) : (
@@ -261,7 +276,7 @@ function PlaidCard({ view, fixed }: { view: SettingsView; fixed: boolean }) {
   }
 
   return (
-    <Card title="Bank connections" subtitle={view.plaid.env === 'production' ? 'Through Plaid' : `Through Plaid (${view.plaid.env})`}>
+    <Card title="Legacy Plaid keys (optional)" subtitle={view.plaid.env === 'production' ? 'Through Plaid' : `Through Plaid (${view.plaid.env})`}>
       {fixed ? (
         <FromEnvNote />
       ) : (

@@ -19,6 +19,7 @@ import type {
   BrokerCsvFormat,
   CashSettings,
   Child,
+  ConnectorKind,
   Contact,
   EstatePerson,
   EstateSettings,
@@ -60,7 +61,7 @@ const timestamps = {
 };
 
 export const accountType = pgEnum('account_type', ['depository', 'credit', 'investment', 'loan', 'mortgage', 'other']);
-export const accountSource = pgEnum('account_source', ['plaid', 'manual']);
+export const accountSource = pgEnum('account_source', ['plaid', 'manual', 'direct']);
 export const plaidItemStatus = pgEnum('plaid_item_status', ['active', 'login_required', 'error', 'revoked']);
 export const policyType = pgEnum('policy_type', [
   'life_term',
@@ -78,7 +79,40 @@ export const chatRole = pgEnum('chat_role', ['user', 'assistant']);
 export const institutions = pgTable('institutions', {
   id: id(),
   plaidInstitutionId: text('plaid_institution_id').unique(),
+  externalId: text('external_id').unique(),
   name: text('name').notNull(),
+  ...timestamps,
+});
+
+export type ConnectionMetadata = {
+  recipeId?: string;
+  loginUrl?: string;
+  partitionId?: string;
+  statementVerified?: boolean | null;
+  statementDiscrepancy?: number | null;
+};
+
+/** Provider-agnostic Meld Direct connections (Vault, Browser Extension, Statements, Push Alerts, FinanceKit, Direct APIs). */
+export const connections = pgTable('connections', {
+  id: id(),
+  kind: text('kind').$type<ConnectorKind>().notNull(),
+  institutionId: uuid('institution_id').references(() => institutions.id),
+  label: text('label').notNull(),
+  /** AES-256-GCM encrypted JSON config (credentials/tokens); see lib/crypto.ts. Null for push/file connectors. */
+  configEnc: text('config_enc'),
+  cursor: text('cursor'),
+  status: plaidItemStatus('status').notNull().default('active'),
+  lastError: text('last_error'),
+  lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
+  metadata: jsonb('metadata').$type<ConnectionMetadata>(),
+  ...timestamps,
+});
+
+/** Single-row table holding AES-256-GCM encrypted scoped tokens for localhost extension pairing and mobile/email push webhooks. */
+export const connectSettings = pgTable('connect_settings', {
+  id: integer('id').primaryKey().default(1),
+  webhookTokenEnc: text('webhook_token_enc').notNull(),
+  extensionTokenEnc: text('extension_token_enc').notNull(),
   ...timestamps,
 });
 
@@ -103,7 +137,9 @@ export const accounts = pgTable(
     id: id(),
     source: accountSource('source').notNull(),
     plaidItemId: uuid('plaid_item_id').references(() => plaidItems.id, { onDelete: 'cascade' }),
+    connectionId: uuid('connection_id').references(() => connections.id, { onDelete: 'cascade' }),
     plaidAccountId: text('plaid_account_id').unique(),
+    externalId: text('external_id').unique(),
     institutionId: uuid('institution_id').references(() => institutions.id),
     name: text('name').notNull(),
     officialName: text('official_name'),
@@ -121,7 +157,7 @@ export const accounts = pgTable(
     ownershipPercent: numeric('ownership_percent', { precision: 5, scale: 2, mode: 'number' }),
     ...timestamps,
   },
-  (t) => [index('accounts_item_idx').on(t.plaidItemId)],
+  (t) => [index('accounts_item_idx').on(t.plaidItemId), index('accounts_connection_idx').on(t.connectionId)],
 );
 
 export const transactions = pgTable(
@@ -132,6 +168,8 @@ export const transactions = pgTable(
       .notNull()
       .references(() => accounts.id, { onDelete: 'cascade' }),
     plaidTransactionId: text('plaid_transaction_id').unique(),
+    externalId: text('external_id').unique(),
+    fitid: text('fitid'),
     /** Plaid convention: positive = money out, negative = money in. */
     amount: money('amount').notNull(),
     currency: text('currency').notNull().default('USD'),
@@ -175,6 +213,8 @@ export const categoryRules = pgTable(
 export const securities = pgTable('securities', {
   id: id(),
   plaidSecurityId: text('plaid_security_id').unique(),
+  externalId: text('external_id').unique(),
+  cusip: text('cusip'),
   tickerSymbol: text('ticker_symbol'),
   name: text('name'),
   type: text('type'),
@@ -228,6 +268,7 @@ export const investmentTransactions = pgTable('investment_transactions', {
     .references(() => accounts.id, { onDelete: 'cascade' }),
   securityId: uuid('security_id').references(() => securities.id),
   plaidInvestmentTransactionId: text('plaid_investment_transaction_id').unique(),
+  externalId: text('external_id').unique(),
   date: date('date').notNull(),
   name: text('name').notNull(),
   type: text('type').notNull(),

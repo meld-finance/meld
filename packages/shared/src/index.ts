@@ -12,6 +12,7 @@ export * from './bonds';
 export * from './liabilities';
 export * from './overview';
 export * from './plaid';
+export * from './connect';
 export * from './profile';
 export * from './transactions';
 export * from './retirement';

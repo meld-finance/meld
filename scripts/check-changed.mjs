@@ -58,8 +58,9 @@ function main() {
   run(process.execPath, docArgs);
 
   const hasSharedOrRoot = changed.some(
-    (f) => f.startsWith('packages/shared/') || f === 'package.json' || f.startsWith('tsconfig'),
+    (f) => f.startsWith('packages/shared/') || f.startsWith('packages/connect/') || f === 'package.json' || f.startsWith('tsconfig'),
   );
+  const connectChanged = changed.some((f) => f.startsWith('packages/connect/'));
   const apiChanged = changed.some((f) => f.startsWith('apps/api/'));
   const mobileChanged = changed.some((f) => f.startsWith('apps/mobile/'));
   const desktopChanged = changed.some((f) => f.startsWith('apps/desktop/'));
@@ -90,6 +91,10 @@ function main() {
     }
   }
 
+  if (connectChanged || hasSharedOrRoot) {
+    run(npmCmd, ['run', 'test', '-w', '@meld/connect']);
+    ran.push('test (@meld/connect)');
+  }
   if (apiChanged || hasSharedOrRoot) {
     run(npmCmd, ['run', 'test:unit', '-w', '@meld/api']);
     ran.push('test:unit (@meld/api)');

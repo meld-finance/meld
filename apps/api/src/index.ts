@@ -15,9 +15,12 @@ import { pruneOrphanDocuments } from './services/documents';
 import type { SettingsDeps } from './routes/setup';
 import { buildServer, buildSetupServer } from './server';
 import { evaluateAlerts } from './services/alerts';
+import { syncAllDirectConnections } from './services/connect';
+import { resolveDropzoneDir, startDropzoneWatcher } from './services/dropzone';
 import { recordSnapshot } from './services/overview';
 import { PhoneAccessService } from './services/tailscale';
 import { createIpcUpdater } from './services/updater';
+import { createIpcVault } from './services/vault';
 import { createStorage } from './storage';
 
 const SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -63,6 +66,7 @@ async function startMeld() {
   const storage = createStorage(env);
   const phoneAccess = env.TAILSCALE_CONTROL ? new PhoneAccessService(`http://127.0.0.1:${env.API_PORT}`) : null;
   const updater = env.DESKTOP_UPDATES ? createIpcUpdater() : null;
+  const vault = createIpcVault();
   const runtime = createDemoModeController({
     env,
     initialDb,
@@ -72,7 +76,10 @@ async function startMeld() {
       const current = readSettings(env.MELD_CONFIG_FILE, env.ENCRYPTION_KEY);
       const next = { ...current };
       if (enabled) next.MELD_DEMO = '1';
-      else delete next.MELD_DEMO;
+      else {
+        delete next.MELD_DEMO;
+        next.MELD_DIRECT = '1';
+      }
       await writeSettings(env.MELD_CONFIG_FILE, env.ENCRYPTION_KEY, next);
     },
     migrate: (url) => migrateAll([url], env.MIGRATIONS_DIR),
@@ -86,8 +93,18 @@ async function startMeld() {
   const refreshDemo = (db = runtime.getDb()) => ensureDemoData(db, { fetchCloses: fetchYahooCloses });
   // A failed rebuild leaves the last demo data in place rather than stopping Meld from starting.
   if (demo) await refreshDemo().catch((err) => console.error('Building demo data failed', err));
-  app = await buildServer({ env, db: initialDb, plaid, sync, ai, chatgpt, mcp, storage, settings, phoneAccess, updater, runtime });
-  app.addHook('onClose', async () => runtime.close?.());
+  app = await buildServer({ env, db: initialDb, plaid, sync, ai, chatgpt, mcp, storage, settings, phoneAccess, updater, vault, runtime });
+  const stopDropzone = startDropzoneWatcher({
+    dir: resolveDropzoneDir(env),
+    getDb: () => runtime.getDb(),
+    isDemo: () => runtime.isDemo(),
+    ai,
+    log: (msg) => app.log.info(msg),
+  });
+  app.addHook('onClose', async () => {
+    stopDropzone();
+    await runtime.close?.();
+  });
   if (!ai) app.log.warn('No AI provider configured (ANTHROPIC_API_KEY and OPENROUTER_API_KEY are empty); AI features are disabled.');
 
   // Localhost only unless API_HOST says otherwise (the Docker setup listens inside its private network).
@@ -105,7 +122,10 @@ async function startMeld() {
     const db = runtime.getDb();
     // Demo data has nothing to sync; it's rebuilt once it's a couple of days old.
     if (isDemo) await refreshDemo(db).catch((err) => app.log.error({ err }, 'Refreshing demo data failed'));
-    else await syncAllItems({ ...sync, db }, (msg) => app.log.warn(msg));
+    else {
+      await syncAllItems({ ...sync, db }, (msg) => app.log.warn(msg));
+      await syncAllDirectConnections({ db, encryptionKey: env.ENCRYPTION_KEY }, (msg) => app.log.warn(msg));
+    }
     await recordSnapshot(db).catch((err) => app.log.error({ err }, 'Net worth snapshot failed'));
     // Due dates come closer without any new data, so check even when nothing synced.
     await evaluateAlerts(db, isDemo ? async () => {} : undefined).catch((err) => app.log.error({ err }, 'Alert check failed'));

@@ -1,7 +1,7 @@
 import { accountDisplayName, addDays, daysBetween, fromAccountRef, type Alert, type AlertList, type AlertSettings, type AlertSeverity, type AlertType } from '@meld/shared';
 import { and, desc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { accounts, alerts, institutions, plaidItems, transactions } from '../db/schema';
+import { accounts, alerts, connections, institutions, plaidItems, transactions } from '../db/schema';
 import { dollars } from '../lib/format';
 import { localDate } from '../lib/networth';
 import { effectiveAccountSubtype } from './accounts';
@@ -98,7 +98,17 @@ export async function alertCandidates(db: Db, settings: AlertSettings, today = l
       .from(plaidItems)
       .leftJoin(institutions, eq(institutions.id, plaidItems.institutionId))
       .where(inArray(plaidItems.status, ['login_required', 'error']));
-    for (const i of items) {
+    const directItems = await db
+      .select({
+        id: connections.id,
+        status: connections.status,
+        error: connections.lastError,
+        institution: sql<string | null>`coalesce(${institutions.name}, ${connections.label})`,
+      })
+      .from(connections)
+      .leftJoin(institutions, eq(institutions.id, connections.institutionId))
+      .where(inArray(connections.status, ['login_required', 'error']));
+    for (const i of [...items, ...directItems]) {
       const name = i.institution ?? 'A bank';
       out.push({
         type: 'connection',

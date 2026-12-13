@@ -9,7 +9,12 @@ import { useTheme } from '@/hooks/use-theme';
 
 type Node = { icon: 'bank' | 'monitor' | 'sparkles'; accent: Accent; title: string; note: string; dashed?: boolean };
 
-const BANKS: Node = { icon: 'bank', accent: 'blue', title: 'Your banks', note: 'You sign in to them in Plaid’s own window, never in Meld' };
+const BANKS: Node = {
+  icon: 'bank',
+  accent: 'blue',
+  title: 'Your banks',
+  note: 'Connect directly via Meld Vault, your browser, statements, alerts, or personal APIs',
+};
 const COMPUTER: Node = { icon: 'monitor', accent: 'green', title: 'This computer', note: 'Every balance, transaction and document is stored here, encrypted' };
 const AI: Node = { icon: 'sparkles', accent: 'purple', title: 'AI, if you want it', note: 'A model on this computer, or a cloud one you pick', dashed: true };
 
@@ -73,10 +78,10 @@ export function DataFlow() {
       style={styles.wrap}
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
       accessibilityRole="image"
-      accessibilityLabel="Your banks connect through Plaid to this computer, where everything is stored. AI is optional.">
+      accessibilityLabel="Your banks connect directly to this computer with no cloud middleman, where everything is stored. AI is optional.">
       <View style={vertical ? styles.column : styles.row}>
         <Box node={BANKS} />
-        <Link label="through Plaid" vertical={vertical} />
+        <Link label="Meld Direct" vertical={vertical} />
         <Box node={COMPUTER} highlight />
         <Link label="only what a question needs" vertical={vertical} dashed />
         <Box node={AI} />

@@ -9,7 +9,7 @@ export const effectiveAccountSubtype = sql<string | null>`coalesce(${accounts.su
 const accountColumns = {
   id: accounts.id,
   source: accounts.source,
-  itemId: accounts.plaidItemId,
+  itemId: sql<string | null>`coalesce(${accounts.connectionId}, ${accounts.plaidItemId})`,
   institutionName: institutions.name,
   name: accounts.name,
   officialName: accounts.officialName,

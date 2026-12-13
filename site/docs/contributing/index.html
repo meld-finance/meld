@@ -157,7 +157,7 @@ npm run docs:check</code></pre>
 
 <ul>
 <li>Schema changes: edit <code>apps/api/src/db/schema.ts</code>, then <code>npm run db:generate</code> and commit the new migration.</li>
-<li>Shared request/response types live in <code>packages/shared</code> as Zod schemas; change them there, not in each app.</li>
+<li>Shared request/response types live in <code>packages/shared</code> as Zod schemas, and the standalone zero-aggregator financial connectivity SDK lives in <code>packages/connect</code> (<code>@meld/connect</code>); change shared contracts there, not in each app.</li>
 <li>If your change alters features, setup, environment variables, commands, privacy flows, or security assumptions, update the corresponding Markdown doc (<code>docs/*.md</code>, <code>PRIVACY.md</code>, <code>SECURITY.md</code>, <code>CONTRIBUTING.md</code>) and regenerate <code>site/docs/</code> with <code>npm run docs:build</code> (or enable the pre-commit check via <code>npm run hooks:install</code>).</li>
 <li>If you change what data leaves the machine, update <a href="../privacy/">PRIVACY.md</a>.</li>
 </ul>

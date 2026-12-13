@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
+    "@meld/connect": "*",
     "@meld/shared": "*",
     "@tanstack/react-query": "^5.105.0",
     "expo": "~58.0.19",

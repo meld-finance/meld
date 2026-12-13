@@ -9,6 +9,9 @@ export const keys = {
   updates: ['updates'] as const,
   accounts: ['accounts'] as const,
   items: ['items'] as const,
+  connections: ['connections'] as const,
+  connectRecipes: ['connect', 'recipes'] as const,
+  connectAccess: ['connect', 'access'] as const,
   investmentTransactions: (q: Omit<InvestmentTransactionQuery, 'limit' | 'offset'>) =>
     ['investments', 'transactions', q] as const,
   transactions: (q: Omit<TransactionQuery, 'limit' | 'offset'>) => ['transactions', q] as const,
@@ -56,6 +59,7 @@ export function useInvalidateFinancialData() {
   return useInvalidate([
     keys.accounts,
     keys.items,
+    keys.connections,
     ['transactions'],
     ['networth'],
     ['cashflow'],

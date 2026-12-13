@@ -276,7 +276,7 @@ describe('the desktop app', () => {
     await app.close();
   });
 
-  it('switches from demo data to real accounts when Plaid keys are saved', async () => {
+  it('switches from demo data to real accounts with Meld Direct (no Plaid keys needed) or when Plaid keys are saved', async () => {
     const env = loadEnv(source({ DESKTOP_TOKEN }));
     const first = await buildSetupServer(env, { fromEnv: new Set(), restart: () => {} });
     await first.inject({ method: 'POST', url: '/setup', payload: {}, headers: desktop() });
@@ -284,7 +284,9 @@ describe('the desktop app', () => {
 
     const app = await fullServer(source({ DESKTOP_TOKEN }), { fromEnv: new Set(), restart: () => {} });
     const put = (payload: object) => app.inject({ method: 'PUT', url: '/settings', headers: desktop(), payload });
-    expect((await put({ demo: false })).statusCode).toBe(400);
+    expect((await put({ demo: false })).statusCode).toBe(200);
+    expect(readSettings(env.MELD_CONFIG_FILE, key)).toMatchObject({ MELD_DIRECT: '1' });
+    expect(readSettings(env.MELD_CONFIG_FILE, key).MELD_DEMO).toBeUndefined();
     const plaid = { clientId: 'client-id', sandboxSecret: '', productionSecret: 'prod-secret', env: 'production' };
     expect((await put({ plaid })).statusCode).toBe(200);
     expect(readSettings(env.MELD_CONFIG_FILE, key).MELD_DEMO).toBeUndefined();
@@ -422,7 +424,9 @@ describe('runtime demo mode switching', () => {
     await app.close();
   });
 
-  it('won’t let PUT /demo exit demo mode when Plaid keys are missing', async () => {
+  it('lets PUT /demo exit demo mode immediately with Meld Direct even when Plaid keys are not set', async () => {
+    const realDb = { kind: 'real' } as unknown as Db;
+    const demoDb = { kind: 'demo' } as unknown as Db;
     const src = {
       SANDBOX_DATABASE_URL: 'postgres://meld:meld@127.0.0.1:5432/meld_sandbox',
       PRODUCTION_DATABASE_URL: 'postgres://meld:meld@127.0.0.1:5432/meld',
@@ -432,13 +436,22 @@ describe('runtime demo mode switching', () => {
       ENCRYPTION_KEY: key,
     };
     const env = loadEnv(src);
-    const runtime = createDemoModeController({ env, initialDb: {} as Db });
+    const createdUrls: string[] = [];
+    const runtime = createDemoModeController({
+      env,
+      initialDb: demoDb,
+      createDb: (url) => {
+        createdUrls.push(url);
+        return { db: realDb, sql: { end: async () => {} } };
+      },
+      migrate: async () => {},
+    });
     const plaid = {} as PlaidApi;
     const app = await buildServer({
       env,
-      db: {} as Db,
+      db: demoDb,
       plaid,
-      sync: { db: {} as Db, plaid, encryptionKey: key },
+      sync: { db: demoDb, plaid, encryptionKey: key },
       ai: null,
       storage: {} as DocumentStorage,
       settings: { fromEnv: settingsFromEnv(src), restart: () => {} },
@@ -446,8 +459,10 @@ describe('runtime demo mode switching', () => {
     });
 
     const res = await app.inject({ method: 'PUT', url: '/demo', payload: { enabled: false } });
-    expect(res.statusCode).toBe(400);
-    expect(res.json().error).toMatch(/Add your Plaid keys first/);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ demo: false, plaidReady: false, demoAvailable: true });
+    // Meld Direct prefers PRODUCTION_DATABASE_URL (`meld`) rather than `meld_sandbox` when Plaid keys are unset.
+    expect(createdUrls).toEqual(['postgres://meld:meld@127.0.0.1:5432/meld']);
     await app.close();
   });
 });
