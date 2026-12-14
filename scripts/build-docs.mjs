@@ -319,6 +319,14 @@ function rewriteHref(rawHref, sourcePath) {
 /** Screenshots for the docs, copied as-is to site/docs/images/. */
 const IMAGES_SRC = 'docs/images';
 
+function readPngDimensions(absPath) {
+  if (!existsSync(absPath)) return null;
+  const buf = readFileSync(absPath);
+  const sig = '89504e470d0a1a0a';
+  if (buf.length < 24 || buf.subarray(0, 8).toString('hex') !== sig) return null;
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+}
+
 /** Every file under `dir`, as paths relative to it. */
 function listFiles(dir, prefix = '', { skipEntry = () => false, matchFile = () => true } = {}) {
   if (!existsSync(dir)) return [];
@@ -347,8 +355,12 @@ function renderInline(text, sourcePath) {
     const fromDoc = DOC_BY_SOURCE.get(sourcePath);
     const docsRoot = fromDoc ? docsRootRel(fromDoc.slug) : '..';
     const url = `${docsRoot}/images/${normalized.slice(IMAGES_SRC.length + 1)}`;
+    const dims = readPngDimensions(join(root, normalized));
+    const isPhone = dims !== null && dims.width <= 900 && dims.height > dims.width;
+    const cls = isPhone ? 'doc-figure doc-figure-phone' : 'doc-figure';
+    const sizeAttrs = isPhone ? ` width="${Math.round(dims.width / 2)}" height="${Math.round(dims.height / 2)}"` : '';
     return hold(
-      `<a class="doc-figure" href="${escapeHtml(url)}" target="_blank" rel="noopener"><img src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" loading="lazy"></a>`,
+      `<a class="${cls}" href="${escapeHtml(url)}" target="_blank" rel="noopener"><img src="${escapeHtml(url)}" alt="${escapeHtml(alt)}"${sizeAttrs} loading="lazy"></a>`,
     );
   });
 

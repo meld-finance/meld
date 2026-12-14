@@ -16,11 +16,22 @@ Meld never opens itself to the public internet. Instead, your phone reaches Meld
 2. If Tailscale isn't running or HTTPS isn't enabled yet, Meld tells you what's missing. Fix that step and click **Check again**.
 3. If you haven't chosen a passphrase yet, Meld asks for one here: your phone unlocks Meld with it (Meld's window on the computer never needs it). Type it twice and click **Turn on phone access**. Meld restarts to save it, then turns phone access on. You can change or remove the passphrase later under **Settings → Passphrase for browsers and phones**; removing it means turning phone access off first.
    - The first time you use `tailscale serve`, Tailscale may ask you to enable Serve on your tailnet with a one-click approval link. Follow that link if shown, then click **Turn on phone access** again.
+
+   ![Phone access card in Settings showing the Tailscale checklist, phone passphrase fields, and Turn on phone access button](images/phone-access/setup.png)
+
 4. Meld shows a **QR code** and a private `https://...ts.net` address.
+
+   ![Phone access card in Settings showing a sample QR code and private Tailscale URL https://macbook.tail1234.ts.net](images/phone-access/phone-settings.png)
+
 5. Make sure Tailscale is connected on your phone, scan the QR code with your phone's camera (or type the address in Safari / Chrome), and unlock with your passphrase.
+
+   ![Meld unlock screen on a phone prompting for your passphrase](images/phone-access/unlock.png)
+
 6. **Add to Home Screen** on your phone so Meld opens full-screen like a native app:
    - **iPhone (Safari):** Tap the Share button → **Add to Home Screen**.
    - **Android (Chrome):** Tap the `⋮` menu → **Add to home screen** (or **Install app**).
+
+   ![Meld running on a phone screen with net worth chart, Ask Meld bar, and bottom navigation tabs](images/phone-access/mobile-home.png)
 
 ## Keeping it reachable
 

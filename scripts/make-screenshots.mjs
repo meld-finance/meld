@@ -1,5 +1,5 @@
 // Captures 2x Retina PNG screenshots of Meld into site/images/ (and updates matching
-// docs/images/features/ screenshots), keeps width/height attributes in site/index.html in sync,
+// docs/images/features/ and docs/images/phone-access/ screenshots), keeps width/height attributes in site/index.html in sync,
 // and validates image resolution. Uses freshly seeded demo data (meld_demo) for investments.png,
 // spending*.png, transactions.png, and tax*.png, and Plaid's sandbox database (meld_sandbox) for the remaining shots.
 //
@@ -8,16 +8,17 @@
 //   node scripts/make-screenshots.mjs --url http://127.0.0.1:4099   # capture against a running Meld
 //   npm run site:check                       # verify site/images/*.png & HTML/README without Chrome
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { capturePage, launchCdp, readEnvVar, terminateProcess } from './lib/cdp.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const siteDir = join(root, 'site');
 const imagesDir = join(siteDir, 'images');
 const docsImagesDir = join(root, 'docs', 'images', 'features');
+const phoneDocsImagesDir = join(root, 'docs', 'images', 'phone-access');
 const indexHtmlPath = join(siteDir, 'index.html');
 const readmePath = join(root, 'README.md');
 
@@ -50,7 +51,7 @@ const DEMO_SHOTS = new Set([
   'tax-breakdown.png',
   'tax-actions.png',
 ]);
-const SITE_ONLY_SHOTS = new Set(['phone-settings.png', 'mobile-home.png']);
+const PHONE_DOCS_SHOTS = new Set(['phone-settings.png', 'mobile-home.png']);
 
 const args = process.argv.slice(2);
 if (args.includes('--check')) {
@@ -1027,8 +1028,9 @@ async function captureAll(urls, chatSessionId, demoCheckingId, profileDir, onlyS
       });
       const outPath = join(imagesDir, spec.name);
       writeFileSync(outPath, buf);
-      const docsPath = join(docsImagesDir, spec.name);
-      if (!SITE_ONLY_SHOTS.has(spec.name)) writeFileSync(docsPath, buf);
+      const docsPath = join(PHONE_DOCS_SHOTS.has(spec.name) ? phoneDocsImagesDir : docsImagesDir, spec.name);
+      mkdirSync(dirname(docsPath), { recursive: true });
+      writeFileSync(docsPath, buf);
       const { width: pxW, height: pxH } = readPngDimensions(buf);
       results.push({ name: spec.name, pxW, pxH, bytes: buf.length });
       console.log(`  ✓ ${spec.name.padEnd(18)} ${pxW}×${pxH} (${Math.round(pxW / 2)}×${Math.round(pxH / 2)} @1x, ${Math.round(buf.length / 1024)} KB)`);
