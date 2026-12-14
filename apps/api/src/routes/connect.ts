@@ -6,6 +6,7 @@ import {
   parseApplePayTap,
   parseBankAlertEmail,
   parseFinanceKitPayload,
+  redactTableToStructure,
   resolveRecipeForUrl,
 } from '@meld/connect';
 import {
@@ -315,6 +316,37 @@ export async function registerConnectRoutes(app: FastifyInstance, deps: RouteDep
   });
 
   app.post(
+    '/connect/browser-handoff/:sessionId/preview',
+    { config: { public: true }, bodyLimit: LARGE_CAPTURE_BODY_LIMIT },
+    async (req) => {
+      assertLoopbackRequest(req.ip);
+      const { sessionId } = parse(SessionIdParams, req.params);
+      const session = getBrowserHandoffSession(sessionId);
+      const body = parse(ExtensionCaptureRequest, req.body);
+      const envelope = executeSessionCapture(
+        {
+          provider: 'extension',
+          pageUrl: body.pageUrl,
+          pageTitle: body.pageTitle,
+          exports: body.exports,
+          network: body.network,
+          tables: body.tables,
+          accountCards: body.accountCards,
+          liabilityCards: body.liabilityCards,
+        },
+        session.recipe,
+      );
+      return {
+        ok: true,
+        accounts: envelope.accounts.length,
+        transactions: envelope.transactions.length,
+        holdings: envelope.holdings.length,
+        investmentTransactions: envelope.investmentTransactions.length,
+      };
+    },
+  );
+
+  app.post(
     '/connect/browser-handoff/:sessionId/complete',
     { config: { public: true }, bodyLimit: LARGE_CAPTURE_BODY_LIMIT },
     async (req): Promise<DirectSyncResult> => {
@@ -335,6 +367,34 @@ export async function registerConnectRoutes(app: FastifyInstance, deps: RouteDep
           liabilityCards: body.liabilityCards,
         },
         session.recipe,
+      );
+      // Zero-PII structural diagnostic log (paths, redacted headers, and counts only—never user values)
+      req.log.info(
+        {
+          recipeId: session.recipe.id,
+          rawCounts: {
+            exports: body.exports.length,
+            network: body.network.length,
+            tables: body.tables.length,
+            accountCards: body.accountCards.length,
+          },
+          redactedTableHeaders: body.tables.slice(0, 8).map((t) => redactTableToStructure(t).headers),
+          networkPaths: body.network.slice(0, 12).map((n) => {
+            try {
+              const u = new URL(n.url);
+              return `${u.hostname}${u.pathname}${u.hash ? u.hash.slice(0, 32) : ''}`;
+            } catch {
+              return 'invalid-url';
+            }
+          }),
+          extracted: {
+            accounts: envelope.accounts.length,
+            transactions: envelope.transactions.length,
+            holdings: envelope.holdings.length,
+            investmentTransactions: envelope.investmentTransactions.length,
+          },
+        },
+        'Browser handoff extraction summary',
       );
       if (envelope.accounts.length === 0 && envelope.transactions.length === 0 && envelope.holdings.length === 0) {
         throw new HttpError(

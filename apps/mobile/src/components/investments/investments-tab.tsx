@@ -1,8 +1,10 @@
 import type { InvestmentsSummary } from '@meld/shared';
 import { useQueryClient } from '@tanstack/react-query';
+import { router } from 'expo-router';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
+import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Segmented } from '@/components/cashflow/segmented';
 import { Icon } from '@/components/icon';
@@ -58,13 +60,31 @@ export function InvestmentsTab({ header }: { header: ReactNode }) {
     <ThemedText themeColor="textSecondary">Loading…</ThemedText>
   ) : investments.isError ? (
     <ThemedText themeColor="negative">Couldn’t load investments: {investments.error.message}</ThemedText>
-  ) : !data!.holdings.length ? (
+  ) : !data!.holdings.length && !data!.accounts.length ? (
     <Card title="No holdings yet">
       <ThemedText type="small" themeColor="textSecondary">
         Link a brokerage or retirement account to see holdings here. Accounts linked before investments were enabled may
         need to be removed and linked again.
       </ThemedText>
     </Card>
+  ) : !data!.holdings.length ? (
+    <>
+      <MissingHoldingsBanner accountsCount={data!.accounts.length} />
+      {view === 'overview' ? (
+        <OverviewTab data={data!} onShowExposure={() => setView('exposure')} />
+      ) : (
+        <Card title="Positions needed for this view">
+          <ThemedText type="small" themeColor="textSecondary">
+            Your investment account balances are connected, but individual securities (tickers, shares, and cost basis)
+            haven’t been imported yet. Re-sync from your brokerage’s Balances &amp; Holdings page or upload a holdings
+            CSV/OFX file to unlock {VIEWS.find((v) => v.value === view)?.label.toLowerCase()}.
+          </ThemedText>
+          <View style={styles.bannerActions}>
+            <Button label="Import holdings" size="small" onPress={() => router.push('/connect')} />
+          </View>
+        </Card>
+      )}
+    </>
   ) : (
     <>
       <LookupStatus data={data!} />
@@ -98,6 +118,31 @@ export function InvestmentsTab({ header }: { header: ReactNode }) {
       </View>
       {content}
     </Screen>
+  );
+}
+
+function MissingHoldingsBanner({ accountsCount }: { accountsCount: number }) {
+  const theme = useTheme();
+  const accent = useAccents().blue;
+  return (
+    <View style={[styles.status, styles.missingBanner, { backgroundColor: accent.bg, borderColor: theme.border }]}>
+      <View style={styles.missingMain}>
+        <View style={styles.missingIcon}>
+          <Icon name="info" size={18} color={accent.fg} />
+        </View>
+        <ThemedText type="small" style={styles.statusText}>
+          {`${accountsCount} investment ${accountsCount === 1 ? 'account is' : 'accounts are'} connected with balances, but individual fund positions haven’t been captured yet. Open your brokerage’s Balances & Holdings page while syncing (or upload a holdings CSV/OFX export) to populate Exposure, Holdings, and Performance.`}
+        </ThemedText>
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => router.push('/connect')}
+        style={({ pressed }) => [styles.missingAction, pressed && styles.pressed]}>
+        <ThemedText type="smallBold" style={{ color: accent.fg }}>
+          Import holdings
+        </ThemedText>
+      </Pressable>
+    </View>
   );
 }
 
@@ -158,5 +203,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   statusText: { flex: 1 },
+  missingBanner: { flexWrap: 'wrap', justifyContent: 'space-between', rowGap: Spacing.two },
+  missingMain: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.two, flex: 1, minWidth: 240 },
+  missingIcon: { marginTop: 1 },
+  missingAction: { paddingLeft: 26 },
+  bannerActions: { alignSelf: 'flex-start', marginTop: Spacing.one },
   pressed: { opacity: 0.7 },
 });

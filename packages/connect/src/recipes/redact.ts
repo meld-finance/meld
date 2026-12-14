@@ -48,7 +48,7 @@ export function classifyScalarShape(value: unknown): StructuralToken {
  * Guarantees that ZERO user numbers, account digits, merchant names, or dates remain.
  */
 export function redactJsonToStructure(payload: unknown, depth = 0): unknown {
-  if (depth > 8) return '<text>';
+  if (depth > 16) return '<text>';
   if (payload === null || payload === undefined || typeof payload !== 'object') {
     return classifyScalarShape(payload);
   }
@@ -120,21 +120,38 @@ export function assertZeroPiiInStructure(redacted: unknown): void {
 type CandidateArray = { path: string; shape: Record<string, unknown> };
 
 function collectObjectArrays(structure: unknown, prefix = '', out: CandidateArray[] = [], depth = 0): CandidateArray[] {
-  if (!structure || typeof structure !== 'object' || depth > 7) return out;
+  if (!structure || typeof structure !== 'object' || depth > 14) return out;
   if (Array.isArray(structure)) {
     if (structure.length > 0 && structure[0] && typeof structure[0] === 'object' && !Array.isArray(structure[0])) {
       const itemObj = structure[0] as Record<string, unknown>;
       out.push({ path: prefix, shape: itemObj });
-      // Recurse into nested child arrays (e.g. `accounts[].holdings`, `portfolios[].positions`, `accounts[].transactions`)
+      // Recurse into nested child arrays (e.g. `accounts[].holdings`, `accountGroups[].accounts[].positions`)
       const arrayPrefix = prefix ? `${prefix}[]` : '[]';
       for (const [k, v] of Object.entries(itemObj)) {
-        if (k === '<dynamic_numeric_id>') continue;
+        if (k === '<dynamic_numeric_id>') {
+          collectObjectArrays(v, `${arrayPrefix}.*`, out, depth + 1);
+          continue;
+        }
         collectObjectArrays(v, `${arrayPrefix}.${k}`, out, depth + 1);
       }
     }
     return out;
   }
-  for (const [k, v] of Object.entries(structure as Record<string, unknown>)) {
+
+  const entries = Object.entries(structure as Record<string, unknown>);
+  // Support brokerage responses keyed by dynamic numeric ID (e.g. `{ "88123456": { positions: [...] } }`)
+  const dynamicChild = entries.find(([k, v]) => k === '<dynamic_numeric_id>' && v && typeof v === 'object' && !Array.isArray(v));
+  if (dynamicChild) {
+    const dynObj = dynamicChild[1] as Record<string, unknown>;
+    const starPath = prefix ? `${prefix}.*` : '*';
+    out.push({ path: starPath, shape: dynObj });
+    for (const [k, v] of Object.entries(dynObj)) {
+      if (k === '<dynamic_numeric_id>') continue;
+      collectObjectArrays(v, `${starPath}.${k}`, out, depth + 1);
+    }
+  }
+
+  for (const [k, v] of entries) {
     if (k === '<dynamic_numeric_id>') continue;
     const nextPath = prefix ? `${prefix}.${k}` : k;
     collectObjectArrays(v, nextPath, out, depth + 1);
@@ -146,41 +163,22 @@ function findMatchingKey(keys: string[], regex: RegExp): string | undefined {
   return keys.find((k) => !k.includes('#') && k !== '<dynamic_numeric_id>' && regex.test(k));
 }
 
-const NESTED_FIELD_CONTAINERS = new Set([
-  'security',
-  'instrument',
-  'fund',
-  'holding',
-  'position',
-  'asset',
-  'investment',
-  'account',
-  'balance',
-  'marketValue',
-  'currentValue',
-  'price',
-  'costBasis',
-  'gainLoss',
-  'profile',
-  'details',
-  'summary',
-]);
-
 /**
- * Matches a field either directly on `shape` OR one level deep inside standard brokerage wrapper
- * objects (e.g., `security.ticker`, `instrument.symbol`, `fund.shortName`, `profile.name`).
+ * Matches a field directly on `shape` OR nested up to 2 levels deep inside any sub-object
+ * (e.g., `security.ticker`, `fundProfile.shortName`, `valuation.marketValue`, `costBasisInfo.totalCost`).
  */
-function findMatchingPath(shape: Record<string, unknown>, regex: RegExp): string | undefined {
+function findMatchingPath(shape: Record<string, unknown>, regex: RegExp, maxDepth = 2): string | undefined {
   const keys = Object.keys(shape);
   const direct = findMatchingKey(keys, regex);
   if (direct) return direct;
+  if (maxDepth <= 0) return undefined;
 
   for (const k of keys) {
-    if (!NESTED_FIELD_CONTAINERS.has(k)) continue;
+    if (k.includes('#') || k === '<dynamic_numeric_id>') continue;
     const child = shape[k];
     if (!child || typeof child !== 'object' || Array.isArray(child)) continue;
-    const nestedKey = findMatchingKey(Object.keys(child as Record<string, unknown>), regex);
-    if (nestedKey) return `${k}.${nestedKey}`;
+    const nested = findMatchingPath(child as Record<string, unknown>, regex, maxDepth - 1);
+    if (nested) return `${k}.${nested}`;
   }
   return undefined;
 }

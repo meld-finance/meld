@@ -106,11 +106,30 @@ function readItemsAlongPath(root: unknown, itemsPath: string): ExtractedArrayIte
             out.push({ item: el as Record<string, unknown>, parent });
           }
         }
+      } else if (typeof node === 'object') {
+        out.push({ item: node as Record<string, unknown>, parent });
       }
       return;
     }
 
     const seg = segments[idx]!;
+    if (seg === '*') {
+      if (Array.isArray(node)) {
+        for (const el of node) {
+          if (el && typeof el === 'object' && !Array.isArray(el)) {
+            walk(el, idx + 1, el as Record<string, unknown>);
+          }
+        }
+      } else {
+        for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+          if (v && typeof v === 'object' && !Array.isArray(v)) {
+            const enriched = { accountId: (v as Record<string, unknown>).accountId ?? k, ...(v as Record<string, unknown>) };
+            walk(enriched, idx + 1, enriched);
+          }
+        }
+      }
+      return;
+    }
     if (seg.endsWith('[]')) {
       const key = seg.slice(0, -2);
       const arr = key ? (node as Record<string, unknown>)[key] : node;

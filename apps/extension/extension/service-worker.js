@@ -235,6 +235,7 @@ async function claimBrowserHandoff(bootstrap, senderTabId) {
     recipe,
     primaryTabId: senderTabId ?? null,
     workerTabId: null,
+    crawledOnce: false,
     startedAt: Date.now(),
   };
 
@@ -346,9 +347,9 @@ async function crawlHandoffSubroutes(routes) {
         await chrome.tabs.update(helperTabId, { url: route.url });
       }
       if (helperTabId) {
-        await waitForTabLoad(helperTabId, 9500);
-        // Allow SPA holdings/GraphQL requests and bank-autopilot worker extraction to finish
-        await new Promise((r) => setTimeout(r, 3400));
+        await waitForTabLoad(helperTabId, 10_000);
+        // Allow SPA brokerage holdings/GraphQL requests and bank-autopilot worker extraction to finish
+        await new Promise((r) => setTimeout(r, 5200));
       }
       visited++;
 
@@ -376,12 +377,57 @@ async function crawlHandoffSubroutes(routes) {
     const latest = await chrome.storage.local.get('activeHandoff');
     if (latest.activeHandoff) {
       latest.activeHandoff.workerTabId = null;
+      latest.activeHandoff.crawledOnce = true;
       await chrome.storage.local.set({ activeHandoff: latest.activeHandoff });
     }
   }
 
   const finalState = await chrome.storage.local.get('handoffBundle');
   return { ok: true, visited, stats: summarizeBundleStats(finalState.handoffBundle) };
+}
+
+async function previewBrowserHandoff() {
+  const { activeHandoff, handoffBundle } = await chrome.storage.local.get([
+    'activeHandoff',
+    'handoffBundle',
+  ]);
+  if (!activeHandoff || !handoffBundle) {
+    return { ok: false, accounts: 0, transactions: 0, holdings: 0, investmentTransactions: 0 };
+  }
+  const base = assertLoopbackApiUrl(activeHandoff.apiBaseUrl);
+  const res = await fetch(
+    `${base}/connect/browser-handoff/${encodeURIComponent(activeHandoff.sessionId)}/preview`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        pageUrl: handoffBundle.pageUrl || activeHandoff.recipe.loginUrl,
+        pageTitle: handoffBundle.pageTitle || activeHandoff.recipe.name,
+        institutionName: activeHandoff.recipe.name,
+        exports: handoffBundle.exports || [],
+        network: handoffBundle.network || [],
+        tables: handoffBundle.tables || [],
+        accountCards: handoffBundle.accountCards || [],
+        liabilityCards: handoffBundle.liabilityCards || [],
+      }),
+    },
+  );
+  let payload = {};
+  try {
+    payload = await res.json();
+  } catch {
+    // Ignore non-JSON body
+  }
+  if (!res.ok) {
+    return { ok: false, accounts: 0, transactions: 0, holdings: 0, investmentTransactions: 0 };
+  }
+  return {
+    ok: true,
+    accounts: payload.accounts || 0,
+    transactions: payload.transactions || 0,
+    holdings: payload.holdings || 0,
+    investmentTransactions: payload.investmentTransactions || 0,
+  };
 }
 
 async function finalizeBrowserHandoff() {
@@ -676,6 +722,20 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
         if (message.type === 'handoff-crawl-subroutes') {
           const res = await crawlHandoffSubroutes(message.routes);
           sendResponse(res);
+          return;
+        }
+        if (message.type === 'handoff-mark-crawled') {
+          const { activeHandoff } = await chrome.storage.local.get('activeHandoff');
+          if (activeHandoff) {
+            activeHandoff.crawledOnce = true;
+            await chrome.storage.local.set({ activeHandoff });
+          }
+          sendResponse({ ok: true });
+          return;
+        }
+        if (message.type === 'handoff-preview') {
+          const preview = await previewBrowserHandoff();
+          sendResponse(preview);
           return;
         }
         if (message.type === 'handoff-finalize') {

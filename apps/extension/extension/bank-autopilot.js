@@ -90,7 +90,9 @@
   const FINANCIAL_JSON_HINT_RE =
     /"(accounts?|transactions?|balances?|currentBalance|availableBalance|ledgerBalance|positions?|holdings?|holdingList|positionList|investmentHoldings|portfolios?|marketValue|totalMarketValue|currentMarketValue|totalValue|currentValue|shares|shareQuantity|sharePrice|nav|fundName|shortName|longName|costBasis|unrealizedGain|postedDate|transactionDate|accountNumber|acctId|securityId|fundId|cusip|ticker|symbol)"/i;
   const HOLDINGS_JSON_HINT_RE =
-    /"(positions?|holdings?|holdingList|positionList|investmentHoldings|marketValue|totalMarketValue|shares|shareQuantity|sharePrice|cusip|ticker|tickerSymbol|costBasis|unrealizedGain|fundName)"/i;
+    /"(ticker|tickerSymbol|cusip|shareQuantity|sharePrice|fundName|fundShortName|holdingList|positionList|investmentHoldings|costBasis)"/i;
+  const KNOWN_FUND_TICKER_RE =
+    /\b(VTI|VOO|VTSAX|VFIAX|VXUS|VTIAX|BND|VBTLX|VMFXX|VMMXX|VUG|VTV|VIG|VXF|VT|VBR|VB|VO|VNQ|VYM|VWO|VEA|VTIP|VSMAX|VGSLX|VWELX|VWINX|VFIFX|VFFVX|VTTSX|VTHRX|VFORX|VTWNX|VTXVX|VLXVX|VSVNX|VMSXX|VUSXX|VTEB|VWENX|VGHCX|VPMAX|SPY|IVV|QQQ|SCHD|SCHB|SCHX|FXAIX|FSKAX|FTIHX|SPAXX|FZROX|SWTSX|SWPPX)\b/;
 
   const localNetworkMap = new Map();
   const observedGetRequests = new Map();
@@ -495,9 +497,62 @@
     }
 
     const tables = [...tablesByKey.values()];
+
+    // Visual Flex / Web-Component Holdings Row fallback (for brokerages like Vanguard that render
+    // holdings as CSS Grid / Flex cards instead of semantic <table> elements)
+    const alreadyHasHoldingsTable = tables.some((t) =>
+      t.headers.some((h) => /(?:symbol|ticker|shares|quantity|cost\s*basis)/i.test(h)),
+    );
+    if (!alreadyHasHoldingsTable) {
+      const flexHoldingRows = [];
+      const seenFlexKeys = new Set();
+      const flexNodes = queryAllDeep(document, 'li, [role="listitem"], [role="row"], article, div');
+      for (let i = 0; i < flexNodes.length && flexHoldingRows.length < 120; i++) {
+        if (i > 0 && i % 250 === 0) await yieldFrame();
+        const el = flexNodes[i];
+        if (el.id === 'meld-companion-pill-host') continue;
+        const txt = clean(el.textContent);
+        if (txt.length < 14 || txt.length > 260) continue;
+        if (TXN_NOISE_RE.test(txt)) continue;
+        const tickerMatch =
+          txt.match(KNOWN_FUND_TICKER_RE) ||
+          txt.match(/^([A-Z]{2,5})\s+[A-Z][a-z]+.*\b(Fund|ETF|Index|Admiral|Trust|Stock|Bond|Market|Target|Treasury|Money)\b/);
+        if (!tickerMatch) continue;
+        const symbol = tickerMatch[1];
+        const dollarMatches = txt.match(/\$\s*[0-9,]+\.\d{2}/g);
+        if (!dollarMatches || dollarMatches.length === 0 || dollarMatches.length > 5) continue;
+        // Extract share count (decimal or plain number not preceded by $ and not followed by %)
+        const withoutDollars = txt.replace(/\$\s*[0-9,]+\.\d{2}/g, ' ').replace(/[+-]?\d+(?:\.\d+)?%/g, ' ');
+        const shareMatch = withoutDollars.match(/\b(\d{1,3}(?:,\d{3})*\.\d{2,6}|\d+\.\d{2,6})\b/);
+        if (!shareMatch) continue;
+        const shares = shareMatch[1];
+        // Pick largest dollar amount as market value and smaller (if 2+) as share price
+        const parsedDollars = dollarMatches
+          .map((d) => ({ raw: d, num: parseSimpleDollar(d) || 0 }))
+          .filter((d) => d.num > 0)
+          .sort((a, b) => b.num - a.num);
+        if (parsedDollars.length === 0) continue;
+        const marketVal = parsedDollars[0].raw;
+        const price = parsedDollars.length >= 2 ? parsedDollars[parsedDollars.length - 1].raw : '';
+        const dedupeKey = `${symbol}|${shares}|${marketVal}`;
+        if (seenFlexKeys.has(dedupeKey)) continue;
+        seenFlexKeys.add(dedupeKey);
+        const descClean = clean(txt.replace(dollarMatches.join('|'), '')).slice(0, 72);
+        flexHoldingRows.push([symbol, descClean, shares, price, marketVal]);
+      }
+      if (flexHoldingRows.length > 0) {
+        tables.push({
+          headers: ['Symbol', 'Description', 'Shares', 'Share price', 'Market value'],
+          rows: flexHoldingRows,
+          accountMaskHint,
+          accountNameHint,
+        });
+      }
+    }
+
     const network = [...localNetworkMap.values()];
     const hasHoldingsTable = tables.some((t) =>
-      t.headers.some((h) => /(?:symbol|ticker|shares|quantity|market\s*value|current\s*balance|cost\s*basis)/i.test(h)),
+      t.headers.some((h) => /(?:symbol|ticker|shares|quantity|cost\s*basis)/i.test(h)),
     );
     const hasHoldingsJson = network.some((n) => looksHoldingsJson(n.json));
     const hasFinancialDom = accountCards.length > 0 || tables.length > 0;
@@ -802,18 +857,29 @@
   }
 
   async function runWorkerCapture(recipeDomains) {
-    // Allow SPA brokerage sub-routes (Holdings / Activity / Cost Basis) to finish rendering & GraphQL fetches
-    await sleep(2400);
-    const snap = await inspectDomSnapshot({ autoPaginate: true, fetchExportLinks: true, recipeDomains });
-    await replayTwoYearApiRequests(recipeDomains);
-    snap.network = [...localNetworkMap.values()];
-    try {
-      await chrome.runtime.sendMessage({
-        type: 'handoff-merge-capture',
-        capture: snap,
+    // Poll up to ~6.5s so Vanguard/Fidelity/Schwab Angular/GraphQL SPAs finish hydrating
+    for (let step = 0; step < 5; step++) {
+      await sleep(step === 0 ? 1800 : 1100);
+      const snap = await inspectDomSnapshot({
+        autoPaginate: step >= 1,
+        fetchExportLinks: step === 1,
+        recipeDomains,
       });
-    } catch {
-      // Ignore SW disconnect
+      if (step === 1) {
+        await replayTwoYearApiRequests(recipeDomains);
+      }
+      snap.network = [...localNetworkMap.values()];
+      try {
+        await chrome.runtime.sendMessage({
+          type: 'handoff-merge-capture',
+          capture: snap,
+        });
+      } catch {
+        return;
+      }
+      if (snap.hasHoldingsSignal || snap.tables.length > 0) {
+        break;
+      }
     }
   }
 
@@ -863,6 +929,18 @@
     return parts.join(' · ');
   }
 
+  function formatPreviewCounts(preview, stats) {
+    if (preview && preview.ok) {
+      const parts = [];
+      if (preview.accounts > 0) parts.push(`${preview.accounts} account${preview.accounts === 1 ? '' : 's'}`);
+      if (preview.holdings > 0) parts.push(`${preview.holdings} holding${preview.holdings === 1 ? '' : 's'}`);
+      const txTotal = (preview.transactions || 0) + (preview.investmentTransactions || 0);
+      if (txTotal > 0) parts.push(`${txTotal} transaction${txTotal === 1 ? '' : 's'}`);
+      if (parts.length > 0) return parts.join(' · ');
+    }
+    return formatBundleCounts(stats);
+  }
+
   async function start() {
     let ctx;
     try {
@@ -875,6 +953,7 @@
     const recipe = ctx.handoff.recipe || {};
     const recipeDomains = Array.isArray(recipe.domains) ? recipe.domains : [];
     const isInvestmentInst = recipe.defaultAccountType === 'investment';
+    const alreadyCrawled = Boolean(ctx.handoff.crawledOnce);
 
     if (ctx.role === 'worker') {
       await runWorkerCapture(recipeDomains);
@@ -884,7 +963,7 @@
     const institutionName = recipe.name || 'your bank';
     let cancelled = false;
     let finishing = false;
-    let autopilotStarted = false;
+    let autopilotStarted = alreadyCrawled;
 
     const pill = createShadowPill(institutionName, {
       async onCancel() {
@@ -939,6 +1018,14 @@
       }
     }
 
+    async function fetchServerPreview() {
+      try {
+        return await chrome.runtime.sendMessage({ type: 'handoff-preview' });
+      } catch {
+        return { ok: false, accounts: 0, transactions: 0, holdings: 0, investmentTransactions: 0 };
+      }
+    }
+
     async function finalizeNow() {
       if (finishing || cancelled) return;
       finishing = true;
@@ -982,6 +1069,66 @@
           showImport: true,
         });
       }
+    }
+
+    async function waitForInvestmentHoldingsIfMissing(stats) {
+      const preview = await fetchServerPreview();
+      if (!isInvestmentInst || (preview && preview.holdings > 0)) {
+        return true;
+      }
+
+      pill.update({
+        phase: 'prompt',
+        title: `Open ${institutionName} Balances & Holdings`,
+        detail:
+          'Click "Balances & Holdings" (or Positions) in this tab so Meld captures your individual funds & shares — sync finishes automatically once loaded, or click Import Now.',
+        percent: 82,
+        countsText: formatPreviewCounts(preview, stats),
+        showImport: true,
+      });
+      await reportProgress(
+        82,
+        `Found ${preview?.accounts || 0} ${institutionName} account(s) — open "Balances & Holdings" in your browser tab to capture individual funds & shares…`,
+      );
+
+      for (let waitStep = 0; waitStep < 120 && !cancelled && !finishing; waitStep++) {
+        await sleep(1800);
+        if (cancelled || finishing) return false;
+        const watchSnap = await inspectDomSnapshot({ autoPaginate: true, fetchExportLinks: true, recipeDomains });
+        await replayTwoYearApiRequests(recipeDomains);
+        watchSnap.network = [...localNetworkMap.values()];
+        const watchStats = await mergeSnap(watchSnap);
+        const livePreview = await fetchServerPreview();
+        pill.update({
+          phase: 'prompt',
+          title: `Open ${institutionName} Balances & Holdings`,
+          detail:
+            livePreview && livePreview.holdings > 0
+              ? `Captured ${livePreview.holdings} holdings — finishing import…`
+              : 'Click "Balances & Holdings" (or Positions) in this tab so Meld captures your individual funds & shares — or click Import Now.',
+          percent: livePreview && livePreview.holdings > 0 ? 90 : 82,
+          countsText: formatPreviewCounts(livePreview, watchStats),
+          showImport: true,
+        });
+        if (livePreview && livePreview.holdings > 0) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    // If user navigated to Balances & Holdings after the initial crawl, immediately inspect & auto-finish once holdings arrive!
+    if (alreadyCrawled) {
+      await sleep(1600);
+      const snap = await inspectDomSnapshot({ autoPaginate: true, fetchExportLinks: true, recipeDomains });
+      await replayTwoYearApiRequests(recipeDomains);
+      snap.network = [...localNetworkMap.values()];
+      const stats = await mergeSnap(snap);
+      const ready = await waitForInvestmentHoldingsIfMissing(stats);
+      if (ready && !cancelled && !finishing) {
+        await finalizeNow();
+      }
+      return;
     }
 
     // Periodic watcher that detects when login finishes and runs hands-free 2-year & brokerage Autopilot
@@ -1048,42 +1195,13 @@
             routes,
           });
           if (crawlRes && crawlRes.stats) stats = crawlRes.stats;
+        } else {
+          await chrome.runtime.sendMessage({ type: 'handoff-mark-crawled' });
         }
 
-        // 3. Brokerage safety check: if this is an investment institution and we STILL haven't seen
-        // holdings data yet (e.g., Vanguard required navigating manually to Balances & Holdings),
-        // stay open & listen rather than falsely declaring "Success" with 0 holdings!
-        const hasAnyHoldings = Boolean(deepSnap.hasHoldingsSignal || (stats && stats.hasHoldingsSignal));
-        if (isInvestmentInst && !hasAnyHoldings && !cancelled && !finishing) {
-          pill.update({
-            phase: 'prompt',
-            title: `Almost done — open ${institutionName} Holdings`,
-            detail:
-              'Click "Balances & Holdings" (or Positions) in this tab so Meld captures your funds & shares, then Meld will finish automatically — or click Import Now.',
-            percent: 82,
-            countsText: formatBundleCounts(stats),
-            showImport: true,
-          });
-          await reportProgress(
-            82,
-            `Click "Balances & Holdings" in your ${institutionName} tab so Meld can capture your individual funds and shares…`,
-          );
-
-          // Continue watching for up to 3 minutes; the instant holdings appear, auto-finalize!
-          for (let waitStep = 0; waitStep < 100 && !cancelled && !finishing; waitStep++) {
-            await sleep(1800);
-            if (cancelled || finishing) break;
-            const watchSnap = await inspectDomSnapshot({ autoPaginate: true, fetchExportLinks: true, recipeDomains });
-            const watchStats = await mergeSnap(watchSnap);
-            if (watchSnap.hasHoldingsSignal || (watchStats && watchStats.hasHoldingsSignal)) {
-              await finalizeNow();
-              return;
-            }
-          }
-          return;
-        }
-
-        if (!cancelled && !finishing) {
+        // 3. Server-verified holdings check: NEVER declare success on Vanguard/Fidelity/Schwab with 0 holdings!
+        const ready = await waitForInvestmentHoldingsIfMissing(stats);
+        if (ready && !cancelled && !finishing) {
           await finalizeNow();
         }
         break;

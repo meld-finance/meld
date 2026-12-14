@@ -25,6 +25,12 @@ export function OverviewTab({ data, onShowExposure }: { data: InvestmentsSummary
   const bonds = e.bonds;
   const rest = total - stocks - bonds;
   const rows = assetClassRows(e);
+  const displayRows =
+    rows.length > 0
+      ? rows
+      : total > 0
+        ? [{ key: UNCLASSIFIED, label: 'Positions pending', amount: total }]
+        : [];
   const colorOf = (key: string) => (key === UNCLASSIFIED ? viz.other : viz.categorical[ASSET_CLASS_SLOTS[key as AssetClass]]!);
   const insight = overviewInsight(e);
   const change = data.change;
@@ -43,12 +49,16 @@ export function OverviewTab({ data, onShowExposure }: { data: InvestmentsSummary
                 { previous: total * (change.previous / change.current), against: changeAgainst(change.since) }
               : undefined
           }
-          caption={`${data.holdings.length} holdings`}
+          caption={
+            data.holdings.length > 0
+              ? `${data.holdings.length} holdings`
+              : `${data.accounts.length} ${data.accounts.length === 1 ? 'account' : 'accounts'} · positions pending`
+          }
         />
         <StatTile label="Stocks" value={stocks} caption={`${formatShare(stocks, total)} of portfolio`} />
         <StatTile label="Bonds" value={bonds} caption={`${formatShare(bonds, total)} of portfolio`} />
         <StatTile
-          label={e.unclassified >= 0.5 ? 'Cash, other & not looked up' : 'Cash & other'}
+          label={e.unclassified >= 0.5 || data.holdings.length === 0 ? 'Cash, other & not looked up' : 'Cash & other'}
           value={rest}
           caption={`${formatShare(rest, total)} of portfolio`}
         />
@@ -57,14 +67,14 @@ export function OverviewTab({ data, onShowExposure }: { data: InvestmentsSummary
       <View style={styles.columns}>
         <Card title="Asset allocation" subtitle="Looking through funds to what they hold" style={styles.column}>
           <View style={styles.allocation}>
-            <Donut parts={rows.map((r) => ({ key: r.key, amount: r.amount, color: colorOf(r.key) }))} size={168} stroke={28}>
+            <Donut parts={displayRows.map((r) => ({ key: r.key, amount: r.amount, color: colorOf(r.key) }))} size={168} stroke={28}>
               <ThemedText style={styles.donutTotal}>{formatCompactCurrency(total)}</ThemedText>
               <ThemedText type="small" themeColor="textSecondary" style={styles.donutCaption}>
                 Total invested
               </ThemedText>
             </Donut>
             <View style={styles.legend}>
-              {rows.map((r) => (
+              {displayRows.map((r) => (
                 <View key={r.key} style={styles.legendRow}>
                   <View style={[styles.dot, { backgroundColor: colorOf(r.key) }]} />
                   <ThemedText type="small" style={styles.legendLabel} numberOfLines={1}>

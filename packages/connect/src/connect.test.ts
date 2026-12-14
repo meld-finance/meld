@@ -673,6 +673,51 @@ describe('@meld/connect — Strict Zero-PII Structure Redaction & 3-Tier Session
     );
     expect(tableEnv.holdings).toHaveLength(2);
     expect(tableEnv.securities.map((s) => s.tickerSymbol).sort()).toEqual(['VFIAX', 'VMFXX']);
+
+    // Also verify deeply nested (>8 levels) GraphQL + arbitrary wrapper objects (fundProfile.ticker)
+    const deepGraphql = {
+      data: {
+        viewer: {
+          portfolio: {
+            accountGroups: [
+              {
+                groupName: 'Personal',
+                accounts: [
+                  {
+                    accountNumber: '99114422',
+                    accountTitle: 'Vanguard Rollover IRA - 4422',
+                    positions: [
+                      {
+                        fundProfile: { ticker: 'VTSAX', shortName: 'Vanguard Total Stock Market Index Admiral' },
+                        valuation: { marketValue: { amount: 425000 } },
+                        shareQuantity: 3100.5,
+                        pricing: { nav: 137.0746 },
+                        costBasisInfo: { totalCostBasis: { amount: 260000 } },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    };
+    const deepEnv = executeSessionCapture(
+      {
+        provider: 'extension',
+        pageUrl: 'https://holdings.web.vanguard.com/',
+        network: [{ url: 'https://api.vanguard.com/graphql#PortfolioHoldings_xyz', json: deepGraphql }],
+      },
+      vanguardRecipe,
+    );
+    expect(deepEnv.holdings).toHaveLength(1);
+    expect(deepEnv.holdings[0]).toMatchObject({
+      securityExternalId: 'sec:VTSAX',
+      quantity: 3100.5,
+      institutionValue: 425000,
+      costBasis: 260000,
+    });
   });
 });
 
