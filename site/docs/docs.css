@@ -1194,3 +1194,26 @@ footer.docs-footer a:hover { color: var(--text); }
   border-radius: 10px;
   background: #fff;
 }
+.prose .doc-figure-phone {
+  width: min(100%, 300px);
+  padding: 10px;
+  border-radius: 32px;
+  background: #141c2b;
+  border: 2px solid #2b3850;
+  box-shadow: var(--shadow);
+}
+.prose .doc-figure-phone::before {
+  content: "";
+  display: block;
+  width: 72px;
+  height: 8px;
+  border-radius: 999px;
+  background: #090e18;
+  margin: 2px auto 8px;
+}
+.prose .doc-figure-phone img {
+  width: 100%;
+  height: auto;
+  border: 0;
+  border-radius: 22px;
+}
