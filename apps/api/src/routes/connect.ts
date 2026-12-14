@@ -20,6 +20,8 @@ import {
   MAX_CHAT_PDF_BYTES,
   StatementImportRequest,
   VaultOpenRequest,
+  type BrowserHandoffStartResponse,
+  type BrowserHandoffStatus,
   type ConnectAccessSettings,
   type ConnectionSummary,
   type ConnectTokenReveal,
@@ -31,8 +33,16 @@ import { z } from 'zod';
 import { isDesktopToken } from '../auth';
 import { connections } from '../db/schema';
 import { passphraseRequired } from '../env';
+import { API_PREFIX } from '../web';
 import { HttpError, IdParams, parse } from '../lib/http';
 import type { RouteDeps } from '../server';
+import {
+  assertLoopbackRequest,
+  createBrowserHandoffSession,
+  getBrowserHandoffSession,
+  renderBrowserHandoffHtml,
+  toBrowserHandoffStatus,
+} from '../services/browser-handoff';
 import {
   createDirectConnectionAndSync,
   extractPdfStatementEnvelope,
@@ -45,9 +55,26 @@ import {
   verifyScopedConnectToken,
 } from '../services/connect';
 import { resolveDropzoneDir } from '../services/dropzone';
+import { VaultSwitchToBrowserError } from '../services/vault';
 
 export const DEMO_CONNECT_MESSAGE =
   'You are viewing demo data. Switch to your own accounts first to connect institutions or import statements.';
+
+const LARGE_CAPTURE_BODY_LIMIT = 16 * 1024 * 1024;
+
+const SessionIdParams = z.object({
+  sessionId: z.string().min(8).max(128),
+});
+
+const HandoffProgressRequest = z.object({
+  state: z.enum(['extension_claimed', 'syncing']).optional(),
+  progressNote: z.string().trim().max(240),
+});
+
+const HandoffTextUploadRequest = z.object({
+  filename: z.string().min(1),
+  content: z.string().min(1),
+});
 
 const TokenActionRequest = z.object({
   kind: z.enum(['webhook', 'extension']),
@@ -158,20 +185,9 @@ export async function registerConnectRoutes(app: FastifyInstance, deps: RouteDep
     };
   });
 
-  // --- Desktop Electron Vault Sessions ---
-
-  app.post('/connect/vault/open', async (req): Promise<DirectSyncResult> => {
-    requireRealData();
-    if (!vault) {
-      throw new HttpError(
-        409,
-        'Meld Vault requires the Meld desktop app. In a browser or Docker, use the Browser Companion extension, Direct APIs, or Statement Dropzone.',
-      );
-    }
+  async function resolveRequestedRecipe(body: z.infer<typeof VaultOpenRequest>) {
     const db = getDb();
-    const body = parse(VaultOpenRequest, req.body ?? {});
-
-    let existingConn = body.connectionId
+    const existingConn = body.connectionId
       ? await db.query.connections.findFirst({ where: eq(connections.id, body.connectionId) })
       : undefined;
 
@@ -184,9 +200,239 @@ export async function registerConnectRoutes(app: FastifyInstance, deps: RouteDep
           ? resolveRecipeForUrl(existingConn.metadata.loginUrl, existingConn.label)
           : INSTITUTION_RECIPES[0]!;
 
+    return { existingConn, recipe };
+  }
+
+  function resolveLoopbackApiBaseUrl(req: FastifyRequest): string {
+    let port = String(env.API_PORT);
+    const rawHost = req.headers.host;
+    if (rawHost) {
+      try {
+        const parsed = new URL(`http://${rawHost}`);
+        if (parsed.port) port = parsed.port;
+      } catch {
+        // Fall back to configured API_PORT
+      }
+    }
+    const prefix = env.WEB_DIR ? API_PREFIX : '';
+    return `http://127.0.0.1:${port}${prefix}`;
+  }
+
+  // --- Real-Browser Handoff (Bitwarden, RoboForm, 1Password, Passkeys) ---
+
+  app.post('/connect/browser-handoff', async (req): Promise<BrowserHandoffStartResponse> => {
+    requireRealData();
+    const body = parse(VaultOpenRequest, req.body ?? {});
+    const { existingConn, recipe } = await resolveRequestedRecipe(body);
+    const apiBaseUrl = resolveLoopbackApiBaseUrl(req);
+    const session = createBrowserHandoffSession({
+      recipe,
+      apiBaseUrl,
+      connectionId: existingConn?.id,
+    });
+
+    const openedInDesktopBrowser = vault?.openExternalUrl
+      ? await vault.openExternalUrl(session.handoffUrl)
+      : false;
+
+    return {
+      sessionId: session.sessionId,
+      handoffUrl: session.handoffUrl,
+      institutionName: recipe.name,
+      loginUrl: recipe.loginUrl,
+      openedInDesktopBrowser,
+      extensionDir: session.extensionDir,
+    };
+  });
+
+  app.get('/connect/browser-handoff/:sessionId/status', async (req): Promise<BrowserHandoffStatus> => {
+    const { sessionId } = parse(SessionIdParams, req.params);
+    const session = getBrowserHandoffSession(sessionId);
+    return toBrowserHandoffStatus(session);
+  });
+
+  app.post('/connect/browser-handoff/:sessionId/cancel', async (req): Promise<BrowserHandoffStatus> => {
+    const { sessionId } = parse(SessionIdParams, req.params);
+    const session = getBrowserHandoffSession(sessionId);
+    if (session.state !== 'completed') {
+      session.state = 'cancelled';
+      session.progressNote = 'Browser sign-in cancelled.';
+    }
+    return toBrowserHandoffStatus(session);
+  });
+
+  app.get('/connect/browser-handoff/:sessionId', { config: { public: true } }, async (req, reply) => {
+    assertLoopbackRequest(req.ip);
+    const { sessionId } = parse(SessionIdParams, req.params);
+    const session = getBrowserHandoffSession(sessionId);
+    const tokens = await getOrCreateConnectTokens(getDb(), env.ENCRYPTION_KEY);
+    const html = renderBrowserHandoffHtml({
+      session,
+      extensionToken: tokens.extensionToken,
+      canRevealInFinder: !!vault?.revealPath,
+    });
+    return reply.type('text/html; charset=utf-8').send(html);
+  });
+
+  app.post('/connect/browser-handoff/:sessionId/reveal-extension', { config: { public: true } }, async (req) => {
+    assertLoopbackRequest(req.ip);
+    const { sessionId } = parse(SessionIdParams, req.params);
+    const session = getBrowserHandoffSession(sessionId);
+    const revealed = vault?.revealPath ? await vault.revealPath(session.extensionDir) : false;
+    return { ok: true, revealed, extensionDir: session.extensionDir };
+  });
+
+  app.post('/connect/browser-handoff/:sessionId/claim', { config: { public: true } }, async (req) => {
+    assertLoopbackRequest(req.ip);
+    const { sessionId } = parse(SessionIdParams, req.params);
+    const session = getBrowserHandoffSession(sessionId);
+    if (session.state === 'awaiting_browser') {
+      session.state = 'extension_claimed';
+      session.progressNote = `Sign in to ${session.recipe.name} in your browser — Meld Companion will sync automatically.`;
+    }
+    return {
+      ok: true,
+      sessionId: session.sessionId,
+      recipe: session.recipe,
+    };
+  });
+
+  app.post('/connect/browser-handoff/:sessionId/progress', { config: { public: true } }, async (req) => {
+    assertLoopbackRequest(req.ip);
+    const { sessionId } = parse(SessionIdParams, req.params);
+    const session = getBrowserHandoffSession(sessionId);
+    const body = parse(HandoffProgressRequest, req.body ?? {});
+    if (session.state !== 'completed' && session.state !== 'cancelled') {
+      session.state = body.state ?? 'syncing';
+      session.progressNote = body.progressNote;
+    }
+    return { ok: true };
+  });
+
+  app.post(
+    '/connect/browser-handoff/:sessionId/complete',
+    { config: { public: true }, bodyLimit: LARGE_CAPTURE_BODY_LIMIT },
+    async (req): Promise<DirectSyncResult> => {
+      assertLoopbackRequest(req.ip);
+      requireRealData();
+      const { sessionId } = parse(SessionIdParams, req.params);
+      const session = getBrowserHandoffSession(sessionId);
+      const body = parse(ExtensionCaptureRequest, req.body);
+      const envelope = executeSessionCapture(
+        {
+          provider: 'extension',
+          pageUrl: body.pageUrl,
+          pageTitle: body.pageTitle,
+          exports: body.exports,
+          network: body.network,
+          tables: body.tables,
+          accountCards: body.accountCards,
+          liabilityCards: body.liabilityCards,
+        },
+        session.recipe,
+      );
+      if (envelope.accounts.length === 0 && envelope.transactions.length === 0 && envelope.holdings.length === 0) {
+        throw new HttpError(
+          422,
+          `No accounts, transactions, or holdings were detected on ${session.recipe.name} yet. Finish signing in to your account summary first.`,
+        );
+      }
+      const res = await ingestSyncEnvelope(getDb(), envelope, {
+        connectionId: session.connectionId,
+        label: `${session.recipe.name} (Browser Companion)`,
+        metadata: { recipeId: session.recipe.id, loginUrl: session.recipe.loginUrl },
+        recheckAlerts,
+      });
+      session.state = 'completed';
+      session.result = res;
+      session.progressNote = `Imported ${session.recipe.name} into Meld.`;
+      return res;
+    },
+  );
+
+  app.post(
+    '/connect/browser-handoff/:sessionId/upload-text',
+    { config: { public: true }, bodyLimit: LARGE_CAPTURE_BODY_LIMIT },
+    async (req): Promise<DirectSyncResult> => {
+      assertLoopbackRequest(req.ip);
+      requireRealData();
+      const { sessionId } = parse(SessionIdParams, req.params);
+      const session = getBrowserHandoffSession(sessionId);
+      const body = parse(HandoffTextUploadRequest, req.body);
+      const envelope = parseStatementText({
+        filename: body.filename,
+        content: body.content,
+        format: 'auto',
+        institutionName: session.recipe.name,
+        accountType: session.recipe.defaultAccountType,
+      });
+      if (envelope.accounts.length === 0 && envelope.transactions.length === 0 && envelope.holdings.length === 0) {
+        throw new HttpError(422, 'No accounts, transactions, or holdings were found in that file.');
+      }
+      const res = await ingestSyncEnvelope(getDb(), envelope, {
+        connectionId: session.connectionId,
+        recheckAlerts,
+      });
+      session.state = 'completed';
+      session.result = res;
+      session.progressNote = `Imported ${body.filename} into Meld.`;
+      return res;
+    },
+  );
+
+  app.post('/connect/browser-handoff/:sessionId/upload-pdf', { config: { public: true } }, async (req): Promise<DirectSyncResult> => {
+    assertLoopbackRequest(req.ip);
+    requireRealData();
+    const { sessionId } = parse(SessionIdParams, req.params);
+    const session = getBrowserHandoffSession(sessionId);
+    if (!ai) {
+      throw new HttpError(
+        503,
+        'Configure an AI provider in Meld Settings to extract PDF statements, or download a QFX, OFX, or CSV export instead (which needs no AI).',
+      );
+    }
+    const file = await req.file();
+    if (!file) throw new HttpError(400, 'Attach a PDF statement file.');
+    const buf = await file.toBuffer();
+    if (buf.byteLength > MAX_CHAT_PDF_BYTES) {
+      throw new HttpError(413, 'Statement PDF exceeds the maximum allowed size.');
+    }
+    const envelope = await extractPdfStatementEnvelope(ai, buf, file.filename || 'statement.pdf');
+    const res = await ingestSyncEnvelope(getDb(), envelope, {
+      connectionId: session.connectionId,
+      recheckAlerts,
+    });
+    session.state = 'completed';
+    session.result = res;
+    session.progressNote = `Imported ${file.filename || 'statement.pdf'} into Meld.`;
+    return res;
+  });
+
+  // --- Desktop Electron Vault Sessions ---
+
+  app.post('/connect/vault/open', async (req): Promise<DirectSyncResult> => {
+    requireRealData();
+    if (!vault) {
+      throw new HttpError(
+        409,
+        'Meld Vault requires the Meld desktop app. In a browser or Docker, use Sign in with Your Browser or Statement Dropzone.',
+      );
+    }
+    const db = getDb();
+    const body = parse(VaultOpenRequest, req.body ?? {});
+    const { existingConn, recipe } = await resolveRequestedRecipe(body);
+
     // Stable per-institution partition ID so trusted device cookies survive retries and future syncs
     const partitionId = existingConn?.metadata?.partitionId ?? recipe.id ?? randomUUID();
-    const capture = await vault.openSession(partitionId, recipe);
+    let capture;
+    try {
+      capture = await vault.openSession(partitionId, recipe);
+    } catch (err) {
+      if (err instanceof VaultSwitchToBrowserError) {
+        throw new HttpError(409, 'SWITCH_TO_BROWSER');
+      }
+      throw err;
+    }
     const envelope = executeSessionCapture(capture, recipe);
 
     if (envelope.accounts.length === 0 && envelope.transactions.length === 0 && envelope.holdings.length === 0) {
@@ -270,7 +516,7 @@ export async function registerConnectRoutes(app: FastifyInstance, deps: RouteDep
 
   // --- Statement Ground-Truth Import (OFX / QFX / CSV / FDX / PDF) ---
 
-  app.post('/connect/statements/import', async (req): Promise<DirectSyncResult> => {
+  app.post('/connect/statements/import', { bodyLimit: LARGE_CAPTURE_BODY_LIMIT }, async (req): Promise<DirectSyncResult> => {
     requireRealData();
     const body = parse(StatementImportRequest, req.body);
     const envelope = parseStatementText(body);
@@ -309,32 +555,37 @@ export async function registerConnectRoutes(app: FastifyInstance, deps: RouteDep
     };
   });
 
-  app.post('/connect/extension/sync', { config: { public: true } }, async (req): Promise<DirectSyncResult> => {
-    await requireScopedOrSessionAuth(req, 'extension');
-    requireRealData();
-    const body = parse(ExtensionCaptureRequest, req.body);
-    const recipe = resolveRecipeForUrl(body.pageUrl, body.institutionName);
-    const envelope = executeSessionCapture(
-      {
-        provider: 'extension',
-        pageUrl: body.pageUrl,
-        pageTitle: body.pageTitle,
-        exports: body.exports,
-        network: body.network,
-        tables: body.tables,
-        accountCards: body.accountCards,
-      },
-      recipe,
-    );
-    if (envelope.accounts.length === 0 && envelope.transactions.length === 0 && envelope.holdings.length === 0) {
-      throw new HttpError(422, 'No financial accounts, transactions, or holdings were found on this page.');
-    }
-    return ingestSyncEnvelope(getDb(), envelope, {
-      label: `${recipe.name} (Browser Companion)`,
-      metadata: { recipeId: recipe.id, loginUrl: recipe.loginUrl },
-      recheckAlerts,
-    });
-  });
+  app.post(
+    '/connect/extension/sync',
+    { config: { public: true }, bodyLimit: LARGE_CAPTURE_BODY_LIMIT },
+    async (req): Promise<DirectSyncResult> => {
+      await requireScopedOrSessionAuth(req, 'extension');
+      requireRealData();
+      const body = parse(ExtensionCaptureRequest, req.body);
+      const recipe = resolveRecipeForUrl(body.pageUrl, body.institutionName);
+      const envelope = executeSessionCapture(
+        {
+          provider: 'extension',
+          pageUrl: body.pageUrl,
+          pageTitle: body.pageTitle,
+          exports: body.exports,
+          network: body.network,
+          tables: body.tables,
+          accountCards: body.accountCards,
+          liabilityCards: body.liabilityCards,
+        },
+        recipe,
+      );
+      if (envelope.accounts.length === 0 && envelope.transactions.length === 0 && envelope.holdings.length === 0) {
+        throw new HttpError(422, 'No financial accounts, transactions, or holdings were found on this page.');
+      }
+      return ingestSyncEnvelope(getDb(), envelope, {
+        label: `${recipe.name} (Browser Companion)`,
+        metadata: { recipeId: recipe.id, loginUrl: recipe.loginUrl },
+        recheckAlerts,
+      });
+    },
+  );
 
   // --- Real-Time Push & On-Device Mobile Webhooks (Scoped Webhook Token Auth) ---
 

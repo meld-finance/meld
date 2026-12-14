@@ -201,25 +201,69 @@ export type ConnectTokenReveal = {
   token: string;
 };
 
+export const BrowserHandoffState = z.enum([
+  'awaiting_browser',
+  'extension_claimed',
+  'syncing',
+  'completed',
+  'cancelled',
+  'failed',
+]);
+export type BrowserHandoffState = z.infer<typeof BrowserHandoffState>;
+
+export const BrowserHandoffStartResponse = z.object({
+  sessionId: z.string(),
+  handoffUrl: z.string().url(),
+  institutionName: z.string(),
+  loginUrl: z.string().url(),
+  openedInDesktopBrowser: z.boolean(),
+  extensionDir: z.string(),
+});
+export type BrowserHandoffStartResponse = z.infer<typeof BrowserHandoffStartResponse>;
+
+export const BrowserHandoffStatus = z.object({
+  sessionId: z.string(),
+  state: BrowserHandoffState,
+  institutionName: z.string(),
+  loginUrl: z.string().url(),
+  handoffUrl: z.string().url(),
+  progressNote: z.string().nullable(),
+  result: DirectSyncResult.nullable(),
+  error: z.string().nullable(),
+});
+export type BrowserHandoffStatus = z.infer<typeof BrowserHandoffStatus>;
+
 /** Parent-child IPC messages between `@meld/api` and Electron's Vault session manager. */
-export type DesktopVaultIpcRequest = {
-  type: 'vault-open';
-  id: number;
-  partitionId: string;
-  recipe: InstitutionRecipe;
-};
+export type DesktopVaultIpcRequest =
+  | {
+      type: 'vault-open';
+      id: number;
+      partitionId: string;
+      recipe: InstitutionRecipe;
+    }
+  | {
+      type: 'vault-open-external';
+      id: number;
+      url: string;
+    }
+  | {
+      type: 'vault-reveal-path';
+      id: number;
+      targetPath: string;
+    };
 
 export type DesktopVaultIpcReply =
   | {
       type: 'vault-reply';
       id: number;
       ok: true;
-      capture: SessionCaptureBundle;
+      capture?: SessionCaptureBundle;
     }
   | {
       type: 'vault-reply';
       id: number;
       ok: false;
       cancelled?: boolean;
+      switchToBrowser?: boolean;
       error: string;
     };

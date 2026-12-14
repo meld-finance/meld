@@ -72,19 +72,21 @@ type DetectedPasswordApp = {
 };
 
 /**
- * Detects an installed desktop password manager so users can pop it open in 1 click from the
- * sign-in toolbar or right-click menu if universal autofill isn't already bound to a hotkey.
+ * Detects an explicitly installed third-party desktop password manager app in `/Applications`.
+ * Never falls back to macOS's preinstalled `/System/Applications/Passwords.app` so users of
+ * browser-based password managers (Bitwarden, RoboForm, etc.) aren't shown "Open Apple Passwords".
  */
 function detectInstalledPasswordManager(): DetectedPasswordApp | null {
   if (process.platform === 'darwin') {
     const candidates: DetectedPasswordApp[] = [
       { label: '1Password', appPath: '/Applications/1Password.app' },
       { label: 'Bitwarden', appPath: '/Applications/Bitwarden.app' },
+      { label: 'RoboForm', appPath: '/Applications/RoboForm.app' },
       { label: 'Proton Pass', appPath: '/Applications/Proton Pass.app' },
       { label: 'Dashlane', appPath: '/Applications/Dashlane.app' },
+      { label: 'NordPass', appPath: '/Applications/NordPass.app' },
       { label: 'KeePassXC', appPath: '/Applications/KeePassXC.app' },
       { label: 'Keeper', appPath: '/Applications/Keeper Password Manager.app' },
-      { label: 'Apple Passwords', appPath: '/System/Applications/Passwords.app' },
     ];
     for (const c of candidates) {
       if (existsSync(c.appPath)) return c;
@@ -125,14 +127,66 @@ export class VaultManager {
   handleApiMessage(msg: unknown, reply: (msg: DesktopVaultIpcReply) => void) {
     if (!msg || typeof msg !== 'object' || !('type' in msg)) return;
     const req = msg as DesktopVaultIpcRequest;
+
+    if (req.type === 'vault-open-external') {
+      try {
+        const parsed = new URL(req.url);
+        const isSafeLocal =
+          parsed.protocol === 'http:' && (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost');
+        const isHttps = parsed.protocol === 'https:';
+        if (!isSafeLocal && !isHttps) {
+          reply({ type: 'vault-reply', id: req.id, ok: false, error: 'Blocked unsafe external URL scheme.' });
+          return;
+        }
+        void shell
+          .openExternal(req.url)
+          .then(() => reply({ type: 'vault-reply', id: req.id, ok: true }))
+          .catch((err) =>
+            reply({
+              type: 'vault-reply',
+              id: req.id,
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            }),
+          );
+      } catch (err) {
+        reply({
+          type: 'vault-reply',
+          id: req.id,
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return;
+    }
+
+    if (req.type === 'vault-reveal-path') {
+      try {
+        clipboard.writeText(req.targetPath);
+        if (existsSync(req.targetPath)) {
+          shell.showItemInFolder(req.targetPath);
+        }
+        reply({ type: 'vault-reply', id: req.id, ok: true });
+      } catch (err) {
+        reply({
+          type: 'vault-reply',
+          id: req.id,
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return;
+    }
+
     if (req.type !== 'vault-open') return;
 
     void this.openVaultWindow(req.partitionId, req.recipe)
       .then((capture) => reply({ type: 'vault-reply', id: req.id, ok: true, capture }))
       .catch((err) => {
         const message = err instanceof Error ? err.message : String(err);
-        const cancelled = /closed before syncing|cancelled/i.test(message);
-        reply({ type: 'vault-reply', id: req.id, ok: false, cancelled, error: message });
+        const switchToBrowser = message === 'SWITCH_TO_BROWSER';
+        const cancelled = switchToBrowser || /closed before syncing|cancelled/i.test(message);
+        reply({ type: 'vault-reply', id: req.id, ok: false, cancelled, switchToBrowser, error: message });
       });
   }
 
@@ -323,6 +377,13 @@ export class VaultManager {
               },
             );
           }
+          items.push(
+            { type: 'separator' },
+            {
+              label: 'Sign in with Default Browser (Bitwarden / RoboForm)…',
+              click: () => cancelSync('SWITCH_TO_BROWSER'),
+            },
+          );
         } else if (params.selectionText) {
           items.push({
             label: 'Copy',
@@ -407,8 +468,8 @@ export class VaultManager {
         } else if (isAuthScreen) {
           const autofillHint =
             passwordApp?.label === '1Password'
-              ? 'Press ⌘\\ to autofill with 1Password, paste with ⌘V, or right-click any field.'
-              : 'Autofill or paste (⌘V) from your password manager, or right-click any field.';
+              ? 'Press ⌘\\ for 1Password, click Use My Browser for Bitwarden/RoboForm extensions, or paste with ⌘V.'
+              : 'Using Bitwarden, RoboForm, or a browser extension? Click Use My Browser — or paste with ⌘V.';
           ui = {
             phase: 'signin',
             headline: `Sign in to ${recipe.name}`,
@@ -989,6 +1050,8 @@ export class VaultManager {
         } else if (url === 'https://vault.meld.internal/open-passwords') {
           openPasswordManagerApp();
           bankContents.focus();
+        } else if (url === 'https://vault.meld.internal/switch-browser') {
+          cancelSync('SWITCH_TO_BROWSER');
         }
       });
 
@@ -1182,6 +1245,7 @@ function renderToolbarHtml(institutionName: string, passwordAppLabel: string | n
     </div>
   </div>
   <div class="actions">
+    <a class="btn signin-tool enabled" id="browserBtn" title="Opens in your default browser so Bitwarden, RoboForm, and browser extensions autofill normally" href="https://vault.meld.internal/switch-browser">Use My Browser</a>
     <a class="btn signin-tool ${safePwLabel ? 'enabled' : ''}" id="pwBtn" href="https://vault.meld.internal/open-passwords">${safePwLabel ? `Open ${safePwLabel}` : 'Passwords'}</a>
     <a class="btn signin-tool enabled" id="pasteBtn" title="Types clipboard into the focused input even if the bank blocks paste" href="https://vault.meld.internal/paste">Paste Clipboard</a>
     <a class="btn auto-toggle" id="autoBtn" href="https://vault.meld.internal/toggle-auto">Auto-finish: On</a>

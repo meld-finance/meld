@@ -1,8 +1,8 @@
 import type { CanonicalAccountType, InstitutionRecipe } from '@meld/connect';
-import type { ConnectAccessSettings, DirectSyncResult } from '@meld/shared';
+import type { BrowserHandoffStartResponse, ConnectAccessSettings, DirectSyncResult } from '@meld/shared';
 import * as DocumentPicker from 'expo-document-picker';
-import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { Linking, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { InstitutionAvatar } from '@/components/accounts/institution-avatar';
 import { Button } from '@/components/button';
@@ -14,12 +14,16 @@ import { Spacing } from '@/constants/theme';
 import { useAccents } from '@/hooks/use-accents';
 import { useTheme } from '@/hooks/use-theme';
 import {
+  cancelBrowserHandoffSession,
+  fetchBrowserHandoffStatus,
   useConnectRecipes,
   useCreateIbkrFlex,
   useCreateSchwab,
   useImportStatementPdf,
   useImportStatementText,
+  useInvalidateFinancialData,
   useOpenVaultSession,
+  useStartBrowserHandoff,
 } from '@/lib/queries';
 
 export type SelectedInstitution = {
@@ -252,7 +256,10 @@ export function GuidedInstitutionCard({
   onSynced: (res: DirectSyncResult, label: string) => void;
 }) {
   const theme = useTheme();
+  const blue = useAccents().blue;
   const openVault = useOpenVaultSession();
+  const startHandoff = useStartBrowserHandoff();
+  const invalidateFinancialData = useInvalidateFinancialData();
   const importText = useImportStatementText();
   const importPdf = useImportStatementPdf();
   const createIbkr = useCreateIbkrFlex();
@@ -266,14 +273,103 @@ export function GuidedInstitutionCard({
   const [schwabSecret, setSchwabSecret] = useState('');
   const [schwabRefresh, setSchwabRefresh] = useState('');
 
+  const [activeHandoff, setActiveHandoff] = useState<BrowserHandoffStartResponse | null>(null);
+  const [handoffProgress, setHandoffProgress] = useState<string | null>(null);
+  const handoffTokenRef = useRef(0);
+
   const [statusNote, setStatusNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const vaultAvailable = access?.vaultAvailable ?? false;
   const needsCustomUrl = !institution.recipeId;
   const normalizedUrl = needsCustomUrl ? normalizeHttpsUrl(customUrl) : institution.loginUrl ?? null;
+  const canUseBrowserHandoff = Platform.OS === 'web';
 
-  async function handleLaunchSignIn() {
+  function openExternalUrlInClient(url: string) {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } else {
+      void Linking.openURL(url);
+    }
+  }
+
+  async function handleCancelBrowserSignIn() {
+    const current = activeHandoff;
+    handoffTokenRef.current += 1;
+    setActiveHandoff(null);
+    setHandoffProgress(null);
+    if (current) {
+      await cancelBrowserHandoffSession(current.sessionId).catch(() => {});
+    }
+  }
+
+  async function handleLaunchBrowserSignIn() {
+    setError(null);
+    setStatusNote(null);
+    const pollToken = handoffTokenRef.current + 1;
+    handoffTokenRef.current = pollToken;
+
+    try {
+      const started = await startHandoff.mutateAsync({
+        recipeId: institution.recipeId,
+        customUrl: needsCustomUrl ? (normalizedUrl ?? undefined) : undefined,
+        institutionName: needsCustomUrl ? institution.name : undefined,
+      });
+
+      if (!started.openedInDesktopBrowser) {
+        openExternalUrlInClient(started.handoffUrl);
+      }
+
+      setActiveHandoff(started);
+      setHandoffProgress(`Sign in to ${institution.name} in your browser — Bitwarden, RoboForm & Passkeys work normally.`);
+
+      const deadline = Date.now() + 14 * 60 * 1000;
+      while (handoffTokenRef.current === pollToken && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 1150));
+        if (handoffTokenRef.current !== pollToken) return;
+
+        const st = await fetchBrowserHandoffStatus(started.sessionId);
+        if (handoffTokenRef.current !== pollToken) return;
+
+        if (st.progressNote) {
+          setHandoffProgress(st.progressNote);
+        }
+
+        if (st.state === 'completed' && st.result) {
+          handoffTokenRef.current += 1;
+          setActiveHandoff(null);
+          setHandoffProgress(null);
+          invalidateFinancialData();
+          onSynced(st.result, institution.name);
+          return;
+        }
+
+        if (st.state === 'cancelled') {
+          handoffTokenRef.current += 1;
+          setActiveHandoff(null);
+          setHandoffProgress(null);
+          setStatusNote('Browser sign-in cancelled. Click Continue in your browser whenever you are ready.');
+          return;
+        }
+
+        if (st.state === 'failed') {
+          handoffTokenRef.current += 1;
+          setActiveHandoff(null);
+          setHandoffProgress(null);
+          setError(st.error ?? 'Browser sign-in failed.');
+          return;
+        }
+      }
+    } catch (err) {
+      if (handoffTokenRef.current === pollToken) {
+        setActiveHandoff(null);
+        setHandoffProgress(null);
+      }
+      setError((err as Error).message);
+    }
+  }
+
+  async function handleLaunchVaultSignIn() {
     setError(null);
     setStatusNote(null);
     try {
@@ -285,8 +381,12 @@ export function GuidedInstitutionCard({
       onSynced(res, institution.name);
     } catch (err) {
       const msg = (err as Error).message;
+      if (msg === 'SWITCH_TO_BROWSER') {
+        await handleLaunchBrowserSignIn();
+        return;
+      }
       if (/closed before syncing|cancelled/i.test(msg)) {
-        setStatusNote('Sign-in window closed. Click Continue whenever you are ready, or upload a statement file below.');
+        setStatusNote('Private window closed. Use Continue in your browser for Bitwarden or RoboForm autofill.');
       } else {
         setError(msg);
       }
@@ -374,7 +474,7 @@ export function GuidedInstitutionCard({
         </View>
       </View>
 
-      {needsCustomUrl && vaultAvailable && (
+      {needsCustomUrl && (canUseBrowserHandoff || vaultAvailable) && (
         <Field label="Sign-in website (https://)">
           <Input
             value={customUrl}
@@ -386,32 +486,61 @@ export function GuidedInstitutionCard({
         </Field>
       )}
 
-      {vaultAvailable ? (
+      {canUseBrowserHandoff ? (
         <>
           <View style={[styles.stepsContainer, { borderColor: theme.border, backgroundColor: theme.background }]}>
             <StepRow
               icon="lock"
-              title={`Sign in to ${institution.name}`}
-              detail="A private window opens to your bank’s real website. Passkeys and two-factor codes work as usual."
+              title={`Sign in to ${institution.name} in your browser`}
+              detail="Opens in your default browser so Bitwarden, RoboForm, 1Password, Passkeys, and saved logins autofill as usual."
             />
             <StepRow
               icon="repeat"
               title="Automatic 2-year & investment sync"
-              detail="Once signed in, Meld automatically gathers all your accounts, up to 24 months of history, and investment positions, cost basis, and trades."
+              detail="Meld Companion automatically gathers all your accounts, up to 24 months of history, and investment positions, cost basis, and trades."
             />
             <StepRow
               icon="check"
-              title="Finishes automatically"
-              detail="The window saves everything straight to this computer and closes on its own. Your password is never stored."
+              title="Saved straight to this computer"
+              detail="Your credentials stay inside your browser and your financial data never leaves 127.0.0.1."
             />
           </View>
 
-          <Button
-            label={openVault.isPending ? `Waiting for ${institution.name} window…` : `Continue to ${institution.name}`}
-            loading={openVault.isPending}
-            disabled={needsCustomUrl && !normalizedUrl}
-            onPress={() => void handleLaunchSignIn()}
-          />
+          {activeHandoff ? (
+            <View style={[styles.handoffBox, { borderColor: blue.fg, backgroundColor: blue.bg }]}>
+              <ThemedText type="smallBold" style={{ color: blue.fg }}>
+                {`Finish signing in to ${institution.name} in your browser`}
+              </ThemedText>
+              <ThemedText type="small" style={{ color: blue.fg }}>
+                {handoffProgress ?? 'Waiting for your browser tab to complete sync…'}
+              </ThemedText>
+              <View style={formStyles.buttons}>
+                <Button
+                  label="Re-open browser tab"
+                  size="small"
+                  variant="secondary"
+                  onPress={() => openExternalUrlInClient(activeHandoff.handoffUrl)}
+                />
+                <Button
+                  label="Cancel"
+                  size="small"
+                  variant="secondary"
+                  onPress={() => void handleCancelBrowserSignIn()}
+                />
+              </View>
+            </View>
+          ) : (
+            <Button
+              label={
+                startHandoff.isPending
+                  ? `Opening ${institution.name} in your browser…`
+                  : `Continue to ${institution.name} in your browser`
+              }
+              loading={startHandoff.isPending}
+              disabled={needsCustomUrl && !normalizedUrl}
+              onPress={() => void handleLaunchBrowserSignIn()}
+            />
+          )}
         </>
       ) : (
         <>
@@ -534,7 +663,24 @@ export function GuidedInstitutionCard({
       )}
 
       <View style={[styles.altSection, { borderTopColor: theme.border }]}>
-        {vaultAvailable ? (
+        {vaultAvailable && !activeHandoff && (
+          <Pressable
+            accessibilityRole="button"
+            disabled={openVault.isPending || (needsCustomUrl && !normalizedUrl)}
+            onPress={() => void handleLaunchVaultSignIn()}
+            style={styles.altLink}>
+            <View style={styles.iconFixed}>
+              <Icon name="lock" size={16} themeColor="textSecondary" />
+            </View>
+            <ThemedText type="small" themeColor="textSecondary" style={styles.altLinkText}>
+              {openVault.isPending
+                ? `Waiting for ${institution.name} private window…`
+                : 'Or open in Meld’s isolated private window (no browser extensions)'}
+            </ThemedText>
+          </Pressable>
+        )}
+
+        {canUseBrowserHandoff && (
           <Pressable
             accessibilityRole="button"
             disabled={uploadingFile}
@@ -549,13 +695,15 @@ export function GuidedInstitutionCard({
                 : 'Prefer not to sign in? Upload a QFX, OFX, CSV, or PDF statement instead'}
             </ThemedText>
           </Pressable>
-        ) : (
+        )}
+
+        {!canUseBrowserHandoff && (
           <Pressable accessibilityRole="button" onPress={onOpenExtension} style={styles.altLink}>
             <View style={styles.iconFixed}>
               <Icon name="link" size={16} themeColor="textSecondary" />
             </View>
             <ThemedText type="small" themeColor="textSecondary" style={styles.altLinkText}>
-              Already signed into {institution.name} in Chrome, Brave, or Arc? Use the Browser Companion extension
+              On a desktop browser? Pair the Browser Companion extension
             </ThemedText>
           </Pressable>
         )}
@@ -615,6 +763,12 @@ const styles = StyleSheet.create({
     borderRadius: Spacing.two + 2,
     padding: Spacing.three,
     gap: Spacing.three,
+  },
+  handoffBox: {
+    borderWidth: 1,
+    borderRadius: Spacing.two + 2,
+    padding: Spacing.three,
+    gap: Spacing.two,
   },
   stepRow: {
     flexDirection: 'row',

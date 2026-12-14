@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Meld Browser Companion",
-  "version": "0.1.0",
-  "description": "Sync your logged-in bank, card, brokerage, and 401(k) tabs directly to Meld on 127.0.0.1 with zero stored credentials.",
+  "version": "0.2.0",
+  "description": "Sign in to your bank, credit card, or brokerage in your own browser with Bitwarden, RoboForm, 1Password, or Passkeys and sync directly to Meld on 127.0.0.1.",
   "permissions": [
     "storage",
     "tabs",
@@ -12,6 +12,20 @@
     "http://127.0.0.1/*",
     "http://localhost/*",
     "https://*/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "http://127.0.0.1/*/connect/browser-handoff/*",
+        "http://127.0.0.1/connect/browser-handoff/*",
+        "http://localhost/*/connect/browser-handoff/*",
+        "http://localhost/connect/browser-handoff/*"
+      ],
+      "js": [
+        "handoff-content.js"
+      ],
+      "run_at": "document_end"
+    }
   ],
   "background": {
     "service_worker": "service-worker.js",

@@ -1,6 +1,8 @@
 import type { DirectOfxInstitutionPreset, InstitutionRecipe } from '@meld/connect';
 import type {
   ApplePayWebhookRequest,
+  BrowserHandoffStartResponse,
+  BrowserHandoffStatus,
   ConnectAccessSettings,
   ConnectionSummary,
   ConnectTokenReveal,
@@ -87,6 +89,28 @@ export function useOpenVaultSession() {
     onSuccess: invalidate,
   });
 }
+
+export function useStartBrowserHandoff() {
+  return useMutation({
+    mutationFn: (body: VaultOpenRequest) =>
+      api<BrowserHandoffStartResponse>('/connect/browser-handoff', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+  });
+}
+
+export function fetchBrowserHandoffStatus(sessionId: string) {
+  return api<BrowserHandoffStatus>(`/connect/browser-handoff/${encodeURIComponent(sessionId)}/status`);
+}
+
+export function cancelBrowserHandoffSession(sessionId: string) {
+  return api<BrowserHandoffStatus>(`/connect/browser-handoff/${encodeURIComponent(sessionId)}/cancel`, {
+    method: 'POST',
+  });
+}
+
+export { useInvalidateFinancialData };
 
 export function useCreateDirectOfx() {
   const invalidate = useInvalidateFinancialData();

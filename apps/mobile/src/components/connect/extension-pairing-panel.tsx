@@ -42,13 +42,14 @@ export function ExtensionPairingPanel({ access }: { access: ConnectAccessSetting
       subtitle="Import accounts directly from tabs you are already signed into in Chrome, Brave, Arc, or Edge">
       <ThemedText type="small" themeColor="textSecondary">
         Open <ThemedText type="code">chrome://extensions</ThemedText>, turn on{' '}
-        <ThemedText type="smallBold">Developer mode</ThemedText>, click{' '}
-        <ThemedText type="smallBold">Load unpacked</ThemedText>, and choose{' '}
-        <ThemedText type="code">apps/extension/extension</ThemedText>.
+        <ThemedText type="smallBold">Developer mode</ThemedText>, and drag{' '}
+        <ThemedText type="code">apps/extension/extension</ThemedText> onto the page (or click{' '}
+        <ThemedText type="smallBold">Load unpacked</ThemedText>).
       </ThemedText>
       <ThemedText type="small" themeColor="textSecondary">
-        Paste your local pairing token below into the extension popup. Data stays strictly on{' '}
-        <ThemedText type="code">127.0.0.1</ThemedText> and never touches a remote server.
+        When you choose any institution and click{' '}
+        <ThemedText type="smallBold">Continue in your browser</ThemedText>, Meld pairs automatically with zero tokens to
+        copy. Manual pairing token for standalone Morning Sync:
       </ThemedText>
 
       <View style={[styles.tokenBox, { borderColor: theme.border, backgroundColor: theme.background }]}>
