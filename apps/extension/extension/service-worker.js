@@ -63,12 +63,13 @@ export function buildMatchPatternsForRecipe(recipe) {
 
 /**
  * Pure bundle accumulator that deduplicates account cards, tables, exports, liability cards,
- * and JSON network streams across multiple navigated pages during a Browser Handoff session.
+ * and GraphQL-safe JSON network streams across multiple navigated pages during a Browser Handoff.
  */
 export function mergeCaptureIntoBundle(existing, incoming) {
   const base = existing || {
     pageUrl: '',
     pageTitle: '',
+    hasHoldingsSignal: false,
     exports: [],
     network: [],
     tables: [],
@@ -79,6 +80,7 @@ export function mergeCaptureIntoBundle(existing, incoming) {
 
   if (incoming.pageUrl) base.pageUrl = incoming.pageUrl;
   if (incoming.pageTitle) base.pageTitle = incoming.pageTitle;
+  if (incoming.hasHoldingsSignal) base.hasHoldingsSignal = true;
 
   const exportUrls = new Set(base.exports.map((e) => `${e.format}:${e.url || e.filename}`));
   for (const exp of incoming.exports || []) {
@@ -91,7 +93,7 @@ export function mergeCaptureIntoBundle(existing, incoming) {
 
   const netByUrl = new Map(base.network.map((n) => [n.url, n]));
   for (const net of incoming.network || []) {
-    if (net?.url && net?.json !== undefined && (netByUrl.has(net.url) || netByUrl.size < 220)) {
+    if (net?.url && net?.json !== undefined && (netByUrl.has(net.url) || netByUrl.size < 260)) {
       netByUrl.set(net.url, { url: net.url, json: net.json });
     }
   }
@@ -99,13 +101,13 @@ export function mergeCaptureIntoBundle(existing, incoming) {
 
   const tableMap = new Map(
     base.tables.map((t) => [
-      `${(t.headers || []).join('|')}|${(t.rows || []).length}|${((t.rows || [])[0] || []).slice(0, 3).join('|')}|${t.accountMaskHint || ''}`,
+      `${t.accountNameHint || ''}|${(t.headers || []).join('|')}|${(t.rows || []).length}|${((t.rows || [])[0] || []).slice(0, 3).join('|')}|${t.accountMaskHint || ''}`,
       t,
     ]),
   );
   for (const tbl of incoming.tables || []) {
-    const key = `${(tbl.headers || []).join('|')}|${(tbl.rows || []).length}|${((tbl.rows || [])[0] || []).slice(0, 3).join('|')}|${tbl.accountMaskHint || ''}`;
-    if (tableMap.size < 60) {
+    const key = `${tbl.accountNameHint || ''}|${(tbl.headers || []).join('|')}|${(tbl.rows || []).length}|${((tbl.rows || [])[0] || []).slice(0, 3).join('|')}|${tbl.accountMaskHint || ''}`;
+    if (tableMap.size < 80) {
       tableMap.set(key, tbl);
     }
   }
@@ -128,6 +130,19 @@ export function mergeCaptureIntoBundle(existing, incoming) {
   base.liabilityCards = [...liabMap.values()];
 
   return base;
+}
+
+export function summarizeBundleStats(bundle) {
+  if (!bundle || typeof bundle !== 'object') {
+    return { accountCards: 0, tables: 0, network: 0, exports: 0, hasHoldingsSignal: false };
+  }
+  return {
+    accountCards: Array.isArray(bundle.accountCards) ? bundle.accountCards.length : 0,
+    tables: Array.isArray(bundle.tables) ? bundle.tables.length : 0,
+    network: Array.isArray(bundle.network) ? bundle.network.length : 0,
+    exports: Array.isArray(bundle.exports) ? bundle.exports.length : 0,
+    hasHoldingsSignal: Boolean(bundle.hasHoldingsSignal),
+  };
 }
 
 async function getStoredSettings() {
@@ -177,17 +192,33 @@ async function registerActiveBankScripts(recipe) {
   ]);
 }
 
-async function reportHandoffProgress(handoff, progressNote, state = 'syncing') {
+async function reportHandoffProgress(handoff, progressNote, progressPercent = null, state = 'syncing') {
   if (!handoff?.apiBaseUrl || !handoff?.sessionId) return;
   try {
     const base = assertLoopbackApiUrl(handoff.apiBaseUrl);
     await fetch(`${base}/connect/browser-handoff/${encodeURIComponent(handoff.sessionId)}/progress`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ state, progressNote }),
+      body: JSON.stringify({
+        state,
+        progressNote,
+        ...(typeof progressPercent === 'number' ? { progressPercent } : {}),
+      }),
     });
   } catch {
     // Ignore transient loopback progress errors
+  }
+}
+
+async function notifyPrimaryTabProgress(handoff, payload) {
+  if (!handoff?.primaryTabId) return;
+  try {
+    await chrome.tabs.sendMessage(handoff.primaryTabId, {
+      type: 'handoff-ui-progress',
+      ...payload,
+    });
+  } catch {
+    // Primary tab may be navigating
   }
 }
 
@@ -198,7 +229,6 @@ async function claimBrowserHandoff(bootstrap, senderTabId) {
     throw new Error('Invalid browser handoff payload.');
   }
 
-  // Persist zero-token pairing + active handoff session in chrome.storage.local (survives SW idle)
   const handoff = {
     sessionId: bootstrap.sessionId,
     apiBaseUrl,
@@ -215,6 +245,7 @@ async function claimBrowserHandoff(bootstrap, senderTabId) {
     handoffBundle: {
       pageUrl: recipe.loginUrl,
       pageTitle: recipe.name,
+      hasHoldingsSignal: false,
       exports: [],
       network: [],
       tables: [],
@@ -233,7 +264,6 @@ async function claimBrowserHandoff(bootstrap, senderTabId) {
     // Proceed even if claim notification raced
   }
 
-  // Save domain to Morning Sync list automatically for future 1-click refreshes
   try {
     const u = new URL(recipe.loginUrl);
     const domain = u.hostname.replace(/^www\./, '');
@@ -260,7 +290,7 @@ async function claimBrowserHandoff(bootstrap, senderTabId) {
   return { ok: true };
 }
 
-async function waitForTabLoad(tabId, timeoutMs = 8000) {
+async function waitForTabLoad(tabId, timeoutMs = 9500) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     try {
@@ -275,16 +305,18 @@ async function waitForTabLoad(tabId, timeoutMs = 8000) {
 }
 
 async function crawlHandoffSubroutes(routes) {
-  const stored = await chrome.storage.local.get(['activeHandoff']);
+  const stored = await chrome.storage.local.get(['activeHandoff', 'handoffBundle']);
   const handoff = stored.activeHandoff;
   if (!handoff || !Array.isArray(routes) || routes.length === 0) {
-    return { ok: true, visited: 0 };
+    return { ok: true, visited: 0, stats: summarizeBundleStats(stored.handoffBundle) };
   }
 
   const cleanRoutes = routes
     .filter((r) => r && typeof r.url === 'string' && r.url.startsWith('https://'))
-    .slice(0, 6);
-  if (cleanRoutes.length === 0) return { ok: true, visited: 0 };
+    .slice(0, 8);
+  if (cleanRoutes.length === 0) {
+    return { ok: true, visited: 0, stats: summarizeBundleStats(stored.handoffBundle) };
+  }
 
   let helperTabId = null;
   let visited = 0;
@@ -296,19 +328,42 @@ async function crawlHandoffSubroutes(routes) {
 
     for (let i = 0; i < cleanRoutes.length; i++) {
       const route = cleanRoutes[i];
-      await reportHandoffProgress(
-        handoff,
-        `Syncing ${route.label || 'account details'} (${i + 1} of ${cleanRoutes.length})…`,
-      );
+      const pct = Math.round(42 + ((i + 0.5) / cleanRoutes.length) * 42);
+      const label = route.label || 'account details';
+      const note = `Step 2 of 3 · Syncing ${label} (${i + 1} of ${cleanRoutes.length})…`;
+
+      const beforeBundle = await chrome.storage.local.get('handoffBundle');
+      const beforeStats = summarizeBundleStats(beforeBundle.handoffBundle);
+      await reportHandoffProgress(handoff, note, pct);
+      await notifyPrimaryTabProgress(handoff, {
+        title: `Step 2 of 3 · ${label} (${i + 1}/${cleanRoutes.length})`,
+        detail: 'Collecting balances, 24-month history, and investment positions…',
+        percent: pct,
+        stats: beforeStats,
+      });
+
       if (i > 0 && helperTabId) {
         await chrome.tabs.update(helperTabId, { url: route.url });
       }
       if (helperTabId) {
-        await waitForTabLoad(helperTabId, 7500);
-        // Allow bank-autopilot worker mode in helperTabId to extract & merge
-        await new Promise((r) => setTimeout(r, 2600));
+        await waitForTabLoad(helperTabId, 9500);
+        // Allow SPA holdings/GraphQL requests and bank-autopilot worker extraction to finish
+        await new Promise((r) => setTimeout(r, 3400));
       }
       visited++;
+
+      const afterBundle = await chrome.storage.local.get('handoffBundle');
+      const afterStats = summarizeBundleStats(afterBundle.handoffBundle);
+      const donePct = Math.round(42 + ((i + 1) / cleanRoutes.length) * 42);
+      await notifyPrimaryTabProgress(handoff, {
+        title: `Step 2 of 3 · Finished ${label} (${i + 1}/${cleanRoutes.length})`,
+        detail:
+          i + 1 < cleanRoutes.length
+            ? `Next: ${cleanRoutes[i + 1].label || 'next page'}…`
+            : 'Preparing final import to Meld…',
+        percent: donePct,
+        stats: afterStats,
+      });
     }
   } finally {
     if (helperTabId) {
@@ -324,7 +379,9 @@ async function crawlHandoffSubroutes(routes) {
       await chrome.storage.local.set({ activeHandoff: latest.activeHandoff });
     }
   }
-  return { ok: true, visited };
+
+  const finalState = await chrome.storage.local.get('handoffBundle');
+  return { ok: true, visited, stats: summarizeBundleStats(finalState.handoffBundle) };
 }
 
 async function finalizeBrowserHandoff() {
@@ -544,12 +601,10 @@ async function attachToExistingHandoffTabs() {
 }
 
 if (typeof chrome !== 'undefined' && chrome.runtime) {
-  // Immediately claim any already-open Meld handoff tab the instant the user installs/reloads the extension!
   chrome.runtime.onInstalled.addListener(() => {
     void attachToExistingHandoffTabs();
   });
 
-  // Ensure cross-domain SSO redirects on the primary handoff tab still get the Autopilot pill
   chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     if (changeInfo.status !== 'complete' || !tab?.url?.startsWith('https://')) return;
     const { activeHandoff } = await chrome.storage.local.get('activeHandoff');
@@ -604,14 +659,16 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
           if (activeHandoff) {
             const merged = mergeCaptureIntoBundle(handoffBundle, message.capture);
             await chrome.storage.local.set({ handoffBundle: merged });
+            sendResponse({ ok: true, stats: summarizeBundleStats(merged) });
+            return;
           }
-          sendResponse({ ok: true });
+          sendResponse({ ok: true, stats: null });
           return;
         }
         if (message.type === 'handoff-report-progress') {
           const { activeHandoff } = await chrome.storage.local.get('activeHandoff');
           if (activeHandoff && message.progressNote) {
-            await reportHandoffProgress(activeHandoff, message.progressNote);
+            await reportHandoffProgress(activeHandoff, message.progressNote, message.progressPercent);
           }
           sendResponse({ ok: true });
           return;

@@ -127,6 +127,14 @@ export async function getInvestmentsSummary(db: Db, ai: AIProvider | null, today
 
   const valueByAccount = new Map<string, number>();
   for (const h of owned) valueByAccount.set(h.accountId, (valueByAccount.get(h.accountId) ?? 0) + (h.value ?? 0));
+  for (const a of accountList) {
+    if (!valueByAccount.has(a.id)) {
+      const excess = unvestedByAccount.get(a.id) ?? 0;
+      const adjusted = a.currentBalance === null ? null : Math.max(0, a.currentBalance - excess);
+      const bal = ownedBalance({ ...a, currentBalance: adjusted });
+      if (bal > 0) valueByAccount.set(a.id, bal);
+    }
+  }
   const investmentAccounts: InvestmentAccount[] = [...valueByAccount]
     .map(([id, value]) => {
       // Holdings in a non-investment account (rare) still list, under their own account name.
@@ -152,7 +160,7 @@ export async function getInvestmentsSummary(db: Db, ai: AIProvider | null, today
     return sum + ownedBalance({ ...a, currentBalance: adjusted });
   }, 0);
   return {
-    totalValue: round2(owned.reduce((sum, h) => sum + (h.value ?? 0), 0)),
+    totalValue: round2(investmentAccounts.reduce((sum, a) => sum + a.value, 0)),
     holdings: owned,
     accounts: investmentAccounts,
     change: await investmentChange(db, currentBalance, today),

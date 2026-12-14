@@ -19,6 +19,7 @@ export type BrowserHandoffSession = {
   extensionDir: string;
   state: BrowserHandoffState;
   progressNote: string | null;
+  progressPercent: number | null;
   result: DirectSyncResult | null;
   error: string | null;
 };
@@ -84,6 +85,7 @@ export function createBrowserHandoffSession(params: {
     extensionDir,
     state: 'awaiting_browser',
     progressNote: `Opened ${params.recipe.name} handoff in your default browser…`,
+    progressPercent: 5,
     result: null,
     error: null,
   };
@@ -108,6 +110,7 @@ export function toBrowserHandoffStatus(session: BrowserHandoffSession): BrowserH
     loginUrl: session.recipe.loginUrl,
     handoffUrl: session.handoffUrl,
     progressNote: session.progressNote,
+    progressPercent: session.progressPercent,
     result: session.result,
     error: session.error,
   };
@@ -151,6 +154,7 @@ export function renderBrowserHandoffHtml(params: {
       loginUrl: session.recipe.loginUrl,
       domains: session.recipe.domains,
       defaultAccountType: session.recipe.defaultAccountType,
+      autopilotRoutes: session.recipe.autopilotRoutes ?? [],
     },
   }).replace(/</g, '\\u003c');
 

@@ -16,7 +16,7 @@ const FORBIDDEN_ROUTE_RE =
   /\b(logout|log-out|signout|sign-out|logoff|transfer|zelle|wire|bill-?pay|send-?money|make-?payment|pay-?bill|trade|order|buy|sell|open-?account|apply|enroll|close-?account|delete|remove|cancel|dispute|settings|profile|security|password|alert-?preferences|beneficiar|contact|help|support|legal|privacy|chat|appointment)\b/i;
 
 const ACCOUNT_ROUTE_POSITIVE_RE =
-  /\b(account|acct|details|activity|transaction|history|position|holding|portfolio|investment|balance|summary|statement|retirement|brokerage|card|checking|savings|loan|mortgage)\b/i;
+  /\b(accounts?|acct|details|activity|transactions?|history|positions?|holdings?|portfolios?|investments?|balances?|summary|statements?|retirement|brokerage|cards?|checking|savings|loans?|mortgages?|cost-?basis)\b/i;
 
 function shiftIsoDays(isoDate: string, deltaDays: number): string {
   const [y = 2026, m = 1, d = 1] = isoDate.split('-').map(Number);
@@ -259,20 +259,31 @@ export function isSafeReadOnlyAccountUrl(
   candidateHref: string,
   baseOrigin: string,
   anchorText = '',
+  allowedDomains?: string[],
 ): string | null {
   if (!candidateHref || /^(javascript:|mailto:|tel:)/i.test(candidateHref.trim())) return null;
   let resolved: URL;
+  let baseUrl: URL;
   try {
+    baseUrl = new URL(baseOrigin);
     resolved = new URL(candidateHref, baseOrigin);
   } catch {
     return null;
   }
-  if (resolved.origin !== new URL(baseOrigin).origin) return null;
+  const sameOrigin = resolved.origin === baseUrl.origin;
+  const host = resolved.hostname.toLowerCase();
+  const allowedByDomain =
+    Array.isArray(allowedDomains) &&
+    allowedDomains.some((raw) => {
+      const d = raw.trim().toLowerCase().replace(/^www\./, '');
+      return !!d && (host === d || host.endsWith(`.${d}`));
+    });
+  if (!sameOrigin && !allowedByDomain) return null;
   if (resolved.protocol !== 'https:' && resolved.hostname !== '127.0.0.1' && resolved.hostname !== 'localhost') {
     return null;
   }
 
-  const combined = `${resolved.pathname} ${resolved.search} ${resolved.hash} ${anchorText}`;
+  const combined = `${resolved.hostname} ${resolved.pathname} ${resolved.search} ${resolved.hash} ${anchorText}`;
   if (FORBIDDEN_ROUTE_RE.test(combined)) return null;
 
   const hasMask = /(?:[*•xX.…]{2,}|[-–—]\s*|\bending\s+in\s+)(\d{4})\b/i.test(anchorText);

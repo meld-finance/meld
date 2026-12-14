@@ -275,6 +275,7 @@ export function GuidedInstitutionCard({
 
   const [activeHandoff, setActiveHandoff] = useState<BrowserHandoffStartResponse | null>(null);
   const [handoffProgress, setHandoffProgress] = useState<string | null>(null);
+  const [handoffPercent, setHandoffPercent] = useState<number>(5);
   const handoffTokenRef = useRef(0);
 
   const [statusNote, setStatusNote] = useState<string | null>(null);
@@ -298,6 +299,7 @@ export function GuidedInstitutionCard({
     handoffTokenRef.current += 1;
     setActiveHandoff(null);
     setHandoffProgress(null);
+    setHandoffPercent(5);
     if (current) {
       await cancelBrowserHandoffSession(current.sessionId).catch(() => {});
     }
@@ -321,6 +323,7 @@ export function GuidedInstitutionCard({
       }
 
       setActiveHandoff(started);
+      setHandoffPercent(8);
       setHandoffProgress(`Sign in to ${institution.name} in your browser — Bitwarden, RoboForm & Passkeys work normally.`);
 
       const deadline = Date.now() + 14 * 60 * 1000;
@@ -333,6 +336,9 @@ export function GuidedInstitutionCard({
 
         if (st.progressNote) {
           setHandoffProgress(st.progressNote);
+        }
+        if (typeof st.progressPercent === 'number') {
+          setHandoffPercent(st.progressPercent);
         }
 
         if (st.state === 'completed' && st.result) {
@@ -508,9 +514,25 @@ export function GuidedInstitutionCard({
 
           {activeHandoff ? (
             <View style={[styles.handoffBox, { borderColor: blue.fg, backgroundColor: blue.bg }]}>
-              <ThemedText type="smallBold" style={{ color: blue.fg }}>
-                {`Finish signing in to ${institution.name} in your browser`}
-              </ThemedText>
+              <View style={styles.handoffHeaderRow}>
+                <ThemedText type="smallBold" style={{ color: blue.fg, flex: 1 }}>
+                  {`Syncing ${institution.name} in your browser`}
+                </ThemedText>
+                <ThemedText type="smallBold" style={{ color: blue.fg }}>
+                  {`${Math.max(5, Math.min(100, Math.round(handoffPercent)))}%`}
+                </ThemedText>
+              </View>
+              <View style={[styles.progressTrack, { backgroundColor: theme.background }]}>
+                <View
+                  style={[
+                    styles.progressFill,
+                    {
+                      backgroundColor: blue.fg,
+                      width: `${Math.max(5, Math.min(100, Math.round(handoffPercent)))}%`,
+                    },
+                  ]}
+                />
+              </View>
               <ThemedText type="small" style={{ color: blue.fg }}>
                 {handoffProgress ?? 'Waiting for your browser tab to complete sync…'}
               </ThemedText>
@@ -769,6 +791,21 @@ const styles = StyleSheet.create({
     borderRadius: Spacing.two + 2,
     padding: Spacing.three,
     gap: Spacing.two,
+  },
+  handoffHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
+  progressTrack: {
+    height: 7,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 999,
   },
   stepRow: {
     flexDirection: 'row',

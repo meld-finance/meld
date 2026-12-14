@@ -570,6 +570,110 @@ describe('@meld/connect — Strict Zero-PII Structure Redaction & 3-Tier Session
       date: '2026-12-11',
     });
   });
+
+  it('rejects BofA transaction table rows and $0 PLATINUM CHECKCARD debit tiles as accounts', () => {
+    const bofaRecipe = resolveRecipeForUrl('https://secure.bankofamerica.com/myaccounts');
+    const env = executeSessionCapture(
+      {
+        provider: 'extension',
+        pageUrl: 'https://secure.bankofamerica.com/myaccounts',
+        accountCards: [
+          { name: '08/24/2026 TRIO PETROLEUM L DES:Rev Paymnt ID:SHISTE INDN:STEVEN CO ID:XXXXX4893', mask: '4893', balance: '$299.27' },
+          { name: '08/26/2026 PGANDE DES:WEB ONLINE ID:XXXXXXXXXX2226 INDN:JENNIFER AU CO ID:XXXXX4', mask: '2226', balance: '-$105.73' },
+          { name: '08/28/2026 BKOFAMERICA ATM 08/28 #XXXXX7511 WITHDRWL SUNNYVALE SUNNYVALE CA View', mask: '7511', balance: '-$450.00' },
+          { name: 'Adv Plus Banking - 4087', mask: '4087', balance: '$20,263.93' },
+          { name: 'Advantage Savings - 2549', mask: '2549', balance: '$0.87' },
+          { name: 'PLATINUM CHECKCARD - 8443', mask: '8443', balance: '$0.00' },
+        ],
+      },
+      bofaRecipe,
+    );
+
+    expect(env.accounts).toHaveLength(2);
+    expect(env.accounts.map((a) => a.mask).sort()).toEqual(['2549', '4087']);
+    expect(env.accounts.some((a) => a.type === 'credit')).toBe(false);
+  });
+
+  it('extracts nested Vanguard brokerage holdings JSON, Vanguard balance tables, and multi-subdomain holdings URLs', () => {
+    const vanguardRecipe = resolveRecipeForUrl('https://dashboard.web.vanguard.com/');
+    expect(vanguardRecipe.autopilotRoutes?.some((r) => r.url.includes('holdings.web.vanguard.com'))).toBe(true);
+    expect(
+      isSafeReadOnlyAccountUrl(
+        'https://holdings.web.vanguard.com/',
+        'https://dashboard.web.vanguard.com/',
+        'Balances & holdings',
+        vanguardRecipe.domains,
+      ),
+    ).toBe('https://holdings.web.vanguard.com/');
+
+    const nestedVanguardJson = {
+      data: {
+        accounts: [
+          {
+            accountNumber: '88001234',
+            accountName: 'Vanguard Brokerage - 1234',
+            totalMarketValue: { amount: 2720164.17 },
+            holdings: [
+              {
+                security: { ticker: 'VTI', shortName: 'Vanguard Total Stock Market ETF' },
+                shares: 5000,
+                sharePrice: { amount: 280 },
+                marketValue: { amount: 1400000 },
+                costBasis: { amount: 900000 },
+              },
+              {
+                security: { ticker: 'VXUS', shortName: 'Vanguard Total Intl Stock ETF' },
+                shares: 22000,
+                sharePrice: { amount: 60.00746 },
+                marketValue: { amount: 1320164.17 },
+              },
+            ],
+          },
+        ],
+      },
+    };
+
+    const jsonEnv = executeSessionCapture(
+      {
+        provider: 'extension',
+        pageUrl: 'https://holdings.web.vanguard.com/',
+        network: [{ url: 'https://api.vanguard.com/graphql#GetHoldings_abc123', json: nestedVanguardJson }],
+      },
+      vanguardRecipe,
+    );
+
+    expect(jsonEnv.accounts).toHaveLength(1);
+    expect(jsonEnv.accounts[0]).toMatchObject({ type: 'investment', mask: '1234', currentBalance: 2720164.17 });
+    expect(jsonEnv.holdings).toHaveLength(2);
+    expect(jsonEnv.holdings.find((h) => h.securityExternalId === 'sec:VTI')).toMatchObject({
+      quantity: 5000,
+      institutionValue: 1400000,
+      costBasis: 900000,
+    });
+    expect(jsonEnv.holdings.find((h) => h.securityExternalId === 'sec:VXUS')?.institutionValue).toBe(1320164.17);
+
+    // Also verify Vanguard HTML table with "Symbol / Name" + "Current balance" headers
+    const tableEnv = executeSessionCapture(
+      {
+        provider: 'extension',
+        pageUrl: 'https://holdings.web.vanguard.com/',
+        tables: [
+          {
+            accountMaskHint: '5678',
+            accountNameHint: 'Roth IRA Brokerage - 5678',
+            headers: ['Symbol / Name', 'Shares', 'Share price', 'Current balance', 'Cost basis'],
+            rows: [
+              ['VFIAX Vanguard 500 Index Fund Admiral', '150.25', '$510.00', '$76,627.50', '$52,000.00'],
+              ['VMFXX Vanguard Federal Money Market', '5,000.00', '$1.00', '$5,000.00', '$5,000.00'],
+            ],
+          },
+        ],
+      },
+      vanguardRecipe,
+    );
+    expect(tableEnv.holdings).toHaveLength(2);
+    expect(tableEnv.securities.map((s) => s.tickerSymbol).sort()).toEqual(['VFIAX', 'VMFXX']);
+  });
 });
 
 describe('@meld/connect — FinanceKit & Direct Personal API Connectors', () => {

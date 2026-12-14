@@ -76,6 +76,137 @@ function readDotPath(obj: unknown, path: string): unknown {
   return cur;
 }
 
+type ExtractedArrayItem = {
+  item: Record<string, unknown>;
+  parent: Record<string, unknown> | null;
+};
+
+/**
+ * Traverses both flat paths (`holdings`, `data.positions`) AND nested array-of-parents paths
+ * (`accounts[].holdings`, `data.portfolios[].positions`), carrying each item's enclosing parent
+ * object so child holdings/trades link automatically to their owning brokerage account.
+ */
+function readItemsAlongPath(root: unknown, itemsPath: string): ExtractedArrayItem[] {
+  if (!itemsPath) {
+    if (!Array.isArray(root)) return [];
+    return root
+      .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x))
+      .map((item) => ({ item, parent: null }));
+  }
+
+  const segments = itemsPath.split('.').filter(Boolean);
+  const out: ExtractedArrayItem[] = [];
+
+  const walk = (node: unknown, idx: number, parent: Record<string, unknown> | null) => {
+    if (node === null || node === undefined || typeof node !== 'object') return;
+    if (idx === segments.length) {
+      if (Array.isArray(node)) {
+        for (const el of node) {
+          if (el && typeof el === 'object' && !Array.isArray(el)) {
+            out.push({ item: el as Record<string, unknown>, parent });
+          }
+        }
+      }
+      return;
+    }
+
+    const seg = segments[idx]!;
+    if (seg.endsWith('[]')) {
+      const key = seg.slice(0, -2);
+      const arr = key ? (node as Record<string, unknown>)[key] : node;
+      if (!Array.isArray(arr)) return;
+      for (const el of arr) {
+        if (el && typeof el === 'object' && !Array.isArray(el)) {
+          walk(el, idx + 1, el as Record<string, unknown>);
+        }
+      }
+      return;
+    }
+
+    walk((node as Record<string, unknown>)[seg], idx + 1, parent);
+  };
+
+  walk(root, 0, null);
+  return out;
+}
+
+function extractParentAccountHint(parent: Record<string, unknown> | null): {
+  rawId: string | null;
+  name: string | null;
+  mask: string | null;
+} {
+  if (!parent) return { rawId: null, name: null, mask: null };
+  const idKeys = ['accountId', 'acctId', 'accountNumber', 'id', 'accountKey', 'accountUid', 'adxAccountId'];
+  const nameKeys = ['nickname', 'accountName', 'accountDisplayName', 'displayName', 'name', 'accountTitle', 'registrationName'];
+  const maskKeys = ['mask', 'last4', 'lastFour', 'accountNumberDisplay', 'displayAccountNumber', 'accountNumber'];
+
+  let rawId: string | null = null;
+  for (const k of idKeys) {
+    const v = parent[k];
+    if (typeof v === 'string' || typeof v === 'number') {
+      const s = String(v).trim();
+      if (s) {
+        rawId = s;
+        break;
+      }
+    }
+  }
+  let name: string | null = null;
+  for (const k of nameKeys) {
+    const v = parent[k];
+    if (typeof v === 'string' && v.trim()) {
+      name = normalizeText(v);
+      break;
+    }
+  }
+  let mask: string | null = null;
+  for (const k of maskKeys) {
+    const v = parent[k];
+    if (typeof v === 'string' || typeof v === 'number') {
+      const m = extractMask(String(v));
+      if (m) {
+        mask = m;
+        break;
+      }
+    }
+  }
+  return { rawId, name, mask };
+}
+
+/**
+ * Splits combined brokerage symbol cells like `"VTI Vanguard Total Stock Market ETF"` or
+ * `"VFIAX - Vanguard 500 Index"` into a clean ticker and security name.
+ */
+function splitTickerAndName(rawSym: string, rawName: string): { symbol: string; name: string } {
+  const sym = rawSym.replace(/[*]+$/g, '').trim();
+  const name = normalizeText(rawName);
+  if (!sym) return { symbol: '', name };
+  const combo = sym.match(/^([A-Z]{1,6}(?:\.[A-Z])?)\s*(?:[-–—|:]\s*|\s+)(.{3,})$/);
+  if (combo) {
+    return { symbol: combo[1]!, name: name && name !== sym ? name : normalizeText(combo[2]!) };
+  }
+  return { symbol: sym, name: name || sym };
+}
+
+const TRANSACTION_ROW_NOISE_RE =
+  /(?:^\s*\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b|\b\d{1,2}\/\d{1,2}\/\d{4}\b|\b(?:DES|INDN|CO\s+ID|PPD\s+ID|WEB\s+ID|ORIG\s+CO)\s*:|\bID:[xX*0-9]+|#\s*[xX*]{3,}\d{3,4}|\b(?:WITHDRWL|ATM\s+\d{1,2}\/\d{1,2}|POS\s+DEBIT|ACH\s+DEBIT|ACH\s+CREDIT|DIRECT\s+DEP|RECURRING\s+DEBIT|CHECK\s+#\d+)\b)/i;
+
+const DEBIT_CHECKCARD_RE = /\b(check\s*card|debit\s*card|atm\s*card)\b/i;
+
+/**
+ * Guards against scraping transaction table rows (e.g. `08/26/2026 PGANDE DES:WEB ONLINE ID:XXXXX2226`)
+ * or zero-balance linked debit-card tiles (e.g. `PLATINUM CHECKCARD - 8443 $0.00`) as accounts.
+ */
+export function isLikelyTransactionOrGhostAccount(name: string, balance?: number | null): boolean {
+  const clean = normalizeText(name);
+  if (!clean || clean.length > 120) return true;
+  if (TRANSACTION_ROW_NOISE_RE.test(clean)) return true;
+  if (DEBIT_CHECKCARD_RE.test(clean) && (balance === null || balance === undefined || Math.abs(balance) < 0.01)) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Unwraps both flat money scalars (`1234.56`, `"$1,234.56"`) and nested enterprise money objects
  * (`{ amount: 1234.56, currencyCode: "USD" }`, `{ value: "-42.10" }`, `{ formattedAmount: "$42.10" }`).
@@ -101,6 +232,8 @@ function extractMaskFromLabel(text: string): string | null {
 
 function inferAccountTypeFromLabel(label: string, fallback: CanonicalAccountType): { type: CanonicalAccountType; subtype: string } {
   const s = label.toLowerCase();
+  // Debit / ATM / Checkcards (e.g. "PLATINUM CHECKCARD - 8443") are depository checking cards, NEVER credit cards!
+  if (DEBIT_CHECKCARD_RE.test(s)) return { type: 'depository', subtype: 'checking' };
   if (/(mortgage|home\s+loan)/.test(s)) return { type: 'mortgage', subtype: 'mortgage' };
   if (/(auto\s+loan|student\s+loan|personal\s+loan|\bloan\b)/.test(s)) return { type: 'loan', subtype: 'loan' };
   if (
@@ -176,6 +309,7 @@ export function executeSessionCapture(capture: SessionCaptureBundle, recipe: Ins
     const bal = parseCurrencyNumber(card.balance);
     if (bal === null) continue;
     const cleanName = normalizeText(card.name);
+    if (isLikelyTransactionOrGhostAccount(cleanName, bal)) continue;
     const mask = card.mask ? extractMask(card.mask) : extractMaskFromLabel(cleanName);
     const inferred = inferAccountTypeFromLabel(cleanName, card.type ?? recipe.defaultAccountType);
     const extId = deterministicId('vault_acct', recipe.id, mask ?? cleanName.toLowerCase());
@@ -245,16 +379,16 @@ export function executeSessionCapture(capture: SessionCaptureBundle, recipe: Ins
 
   for (const { json: netJson, tap } of pendingNetworkTaps) {
     {
-      const arr = readDotPath(netJson, tap.itemsPath);
-      if (!Array.isArray(arr)) continue;
+      const extractedItems = readItemsAlongPath(netJson, tap.itemsPath);
+      if (extractedItems.length === 0) continue;
 
       if (tap.entity === 'accounts') {
-        for (const item of arr) {
-          if (!item || typeof item !== 'object') continue;
+        for (const { item } of extractedItems) {
           const rawName = readDotPath(item, tap.fields.name ?? 'name');
           const rawBal = extractMoneyValue(readDotPath(item, tap.fields.currentBalance ?? 'balance'));
           if (!rawName || rawBal === null) continue;
           const nameStr = normalizeText(String(rawName));
+          if (isLikelyTransactionOrGhostAccount(nameStr, rawBal)) continue;
           const rawMask = tap.fields.mask ? String(readDotPath(item, tap.fields.mask) ?? '') : '';
           const mask = extractMask(rawMask) ?? extractMaskFromLabel(nameStr);
           const rawId = tap.fields.externalId ? readDotPath(item, tap.fields.externalId) : null;
@@ -305,8 +439,7 @@ export function executeSessionCapture(capture: SessionCaptureBundle, recipe: Ins
         }
       } else if (tap.entity === 'transactions') {
         const occ = new Map<string, number>();
-        for (const item of arr) {
-          if (!item || typeof item !== 'object') continue;
+        for (const { item, parent } of extractedItems) {
           const dt = normalizeDateString(String(readDotPath(item, tap.fields.date ?? 'date') ?? ''));
           const rawAmt = extractMoneyValue(readDotPath(item, tap.fields.amount ?? 'amount'));
           const rawDesc = readDotPath(item, tap.fields.name ?? 'description');
@@ -315,15 +448,19 @@ export function executeSessionCapture(capture: SessionCaptureBundle, recipe: Ins
           const signed = tap.amountPolarity === 'positive_outflow' ? rawAmt : -rawAmt;
           const amount = Math.round(signed * 100) / 100;
           const desc = normalizeText(String(rawDesc));
-          const rawAcctId = tap.fields.accountExternalId ? readDotPath(item, tap.fields.accountExternalId) : null;
+          const parentHint = extractParentAccountHint(parent);
+          const rawAcctId = (tap.fields.accountExternalId ? readDotPath(item, tap.fields.accountExternalId) : null) ?? parentHint.rawId;
           const acctExtId = rawAcctId
             ? `tap_acct:${recipe.id}:${String(rawAcctId)}`
             : ensureDefaultAccount().externalId;
           if (!accountsById.has(acctExtId)) {
-            const inferred = inferAccountTypeFromLabel(recipe.name, tap.defaultAccountType ?? recipe.defaultAccountType);
+            const acctLabel = parentHint.name ?? `${recipe.name} Account`;
+            const inferred = inferAccountTypeFromLabel(acctLabel, tap.defaultAccountType ?? recipe.defaultAccountType);
             accountsById.set(acctExtId, {
               externalId: acctExtId,
-              name: `${recipe.name} Account`,
+              name: acctLabel,
+              officialName: acctLabel,
+              mask: parentHint.mask,
               type: inferred.type,
               subtype: inferred.subtype,
               currentBalance: null,
@@ -360,16 +497,16 @@ export function executeSessionCapture(capture: SessionCaptureBundle, recipe: Ins
           });
         }
       } else if (tap.entity === 'holdings') {
-        const targetAcct = ensureDefaultAccount();
-        targetAcct.type = 'investment';
-        targetAcct.subtype = targetAcct.subtype === 'checking' ? 'brokerage' : targetAcct.subtype;
-        for (const item of arr) {
-          if (!item || typeof item !== 'object') continue;
-          const symRaw = tap.fields.symbol ? String(readDotPath(item, tap.fields.symbol) ?? '').trim() : '';
+        const fallbackAcct = ensureDefaultAccount();
+        fallbackAcct.type = 'investment';
+        fallbackAcct.subtype = fallbackAcct.subtype === 'checking' ? 'brokerage' : fallbackAcct.subtype;
+        for (const { item, parent } of extractedItems) {
+          const symRawField = tap.fields.symbol ? String(readDotPath(item, tap.fields.symbol) ?? '').trim() : '';
           const cusipRaw = tap.fields.cusip ? String(readDotPath(item, tap.fields.cusip) ?? '').trim() : '';
-          const secName = tap.fields.name
-            ? normalizeText(String(readDotPath(item, tap.fields.name) ?? symRaw))
-            : symRaw;
+          const secNameField = tap.fields.name
+            ? normalizeText(String(readDotPath(item, tap.fields.name) ?? symRawField))
+            : symRawField;
+          const { symbol: symRaw, name: secName } = splitTickerAndName(symRawField, secNameField);
           if (!symRaw && !secName && !cusipRaw) continue;
 
           const qty = tap.fields.quantity ? extractMoneyValue(readDotPath(item, tap.fields.quantity)) : null;
@@ -408,17 +545,26 @@ export function executeSessionCapture(capture: SessionCaptureBundle, recipe: Ins
               ? Math.round(vestedQuantity * price * 100) / 100
               : null;
 
-          const rawAcctId = tap.fields.accountExternalId ? readDotPath(item, tap.fields.accountExternalId) : null;
-          const acctExtId = rawAcctId ? `tap_acct:${recipe.id}:${String(rawAcctId)}` : targetAcct.externalId;
+          const parentHint = extractParentAccountHint(parent);
+          const rawAcctId = (tap.fields.accountExternalId ? readDotPath(item, tap.fields.accountExternalId) : null) ?? parentHint.rawId;
+          const acctExtId = rawAcctId ? `tap_acct:${recipe.id}:${String(rawAcctId)}` : fallbackAcct.externalId;
           if (!accountsById.has(acctExtId)) {
+            const acctLabel = parentHint.name ?? `${recipe.name} Investment`;
+            const inferred = inferAccountTypeFromLabel(acctLabel, 'investment');
             accountsById.set(acctExtId, {
               externalId: acctExtId,
-              name: `${recipe.name} Investment`,
+              name: acctLabel,
+              officialName: acctLabel,
+              mask: parentHint.mask,
               type: 'investment',
-              subtype: 'brokerage',
+              subtype: inferred.type === 'investment' ? inferred.subtype : 'brokerage',
               currentBalance: null,
               currency: 'USD',
             });
+          } else {
+            const existing = accountsById.get(acctExtId)!;
+            existing.type = 'investment';
+            if (existing.subtype === 'checking') existing.subtype = 'brokerage';
           }
 
           const secKey = (resolvedMeta.tickerSymbol || cusipRaw || symRaw || deterministicId('sec', secName)).toUpperCase();
@@ -443,32 +589,37 @@ export function executeSessionCapture(capture: SessionCaptureBundle, recipe: Ins
           });
         }
       } else if (tap.entity === 'investment_transactions') {
-        const targetAcct = ensureDefaultAccount();
-        targetAcct.type = 'investment';
-        targetAcct.subtype = targetAcct.subtype === 'checking' ? 'brokerage' : targetAcct.subtype;
+        const fallbackAcct = ensureDefaultAccount();
+        fallbackAcct.type = 'investment';
+        fallbackAcct.subtype = fallbackAcct.subtype === 'checking' ? 'brokerage' : fallbackAcct.subtype;
         const occ = new Map<string, number>();
 
-        for (const item of arr) {
-          if (!item || typeof item !== 'object') continue;
+        for (const { item, parent } of extractedItems) {
           const dt = normalizeDateString(String(readDotPath(item, tap.fields.date ?? 'date') ?? ''));
           if (!dt) continue;
-          const symRaw = tap.fields.symbol ? String(readDotPath(item, tap.fields.symbol) ?? '').trim() : '';
+          const symRawField = tap.fields.symbol ? String(readDotPath(item, tap.fields.symbol) ?? '').trim() : '';
           const actionRaw = tap.fields.action ? String(readDotPath(item, tap.fields.action) ?? '').trim() : '';
-          const descRaw = tap.fields.name ? normalizeText(String(readDotPath(item, tap.fields.name) ?? '')) : '';
+          const descRawField = tap.fields.name ? normalizeText(String(readDotPath(item, tap.fields.name) ?? '')) : '';
+          const { symbol: symRaw, name: descRaw } = splitTickerAndName(symRawField, descRawField);
           const rawQty = tap.fields.quantity ? extractMoneyValue(readDotPath(item, tap.fields.quantity)) : null;
           const rawPrice = tap.fields.price ? extractMoneyValue(readDotPath(item, tap.fields.price)) : null;
           const rawAmt = tap.fields.amount ? extractMoneyValue(readDotPath(item, tap.fields.amount)) : null;
           const rawFees = tap.fields.fees ? extractMoneyValue(readDotPath(item, tap.fields.fees)) : null;
           if (rawQty === null && rawAmt === null) continue;
 
-          const rawAcctId = tap.fields.accountExternalId ? readDotPath(item, tap.fields.accountExternalId) : null;
-          const acctExtId = rawAcctId ? `tap_acct:${recipe.id}:${String(rawAcctId)}` : targetAcct.externalId;
+          const parentHint = extractParentAccountHint(parent);
+          const rawAcctId = (tap.fields.accountExternalId ? readDotPath(item, tap.fields.accountExternalId) : null) ?? parentHint.rawId;
+          const acctExtId = rawAcctId ? `tap_acct:${recipe.id}:${String(rawAcctId)}` : fallbackAcct.externalId;
           if (!accountsById.has(acctExtId)) {
+            const acctLabel = parentHint.name ?? `${recipe.name} Investment`;
+            const inferred = inferAccountTypeFromLabel(acctLabel, 'investment');
             accountsById.set(acctExtId, {
               externalId: acctExtId,
-              name: `${recipe.name} Investment`,
+              name: acctLabel,
+              officialName: acctLabel,
+              mask: parentHint.mask,
               type: 'investment',
-              subtype: 'brokerage',
+              subtype: inferred.type === 'investment' ? inferred.subtype : 'brokerage',
               currentBalance: null,
               currency: 'USD',
             });

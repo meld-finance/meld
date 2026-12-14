@@ -228,6 +228,7 @@ export const BrowserHandoffStatus = z.object({
   loginUrl: z.string().url(),
   handoffUrl: z.string().url(),
   progressNote: z.string().nullable(),
+  progressPercent: z.number().min(0).max(100).nullable().default(null),
   result: DirectSyncResult.nullable(),
   error: z.string().nullable(),
 });

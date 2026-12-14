@@ -3,6 +3,7 @@ import {
   claimSimpleFinSetupToken,
   classifyTransaction,
   exchangeSchwabToken,
+  isLikelyTransactionOrGhostAccount,
   parseCsv,
   parseFdxPayload,
   parseOfx,
@@ -256,11 +257,27 @@ export async function ingestSyncEnvelope(
       }
     }
 
-    // 1. Resolve or upsert Accounts (matching across channels on institution + mask + type when applicable)
-    const accountIdByExternalId = new Map<string, { id: string; type: (typeof envelope.accounts)[number]['type'] }>();
+    // 1. Auto-prune previously scraped transaction-row ghost accounts or $0 debit-card artifacts
+    // under this institution when re-syncing via Vault or Browser Companion.
     const isAlertOnlyChannel = envelope.provider === 'apple_pay' || envelope.provider === 'email_alert';
+    if (!isAlertOnlyChannel && institutionId && (envelope.provider === 'vault' || envelope.provider === 'extension')) {
+      const existingInstAccts = await tx
+        .select({ id: accounts.id, name: accounts.name, currentBalance: accounts.currentBalance })
+        .from(accounts)
+        .where(and(eq(accounts.institutionId, institutionId), eq(accounts.source, 'direct')));
+      const ghostIds = existingInstAccts
+        .filter((a) => isLikelyTransactionOrGhostAccount(a.name, a.currentBalance))
+        .map((a) => a.id);
+      if (ghostIds.length > 0) {
+        await tx.delete(accounts).where(inArray(accounts.id, ghostIds));
+      }
+    }
+
+    // Resolve or upsert Accounts (matching across channels on institution + mask + type when applicable)
+    const accountIdByExternalId = new Map<string, { id: string; type: (typeof envelope.accounts)[number]['type'] }>();
 
     for (const incomingAcct of envelope.accounts) {
+      if (isLikelyTransactionOrGhostAccount(incomingAcct.name, incomingAcct.currentBalance)) continue;
       let existingAcct = await tx.query.accounts.findFirst({
         where: eq(accounts.externalId, incomingAcct.externalId),
       });

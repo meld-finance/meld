@@ -1,21 +1,50 @@
 /**
  * Ephemeral MAIN-world passive JSON network tap registered ONLY on the target institution's
- * HTTPS domain while an active Meld Browser Handoff sync is in progress, and unregistered as soon
+ * HTTPS domains while an active Meld Browser Handoff sync is in progress, and unregistered as soon
  * as the sync completes or is cancelled.
  *
- * Never mutates request payloads, credentials, headers, or responses, and never touches DOM inputs
- * or password-manager autofill overlays.
+ * GraphQL-safe: captures `operationName` + lightweight payload signature so multiple `POST /graphql`
+ * calls (e.g. `GetAccounts`, `GetHoldings`, `GetActivity`, `GetCostBasis`) never overwrite each other.
+ * Never mutates request payloads, credentials, headers, or responses, and never touches DOM inputs.
  */
 (function () {
   if (window.__meldNetTapInstalled) return;
   window.__meldNetTapInstalled = true;
 
-  const MAX_BUFFER = 100;
-  const MAX_BODY_CHARS = 2_500_000;
+  const MAX_BUFFER = 200;
+  const MAX_BODY_CHARS = 3_500_000;
   const SAFE_HEADER_RE =
     /^(accept|accept-language|x-csrf-token|x-xsrf-token|csrf-token|authorization|x-requested-with|x-app-.*|x-client-.*)$/i;
 
   const earlyBuffer = [];
+
+  function hashShort(str) {
+    let h = 2166136261;
+    const len = Math.min(str.length, 4000);
+    for (let i = 0; i < len; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(36);
+  }
+
+  function extractOperationTag(body) {
+    if (!body || typeof body !== 'string' || body.length > 64_000) return '';
+    try {
+      const parsed = JSON.parse(body);
+      if (parsed && typeof parsed === 'object') {
+        if (typeof parsed.operationName === 'string' && parsed.operationName) {
+          return parsed.operationName.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+        }
+        if (Array.isArray(parsed) && parsed[0] && typeof parsed[0].operationName === 'string') {
+          return parsed[0].operationName.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+        }
+      }
+    } catch {
+      // Non-JSON body
+    }
+    return '';
+  }
 
   function emitCapture(entry) {
     if (earlyBuffer.length < MAX_BUFFER) {
@@ -63,7 +92,22 @@
     return out;
   }
 
-  function tryEmitJsonText(rawUrl, text, reqHeaders) {
+  function buildDistinctUrl(rawUrl, method, opTag, bodyText) {
+    let absUrl;
+    try {
+      absUrl = new URL(rawUrl || location.href, location.href).toString();
+    } catch {
+      absUrl = location.href;
+    }
+    const isMutatingOrGraphql =
+      String(method || 'GET').toUpperCase() === 'POST' || /graphql|gql|rpc|query/i.test(absUrl);
+    if (!isMutatingOrGraphql) return absUrl;
+    const baseNoHash = absUrl.split('#')[0];
+    const sig = hashShort(`${opTag}:${bodyText.slice(0, 600)}:${bodyText.length}`);
+    return `${baseNoHash}#${opTag || 'post'}_${sig}`;
+  }
+
+  function tryEmitJsonText(rawUrl, text, reqHeaders, method, opTag) {
     if (!text || text.length < 16 || text.length > MAX_BODY_CHARS) return;
     const trimmed = text.trim();
     const cleaned = trimmed.replace(/^\)\]\}',?\s*/, '');
@@ -71,8 +115,8 @@
     try {
       const json = JSON.parse(cleaned);
       if (json && typeof json === 'object') {
-        const absUrl = new URL(rawUrl || location.href, location.href).toString();
-        emitCapture({ url: absUrl, json, reqHeaders: reqHeaders || {} });
+        const distinctUrl = buildDistinctUrl(rawUrl, method, opTag, cleaned);
+        emitCapture({ url: distinctUrl, json, reqHeaders: reqHeaders || {} });
       }
     } catch {
       // Ignore non-JSON bodies
@@ -89,6 +133,7 @@
         const method =
           (initArg && initArg.method) ||
           (typeof Request !== 'undefined' && reqArg instanceof Request ? reqArg.method : 'GET');
+        const opTag = initArg && typeof initArg.body === 'string' ? extractOperationTag(initArg.body) : '';
         const rawUrl =
           typeof reqArg === 'string'
             ? reqArg
@@ -96,7 +141,7 @@
               ? reqArg.url
               : response.url || location.href;
         const ct = (response.headers && response.headers.get('content-type')) || '';
-        if (/json|javascript|text\/plain/i.test(ct)) {
+        if (/json|javascript|text\/plain/i.test(ct) || !ct) {
           const reqHeaders =
             String(method || 'GET').toUpperCase() === 'GET'
               ? extractSafeHeaders(
@@ -108,7 +153,7 @@
           void (async () => {
             try {
               const text = await clone.text();
-              tryEmitJsonText(rawUrl, text, reqHeaders);
+              tryEmitJsonText(rawUrl, text, reqHeaders, method, opTag);
             } catch {
               // Ignore body clone failures
             }
@@ -131,6 +176,7 @@
         this.__meldMethod = String(method || 'GET').toUpperCase();
         this.__meldUrl = String(url || '');
         this.__meldHeaders = {};
+        this.__meldOpTag = '';
       } catch {
         // Ignore
       }
@@ -148,19 +194,32 @@
       return origSetHeader.call(this, name, value);
     };
 
-    XMLHttpRequest.prototype.send = function (...args) {
+    XMLHttpRequest.prototype.send = function (body, ...rest) {
       try {
+        if (typeof body === 'string') {
+          this.__meldOpTag = extractOperationTag(body);
+        }
         this.addEventListener('load', () => {
           try {
             const respType = this.responseType;
+            const reqHeaders = this.__meldMethod === 'GET' ? this.__meldHeaders : {};
             if (respType === '' || respType === 'text') {
-              const text = this.responseText;
-              const reqHeaders = this.__meldMethod === 'GET' ? this.__meldHeaders : {};
-              tryEmitJsonText(this.responseURL || this.__meldUrl, text, reqHeaders);
+              tryEmitJsonText(
+                this.responseURL || this.__meldUrl,
+                this.responseText,
+                reqHeaders,
+                this.__meldMethod,
+                this.__meldOpTag,
+              );
             } else if (respType === 'json' && this.response && typeof this.response === 'object') {
-              const absUrl = new URL(this.responseURL || this.__meldUrl || location.href, location.href).toString();
-              const reqHeaders = this.__meldMethod === 'GET' ? this.__meldHeaders : {};
-              emitCapture({ url: absUrl, json: this.response, reqHeaders });
+              const serialized = JSON.stringify(this.response);
+              const distinctUrl = buildDistinctUrl(
+                this.responseURL || this.__meldUrl || location.href,
+                this.__meldMethod,
+                this.__meldOpTag,
+                serialized,
+              );
+              emitCapture({ url: distinctUrl, json: this.response, reqHeaders });
             }
           } catch {
             // Ignore XHR inspect errors
@@ -169,7 +228,7 @@
       } catch {
         // Ignore
       }
-      return origSend.apply(this, args);
+      return origSend.call(this, body, ...rest);
     };
   }
 })();

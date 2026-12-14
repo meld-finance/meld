@@ -19,9 +19,9 @@ const STANDARD_TABLES: InstitutionRecipe['tables'] = [
   {
     entity: 'holdings',
     columns: {
-      symbol: '^(?:symbol|ticker)$',
+      symbol: '(?:symbol|ticker|instrument)',
       quantity: '(?:quantity|shares|units)',
-      value: '(?:value|market\\s*value|current\\s*value)',
+      value: '(?:value|market\\s*value|current\\s*value|current\\s*balance|total\\s*balance|\\bbalance\\b)',
     },
     amountPolarity: 'auto',
   },
@@ -85,7 +85,7 @@ export const INSTITUTION_RECIPES: InstitutionRecipe[] = [
   {
     id: 'bank-of-america',
     name: 'Bank of America',
-    domains: ['bankofamerica.com'],
+    domains: ['bankofamerica.com', 'ml.com'],
     loginUrl: 'https://www.bankofamerica.com/',
     defaultAccountType: 'depository',
     exports: STANDARD_EXPORTS,
@@ -138,6 +138,10 @@ export const INSTITUTION_RECIPES: InstitutionRecipe[] = [
     domains: ['fidelity.com', 'netbenefits.com'],
     loginUrl: 'https://digital.fidelity.com/prgw/digital/login/full-page',
     defaultAccountType: 'investment',
+    autopilotRoutes: [
+      { url: 'https://digital.fidelity.com/ftgw/digital/portfolio/positions', label: 'Holdings & Positions', kind: 'holdings' },
+      { url: 'https://digital.fidelity.com/ftgw/digital/portfolio/activity', label: 'Investment Activity', kind: 'activity' },
+    ],
     exports: STANDARD_EXPORTS,
     networkTaps: [],
     tables: STANDARD_TABLES,
@@ -148,6 +152,10 @@ export const INSTITUTION_RECIPES: InstitutionRecipe[] = [
     domains: ['schwab.com'],
     loginUrl: 'https://client.schwab.com/Areas/Access/Login',
     defaultAccountType: 'investment',
+    autopilotRoutes: [
+      { url: 'https://client.schwab.com/app/accounts/positions/#/', label: 'Holdings & Positions', kind: 'holdings' },
+      { url: 'https://client.schwab.com/app/accounts/history/#/', label: 'Transaction History', kind: 'activity' },
+    ],
     exports: STANDARD_EXPORTS,
     networkTaps: [],
     tables: STANDARD_TABLES,
@@ -158,6 +166,11 @@ export const INSTITUTION_RECIPES: InstitutionRecipe[] = [
     domains: ['vanguard.com'],
     loginUrl: 'https://logon.vanguard.com/logon',
     defaultAccountType: 'investment',
+    autopilotRoutes: [
+      { url: 'https://holdings.web.vanguard.com/', label: 'Holdings & Positions', kind: 'holdings' },
+      { url: 'https://activity.web.vanguard.com/', label: 'Transaction History', kind: 'activity' },
+      { url: 'https://costbasis.web.vanguard.com/', label: 'Cost Basis & Gains', kind: 'cost_basis' },
+    ],
     exports: STANDARD_EXPORTS,
     networkTaps: [],
     tables: STANDARD_TABLES,
@@ -248,6 +261,10 @@ export const INSTITUTION_RECIPES: InstitutionRecipe[] = [
     domains: ['etrade.com'],
     loginUrl: 'https://us.etrade.com/e/t/user/login',
     defaultAccountType: 'investment',
+    autopilotRoutes: [
+      { url: 'https://us.etrade.com/etx/pxy/portfolios/positions', label: 'Holdings & Positions', kind: 'holdings' },
+      { url: 'https://us.etrade.com/etx/pxy/portfolios/transactions', label: 'Transaction History', kind: 'activity' },
+    ],
     exports: STANDARD_EXPORTS,
     networkTaps: [],
     tables: STANDARD_TABLES,

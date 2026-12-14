@@ -44,12 +44,21 @@ export const TableExtractorSpec = z.object({
 });
 export type TableExtractorSpec = z.infer<typeof TableExtractorSpec>;
 
+export const AutopilotRouteSpec = z.object({
+  url: z.string().url(),
+  label: z.string().min(1),
+  kind: z.enum(['accounts', 'holdings', 'activity', 'cost_basis']).optional(),
+});
+export type AutopilotRouteSpec = z.infer<typeof AutopilotRouteSpec>;
+
 export const InstitutionRecipe = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   domains: z.array(z.string().min(1)),
   loginUrl: z.string().url(),
   defaultAccountType: CanonicalAccountType.default('depository'),
+  /** Curated post-login deep links (e.g. Holdings, Activity, Cost Basis) visited by Autopilot. */
+  autopilotRoutes: z.array(AutopilotRouteSpec).optional(),
   /** Tier 1: Structured export capture */
   exports: z.array(ExportTriggerSpec).default([]),
   /** Tier 2: Internal SPA JSON response taps */

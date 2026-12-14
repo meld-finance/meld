@@ -1,12 +1,17 @@
 /**
- * Isolated-world Autopilot content script injected ONLY on the target institution's HTTPS domain
+ * Isolated-world Autopilot content script injected ONLY on the target institution's HTTPS domains
  * during an active Meld Browser Handoff session.
  *
- * - Leaves all `<input>` fields, focus, keyboard events, and extension popups 100% untouched so
- *   Bitwarden, RoboForm, 1Password, Chrome Passwords, and Passkeys autofill natively.
- * - Renders a compact Shadow-DOM progress pill in the bottom-right corner on the primary tab.
- * - Automatically gathers accounts, 24-month transaction history, multi-account sub-routes, and
- *   investment holdings/trades once sign-in finishes, then saves straight to local Meld.
+ * Key guarantees:
+ *  - Leaves all `<input>` fields, focus, keyboard events, and extension popups 100% untouched so
+ *    Bitwarden, RoboForm, 1Password, Chrome Passwords, and Passkeys autofill natively.
+ *  - Pierces open Shadow DOM roots (`el.shadowRoot`) used by Vanguard (`tds-*`), Chase (`mds-*`),
+ *    and Capital One Web Components so tables, links, and holdings are never missed.
+ *  - Strict account-card hygiene: NEVER scrapes `<tr>` transaction table rows, ACH/ATM memos, or
+ *    `$0.00` debit/checkcard tiles as bank accounts.
+ *  - Supports multi-subdomain institution routing (e.g. `dashboard.web.vanguard.com` ->
+ *    `holdings.web.vanguard.com` -> `activity.web.vanguard.com` -> `costbasis.web.vanguard.com`).
+ *  - Displays a determinate progress bar with step-by-step status and live counters mirrored to Meld.
  */
 (function () {
   if (window.__meldBankAutopilotLoaded) return;
@@ -28,34 +33,110 @@
     return !st || (st.visibility !== 'hidden' && st.display !== 'none');
   };
 
-  const MASK_RE = /(?:[*•xX.…]{2,}|\(\s*[.…*•xX-]{2,}|ending\s+in\s+|[A-Za-z)]\s+[-–—]\s*)(\d{4})\b/i;
+  /**
+   * Pierces open Shadow DOM trees (Vanguard `tds-*`, Chase `mds-*`, etc.) up to depth 6.
+   */
+  function queryAllDeep(root, selector, maxDepth = 6) {
+    const results = [];
+    const seen = new Set();
+    const visit = (node, depth) => {
+      if (!node || depth > maxDepth) return;
+      if (typeof node.querySelectorAll === 'function') {
+        try {
+          const matched = node.querySelectorAll(selector);
+          for (const el of matched) {
+            if (!seen.has(el)) {
+              seen.add(el);
+              results.push(el);
+            }
+          }
+          const all = node.querySelectorAll('*');
+          for (const el of all) {
+            if (el.shadowRoot && el.id !== 'meld-companion-pill-host') {
+              visit(el.shadowRoot, depth + 1);
+            }
+          }
+        } catch {
+          // Ignore invalid selector or detached root
+        }
+      }
+    };
+    visit(root, 0);
+    return results;
+  }
+
+  function isInsideTableElement(el) {
+    let cur = el;
+    for (let depth = 0; cur && depth < 12; depth++) {
+      const tag = cur.tagName ? cur.tagName.toUpperCase() : '';
+      const role = typeof cur.getAttribute === 'function' ? cur.getAttribute('role') : null;
+      if (tag === 'TABLE' || tag === 'TBODY' || tag === 'TR' || tag === 'TD' || role === 'table' || role === 'grid' || role === 'row') {
+        return true;
+      }
+      cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+    }
+    return false;
+  }
+
+  const MASK_RE = /(?:[*•.…]{2,}|\(\s*[.…*•-]{2,}|ending\s+in\s+|[A-Za-z)]\s+[-–—]\s*|(?<![A-Za-z0-9:#])[xX]{2,4})(\d{4})\b/i;
+  const TXN_NOISE_RE =
+    /(?:^\s*\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b|\b\d{1,2}\/\d{1,2}\/\d{4}\b|\b(?:DES|INDN|CO\s+ID|PPD\s+ID|WEB\s+ID|ORIG\s+CO)\s*:|\bID:[xX*0-9]+|#\s*[xX*]{3,}\d{3,4}|\b(?:WITHDRWL|ATM\s+\d{1,2}\/\d{1,2}|POS\s+DEBIT|ACH\s+DEBIT|ACH\s+CREDIT|DIRECT\s+DEP|RECURRING\s+DEBIT|CHECK\s+#\d+)\b)/i;
+  const DEBIT_CHECKCARD_RE = /\b(check\s*card|debit\s*card|atm\s*card)\b/i;
   const AUTH_PATH_RE = /\/(login|signin|sign-in|logon|authenticate|mfa|otp|two-factor|2fa|challenge|verify)(\/|$|\?)/i;
   const FORBIDDEN_ROUTE_RE =
-    /\b(logout|log-out|signout|sign-out|transfer|zelle|wire|billpay|bill-pay|pay-bill|send-money|trade|buy|sell|apply|open-account|close-account|delete|cancel|profile|settings|security|password|alerts|messages|enroll)\b/i;
+    /\b(logout|log-out|signout|sign-out|transfer|zelle|wire|billpay|bill-pay|pay-bill|send-money|trade|buy|sell|apply|open-account|close-account|delete|cancel|profile|settings|security|password|alerts|messages|enroll|help|support|contact|privacy|legal|terms|disclosures|careers)\b/i;
   const ACCOUNT_ROUTE_RE =
-    /\b(account|checking|savings|credit|card|mortgage|loan|portfolio|positions?|holdings?|investments?|brokerage|retirement|401k|ira|activity|transactions?|history|statements?)\b/i;
+    /\b(account|checking|savings|credit|card|mortgage|loan|portfolio|positions?|holdings?|investments?|brokerage|retirement|401k|ira|activity|transactions?|history|cost-?basis|balances?|statements?)\b/i;
   const FINANCIAL_JSON_HINT_RE =
-    /"(accounts?|transactions?|balances?|currentBalance|availableBalance|ledgerBalance|positions?|holdings?|postedDate|transactionDate|cusip|ticker|symbol)"/i;
+    /"(accounts?|transactions?|balances?|currentBalance|availableBalance|ledgerBalance|positions?|holdings?|holdingList|positionList|investmentHoldings|portfolios?|marketValue|totalMarketValue|currentMarketValue|totalValue|currentValue|shares|shareQuantity|sharePrice|nav|fundName|shortName|longName|costBasis|unrealizedGain|postedDate|transactionDate|accountNumber|acctId|securityId|fundId|cusip|ticker|symbol)"/i;
+  const HOLDINGS_JSON_HINT_RE =
+    /"(positions?|holdings?|holdingList|positionList|investmentHoldings|marketValue|totalMarketValue|shares|shareQuantity|sharePrice|cusip|ticker|tickerSymbol|costBasis|unrealizedGain|fundName)"/i;
 
   const localNetworkMap = new Map();
   const observedGetRequests = new Map();
 
   function looksFinancialJson(json) {
     try {
-      const sample = JSON.stringify(json).slice(0, 6000);
+      const sample = JSON.stringify(json).slice(0, 12000);
       return FINANCIAL_JSON_HINT_RE.test(sample);
     } catch {
       return false;
     }
   }
 
+  function looksHoldingsJson(json) {
+    try {
+      const sample = JSON.stringify(json).slice(0, 12000);
+      return HOLDINGS_JSON_HINT_RE.test(sample);
+    } catch {
+      return false;
+    }
+  }
+
+  function isAllowedInstitutionHost(hostname, recipeDomains) {
+    const h = String(hostname || '').toLowerCase();
+    if (!h) return false;
+    const curHost = location.hostname.toLowerCase();
+    if (h === curHost) return true;
+    const curParts = curHost.split('.');
+    const curApex = curParts.length >= 2 ? curParts.slice(-2).join('.') : curHost;
+    if (h === curApex || h.endsWith(`.${curApex}`)) return true;
+    if (Array.isArray(recipeDomains)) {
+      for (const raw of recipeDomains) {
+        const d = String(raw || '').toLowerCase().replace(/^www\./, '');
+        if (d && (h === d || h.endsWith(`.${d}`))) return true;
+      }
+    }
+    return false;
+  }
+
   window.addEventListener('__meld_net_json__', (ev) => {
     const detail = ev && ev.detail;
     if (!detail || !detail.url || !detail.json) return;
-    if (detail.reqHeaders && typeof detail.reqHeaders === 'object') {
-      observedGetRequests.set(detail.url, detail.reqHeaders);
+    if (detail.reqHeaders && typeof detail.reqHeaders === 'object' && Object.keys(detail.reqHeaders).length > 0) {
+      observedGetRequests.set(detail.url.split('#')[0], detail.reqHeaders);
     }
-    if (localNetworkMap.size < 180 && looksFinancialJson(detail.json)) {
+    if (localNetworkMap.size < 220 && looksFinancialJson(detail.json)) {
       localNetworkMap.set(detail.url, { url: detail.url, json: detail.json });
     }
   });
@@ -63,11 +144,11 @@
   // Request any early JSON responses captured between document_start and document_idle
   window.dispatchEvent(new CustomEvent('__meld_request_net_flush__'));
 
-  function buildTwoYearUrlsFromObserved(rawUrl) {
+  function buildTwoYearUrlsFromObserved(rawUrl, recipeDomains) {
     const urls = [];
     try {
       const u = new URL(rawUrl);
-      if (u.origin !== location.origin) return urls;
+      if (!isAllowedInstitutionHost(u.hostname, recipeDomains)) return urls;
       const now = new Date();
       const twoYearsAgo = new Date(now.getTime() - 730 * 24 * 60 * 60 * 1000);
       const isoEnd = now.toISOString().slice(0, 10);
@@ -107,7 +188,7 @@
     return urls;
   }
 
-  function extractNextCursorUrl(baseUrl, json) {
+  function extractNextCursorUrl(baseUrl, json, recipeDomains) {
     if (!json || typeof json !== 'object') return null;
     const candidates = [
       json.nextPageUrl,
@@ -122,7 +203,7 @@
       if (typeof c === 'string' && c.length > 1) {
         try {
           const resolved = new URL(c, baseUrl);
-          if (resolved.origin === location.origin) return resolved.toString();
+          if (isAllowedInstitutionHost(resolved.hostname, recipeDomains)) return resolved.toString();
         } catch {
           // Ignore invalid cursor URL
         }
@@ -131,16 +212,16 @@
     return null;
   }
 
-  async function replayTwoYearApiRequests() {
+  async function replayTwoYearApiRequests(recipeDomains) {
     const visited = new Set(localNetworkMap.keys());
     const entries = [...observedGetRequests.entries()].slice(0, 12);
     let fetched = 0;
 
     for (const [obsUrl, headers] of entries) {
-      const queue = [...buildTwoYearUrlsFromObserved(obsUrl)];
+      const queue = [...buildTwoYearUrlsFromObserved(obsUrl, recipeDomains)];
       const existing = localNetworkMap.get(obsUrl);
       if (existing) {
-        const next = extractNextCursorUrl(obsUrl, existing.json);
+        const next = extractNextCursorUrl(obsUrl, existing.json, recipeDomains);
         if (next) queue.push(next);
       }
 
@@ -162,7 +243,7 @@
           if (looksFinancialJson(json)) {
             localNetworkMap.set(targetUrl, { url: targetUrl, json });
             fetched++;
-            const nextCursor = extractNextCursorUrl(targetUrl, json);
+            const nextCursor = extractNextCursorUrl(targetUrl, json, recipeDomains);
             if (nextCursor && !visited.has(nextCursor)) queue.push(nextCursor);
           }
         } catch {
@@ -172,15 +253,26 @@
     }
   }
 
-  async function inspectDomSnapshot(options = { autoPaginate: false, fetchExportLinks: false }) {
-    const pwInputs = Array.from(document.querySelectorAll('input[type="password"]')).filter(isVisible);
+  function parseSimpleDollar(str) {
+    const m = String(str || '').match(/([+-])?\s*\$\s*([0-9,]+\.\d{2})/);
+    if (!m) return null;
+    const n = Number(m[2].replace(/,/g, ''));
+    if (!Number.isFinite(n)) return null;
+    return m[1] === '-' ? -n : n;
+  }
+
+  async function inspectDomSnapshot(options = { autoPaginate: false, fetchExportLinks: false, recipeDomains: [] }) {
+    const recipeDomains = options.recipeDomains || [];
+    const pwInputs = queryAllDeep(document, 'input[type="password"]').filter(isVisible);
+
     let accountMaskHint = null;
     let accountNameHint = null;
     const headings = [
-      ...Array.from(document.querySelectorAll('h1, h2, [aria-current="page"]')).map((el) => clean(el.textContent)),
+      ...queryAllDeep(document, 'h1, h2, [aria-current="page"]').map((el) => clean(el.textContent)),
       clean(document.title),
     ];
     for (const h of headings) {
+      if (TXN_NOISE_RE.test(h)) continue;
       const m = h.match(MASK_RE);
       if (m) {
         accountMaskHint = m[1];
@@ -190,7 +282,7 @@
     }
 
     if (options.autoPaginate && typeof Event === 'function') {
-      const selects = Array.from(document.querySelectorAll('select')).filter(isVisible);
+      const selects = queryAllDeep(document, 'select').filter(isVisible);
       for (const sel of selects) {
         const opts = Array.from(sel.options || []);
         const target =
@@ -211,35 +303,51 @@
     const forbiddenBtn = /\b(logout|sign\s*out|transfer|pay|zelle|wire|trade|buy|sell|submit|apply|open|close|delete|cancel)\b/i;
 
     for (let page = 0; page < maxPages; page++) {
-      const tableNodes = Array.from(document.querySelectorAll('table, [role="table"], [role="grid"]')).slice(0, 14);
+      const tableNodes = queryAllDeep(document, 'table, [role="table"], [role="grid"]').slice(0, 18);
       for (const tbl of tableNodes) {
-        const headerCells = Array.from(tbl.querySelectorAll('thead th, thead td, [role="columnheader"]'));
+        const headerCells = queryAllDeep(tbl, 'thead th, thead td, [role="columnheader"]', 3);
         let headers = headerCells.map((c) => clean(c.textContent)).filter(Boolean);
-        const rowNodes = Array.from(tbl.querySelectorAll('tbody tr, tr, [role="row"]'));
+        const rowNodes = queryAllDeep(tbl, 'tbody tr, tr, [role="row"]', 3);
         const rows = [];
 
         for (let i = 0; i < rowNodes.length && rows.length < 1500; i++) {
           if (i > 0 && i % 75 === 0) await yieldFrame();
           const r = rowNodes[i];
           if (r.querySelector('th, [role="columnheader"]') && headers.length > 0) continue;
-          const cells = Array.from(r.querySelectorAll('td, [role="cell"], [role="gridcell"]')).map((c) =>
-            clean(c.textContent),
-          );
+          const cells = queryAllDeep(r, 'td, [role="cell"], [role="gridcell"]', 2).map((c) => clean(c.textContent));
           if (cells.length >= 2 && cells.some(Boolean)) {
             if (headers.length === 0) headers = cells;
             else rows.push(cells);
           }
         }
         if (headers.length >= 2 && rows.length >= 1) {
-          const sig = `${headers.join('|')}|${rows.length}|${(rows[0] || []).slice(0, 3).join('|')}|${(rows[rows.length - 1] || []).slice(0, 3).join('|')}`;
-          tablesByKey.set(sig, { headers, rows, accountMaskHint, accountNameHint });
+          // Check closest heading right above this table for multi-account holdings pages (e.g. Vanguard Brokerage vs Roth IRA)
+          let localMask = accountMaskHint;
+          let localName = accountNameHint;
+          let prev = tbl.previousElementSibling;
+          for (let step = 0; prev && step < 4; step++) {
+            const txt = clean(prev.textContent);
+            if (txt.length >= 4 && txt.length <= 120 && !TXN_NOISE_RE.test(txt)) {
+              const m = txt.match(MASK_RE);
+              if (m) {
+                localMask = m[1];
+                localName = txt.slice(0, 80);
+                break;
+              }
+              if (/(brokerage|ira|401\s*\(?k\)?|roth|checking|savings|trust|529|hsa)/i.test(txt)) {
+                localName = txt.slice(0, 80);
+                break;
+              }
+            }
+            prev = prev.previousElementSibling;
+          }
+          const sig = `${localName || ''}|${headers.join('|')}|${rows.length}|${(rows[0] || []).slice(0, 3).join('|')}|${(rows[rows.length - 1] || []).slice(0, 3).join('|')}`;
+          tablesByKey.set(sig, { headers, rows, accountMaskHint: localMask, accountNameHint: localName });
         }
       }
 
       if (page + 1 >= maxPages) break;
-      const controls = Array.from(
-        document.querySelectorAll('button, a[role="button"], [aria-label*="Next" i], a[rel="next"]'),
-      ).filter(isVisible);
+      const controls = queryAllDeep(document, 'button, a[role="button"], [aria-label*="Next" i], a[rel="next"]').filter(isVisible);
       const nextBtn = controls.find((btn) => {
         if (btn.disabled || btn.getAttribute('aria-disabled') === 'true') return false;
         const label = clean(`${btn.textContent || ''} ${btn.getAttribute('aria-label') || ''}`);
@@ -251,28 +359,40 @@
       await sleep(500);
     }
 
+    // Account balance summary cards — NEVER scrape inside `table`/`tr`/`[role="row"]` and NEVER scrape transaction rows or $0 checkcards!
     const accountCards = [];
     const seenMasks = new Set();
     const balGlobalRe = /[+-]?\$\s*[0-9,]+\.\d{2}/g;
-    const candidates = Array.from(
-      document.querySelectorAll('li, tr, article, section, [role="listitem"], [role="row"], [role="region"], div'),
-    )
-      .map((el) => ({ txt: clean(el.textContent) }))
-      .filter(({ txt }) => txt.length >= 8 && txt.length <= 260)
-      .sort((a, b) => a.txt.length - b.txt.length);
+    const rawCardNodes = queryAllDeep(document, 'li, article, section, [role="listitem"], [role="region"], div');
+    const candidates = [];
+    for (let i = 0; i < rawCardNodes.length; i++) {
+      if (i > 0 && i % 250 === 0) await yieldFrame();
+      const el = rawCardNodes[i];
+      if (el.id === 'meld-companion-pill-host') continue;
+      if (isInsideTableElement(el)) continue;
+      const txt = clean(el.textContent);
+      if (txt.length >= 8 && txt.length <= 180) {
+        candidates.push({ txt });
+      }
+    }
+    candidates.sort((a, b) => a.txt.length - b.txt.length);
 
     for (let i = 0; i < candidates.length && accountCards.length < 24; i++) {
       if (i > 0 && i % 100 === 0) await yieldFrame();
       const { txt } = candidates[i];
+      if (TXN_NOISE_RE.test(txt)) continue;
       const maskMatch = txt.match(MASK_RE);
       if (!maskMatch) continue;
       const balances = txt.match(balGlobalRe);
       if (!balances || balances.length === 0 || balances.length > 2) continue;
       const mask = maskMatch[1];
       if (seenMasks.has(mask)) continue;
-      seenMasks.add(mask);
       const firstBal = balances[0];
+      const parsedBal = parseSimpleDollar(firstBal);
       const rawTitle = clean(txt.split(firstBal)[0]).replace(/[-–—,:]+$/, '').trim();
+      if (!rawTitle || TXN_NOISE_RE.test(rawTitle)) continue;
+      if (DEBIT_CHECKCARD_RE.test(rawTitle) && (parsedBal === null || Math.abs(parsedBal) < 0.01)) continue;
+      seenMasks.add(mask);
       accountCards.push({
         name: rawTitle.slice(0, 80) || `Account ••${mask}`,
         mask,
@@ -301,11 +421,12 @@
       }
     }
 
+    // Discover same-institution links ACROSS SUBDOMAINS & SHADOW DOM (e.g. dashboard.web.vanguard.com -> holdings.web.vanguard.com)
     const candidateLinks = [];
     const seenUrls = new Set();
-    const anchors = Array.from(document.querySelectorAll('a[href]'));
+    const anchors = queryAllDeep(document, 'a[href]');
     for (const a of anchors) {
-      if (candidateLinks.length >= 12) break;
+      if (candidateLinks.length >= 16) break;
       const rawHref = a.getAttribute('href') || '';
       if (!rawHref || rawHref.startsWith('#') || rawHref.startsWith('javascript:')) continue;
       let resolved;
@@ -314,10 +435,11 @@
       } catch {
         continue;
       }
-      if (resolved.protocol !== 'https:' || resolved.origin !== location.origin) continue;
+      if (resolved.protocol !== 'https:') continue;
+      if (!isAllowedInstitutionHost(resolved.hostname, recipeDomains)) continue;
       if (resolved.toString() === location.href) continue;
       const label = clean(`${a.textContent || ''} ${a.getAttribute('aria-label') || ''}`);
-      const combined = `${resolved.pathname} ${resolved.search} ${label}`;
+      const combined = `${resolved.hostname} ${resolved.pathname} ${resolved.search} ${label}`;
       if (FORBIDDEN_ROUTE_RE.test(combined)) continue;
       if (MASK_RE.test(label) || ACCOUNT_ROUTE_RE.test(combined)) {
         const urlStr = resolved.toString();
@@ -342,7 +464,7 @@
         } catch {
           continue;
         }
-        if (resolved.origin !== location.origin) continue;
+        if (!isAllowedInstitutionHost(resolved.hostname, recipeDomains)) continue;
         const lower = (resolved.pathname + resolved.search).toLowerCase();
         const format = /\.qfx($|\?|&)/.test(lower)
           ? 'qfx'
@@ -373,6 +495,11 @@
     }
 
     const tables = [...tablesByKey.values()];
+    const network = [...localNetworkMap.values()];
+    const hasHoldingsTable = tables.some((t) =>
+      t.headers.some((h) => /(?:symbol|ticker|shares|quantity|market\s*value|current\s*balance|cost\s*basis)/i.test(h)),
+    );
+    const hasHoldingsJson = network.some((n) => looksHoldingsJson(n.json));
     const hasFinancialDom = accountCards.length > 0 || tables.length > 0;
     const isAuthScreen = pwInputs.length > 0 || (AUTH_PATH_RE.test(location.pathname) && !hasFinancialDom);
 
@@ -380,8 +507,9 @@
       pageUrl: location.href,
       pageTitle: document.title,
       isAuthScreen,
+      hasHoldingsSignal: hasHoldingsTable || hasHoldingsJson,
       exports,
-      network: [...localNetworkMap.values()],
+      network,
       tables,
       accountCards,
       liabilityCards,
@@ -392,27 +520,32 @@
   function createShadowPill(institutionName, handlers) {
     const host = document.createElement('div');
     host.id = 'meld-companion-pill-host';
-    host.style.cssText = 'all: initial; position: fixed; right: 18px; bottom: 18px; z-index: 2147483646; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;';
+    host.style.cssText =
+      'all: initial; position: fixed; right: 18px; bottom: 18px; z-index: 2147483646; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;';
     const shadow = host.attachShadow({ mode: 'closed' });
 
     const style = document.createElement('style');
     style.textContent = `
       * { box-sizing: border-box; }
       .pill {
-        width: 348px;
+        width: 372px;
         max-width: calc(100vw - 36px);
         background: #0f172a;
         color: #f8fafc;
         border: 1px solid #334155;
         border-radius: 14px;
-        padding: 13px 15px;
-        box-shadow: 0 16px 36px -8px rgba(2, 6, 23, 0.55), 0 4px 10px rgba(2, 6, 23, 0.35);
+        padding: 14px 16px;
+        box-shadow: 0 18px 40px -8px rgba(2, 6, 23, 0.58), 0 4px 12px rgba(2, 6, 23, 0.35);
         font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
         font-variant-numeric: tabular-nums;
       }
       .pill[data-phase="syncing"] {
         background: #0c1e3a;
         border-color: #2563eb;
+      }
+      .pill[data-phase="prompt"] {
+        background: #172554;
+        border-color: #3b82f6;
       }
       .pill[data-phase="done"] {
         background: #06281e;
@@ -462,15 +595,55 @@
         flex: 1;
         min-width: 0;
       }
+      .head-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+      }
       .headline {
         font-weight: 600;
         font-size: 13.5px;
         color: #f8fafc;
       }
+      .pct {
+        font-size: 12px;
+        font-weight: 600;
+        color: #7dd3fc;
+        flex-shrink: 0;
+      }
+      .pill[data-phase="done"] .pct {
+        color: #34d399;
+      }
       .subline {
         margin-top: 3px;
         font-size: 12px;
         color: #cbd5e1;
+      }
+      .progress-wrap {
+        margin-top: 10px;
+      }
+      .progress-track {
+        height: 6px;
+        width: 100%;
+        border-radius: 999px;
+        background: rgba(148, 163, 184, 0.22);
+        overflow: hidden;
+      }
+      .progress-fill {
+        height: 100%;
+        width: 0%;
+        border-radius: 999px;
+        background: #38bdf8;
+        transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1), background-color 200ms ease;
+      }
+      .pill[data-phase="done"] .progress-fill {
+        background: #10b981;
+      }
+      .counts {
+        margin-top: 7px;
+        font-size: 11.5px;
+        color: #94a3b8;
       }
       .actions {
         display: flex;
@@ -506,8 +679,8 @@
         background: #34d399;
         border-color: #34d399;
       }
-      button[hidden] {
-        display: none;
+      [hidden] {
+        display: none !important;
       }
     `;
 
@@ -527,16 +700,37 @@
     const copy = document.createElement('div');
     copy.className = 'copy';
 
+    const headRow = document.createElement('div');
+    headRow.className = 'head-row';
+
     const headline = document.createElement('div');
     headline.className = 'headline';
     headline.textContent = `Meld · Sign in to ${institutionName}`;
+
+    const pctEl = document.createElement('div');
+    pctEl.className = 'pct';
+    pctEl.hidden = true;
+
+    headRow.append(headline, pctEl);
 
     const subline = document.createElement('div');
     subline.className = 'subline';
     subline.textContent = 'Autofill with Bitwarden, RoboForm, 1Password, or Passkeys — sync starts automatically.';
 
-    copy.append(headline, subline);
+    copy.append(headRow, subline);
     top.append(badge, copy);
+
+    const progressWrap = document.createElement('div');
+    progressWrap.className = 'progress-wrap';
+    progressWrap.hidden = true;
+    const progressTrack = document.createElement('div');
+    progressTrack.className = 'progress-track';
+    const progressFill = document.createElement('div');
+    progressFill.className = 'progress-fill';
+    progressTrack.append(progressFill);
+    const countsEl = document.createElement('div');
+    countsEl.className = 'counts';
+    progressWrap.append(progressTrack, countsEl);
 
     const actions = document.createElement('div');
     actions.className = 'actions';
@@ -554,7 +748,7 @@
     importBtn.addEventListener('click', () => handlers.onImportNow());
 
     actions.append(cancelBtn, importBtn);
-    wrap.append(top, actions);
+    wrap.append(top, progressWrap, actions);
     shadow.append(style, wrap);
 
     const ICONS = {
@@ -573,15 +767,33 @@
     mount();
 
     return {
-      update({ phase, title, detail, showImport, hideActions }) {
+      update({ phase, title, detail, percent, countsText, showImport, hideActions }) {
         mount();
         wrap.setAttribute('data-phase', phase);
         headline.textContent = title;
         subline.textContent = detail;
+        if (typeof percent === 'number' && Number.isFinite(percent)) {
+          const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+          progressWrap.hidden = false;
+          pctEl.hidden = false;
+          pctEl.textContent = `${clamped}%`;
+          progressFill.style.width = `${clamped}%`;
+        } else {
+          progressWrap.hidden = true;
+          pctEl.hidden = true;
+        }
+        countsEl.textContent = countsText || '';
+        countsEl.hidden = !countsText;
         importBtn.hidden = !showImport;
         actions.style.display = hideActions ? 'none' : 'flex';
         badge.innerHTML =
-          phase === 'syncing' ? ICONS.spin : phase === 'done' ? ICONS.check : phase === 'error' ? ICONS.alert : ICONS.lock;
+          phase === 'syncing'
+            ? ICONS.spin
+            : phase === 'done'
+              ? ICONS.check
+              : phase === 'error'
+                ? ICONS.alert
+                : ICONS.lock;
       },
       destroy() {
         host.remove();
@@ -589,11 +801,11 @@
     };
   }
 
-  async function runWorkerCapture() {
-    // Allow SPA sub-route API requests to settle
-    await sleep(1700);
-    const snap = await inspectDomSnapshot({ autoPaginate: true, fetchExportLinks: true });
-    await replayTwoYearApiRequests();
+  async function runWorkerCapture(recipeDomains) {
+    // Allow SPA brokerage sub-routes (Holdings / Activity / Cost Basis) to finish rendering & GraphQL fetches
+    await sleep(2400);
+    const snap = await inspectDomSnapshot({ autoPaginate: true, fetchExportLinks: true, recipeDomains });
+    await replayTwoYearApiRequests(recipeDomains);
     snap.network = [...localNetworkMap.values()];
     try {
       await chrome.runtime.sendMessage({
@@ -605,6 +817,52 @@
     }
   }
 
+  function prioritizeRoutes(seedRoutes, discoveredLinks, isInvestment) {
+    const out = [];
+    const seen = new Set();
+    const pushIfNew = (url, label) => {
+      if (!url || !url.startsWith('https://')) return;
+      const key = url.split('#')[0];
+      if (seen.has(key) || key === location.href.split('#')[0]) return;
+      seen.add(key);
+      out.push({ url, label });
+    };
+
+    for (const s of seedRoutes || []) {
+      pushIfNew(s.url, s.label);
+    }
+
+    const sortedLinks = [...(discoveredLinks || [])].sort((a, b) => {
+      const score = (item) => {
+        const txt = `${item.url} ${item.label}`.toLowerCase();
+        if (isInvestment) {
+          if (/(holding|position|balances.*holding)/.test(txt)) return 0;
+          if (/(activity|transaction|history|dividend)/.test(txt)) return 1;
+          if (/(cost-?basis|gain|performance)/.test(txt)) return 2;
+        } else {
+          if (/(activity|transaction|checking|savings|credit|card)/.test(txt)) return 0;
+        }
+        return 3;
+      };
+      return score(a) - score(b);
+    });
+
+    for (const link of sortedLinks) {
+      pushIfNew(link.url, link.label);
+    }
+    return out.slice(0, 8);
+  }
+
+  function formatBundleCounts(stats) {
+    if (!stats) return '';
+    const parts = [];
+    if (stats.accountCards > 0) parts.push(`${stats.accountCards} account${stats.accountCards === 1 ? '' : 's'}`);
+    if (stats.tables > 0) parts.push(`${stats.tables} table${stats.tables === 1 ? '' : 's'}`);
+    if (stats.network > 0) parts.push(`${stats.network} data stream${stats.network === 1 ? '' : 's'}`);
+    if (stats.exports > 0) parts.push(`${stats.exports} export${stats.exports === 1 ? '' : 's'}`);
+    return parts.join(' · ');
+  }
+
   async function start() {
     let ctx;
     try {
@@ -614,13 +872,16 @@
     }
     if (!ctx || !ctx.active || !ctx.handoff) return;
 
+    const recipe = ctx.handoff.recipe || {};
+    const recipeDomains = Array.isArray(recipe.domains) ? recipe.domains : [];
+    const isInvestmentInst = recipe.defaultAccountType === 'investment';
+
     if (ctx.role === 'worker') {
-      await runWorkerCapture();
+      await runWorkerCapture(recipeDomains);
       return;
     }
 
-    const { handoff } = ctx;
-    const institutionName = handoff.recipe?.name || 'your bank';
+    const institutionName = recipe.name || 'your bank';
     let cancelled = false;
     let finishing = false;
     let autopilotStarted = false;
@@ -641,18 +902,57 @@
       },
     });
 
+    // Listen to live subroute progress messages pushed from service-worker during background crawl
+    chrome.runtime.onMessage.addListener((msg) => {
+      if (!msg || msg.type !== 'handoff-ui-progress' || cancelled || finishing) return;
+      pill.update({
+        phase: 'syncing',
+        title: msg.title || `Syncing ${institutionName}…`,
+        detail: msg.detail || 'Gathering accounts, history, and positions…',
+        percent: msg.percent,
+        countsText: formatBundleCounts(msg.stats),
+        showImport: true,
+      });
+    });
+
+    async function reportProgress(percent, note) {
+      try {
+        await chrome.runtime.sendMessage({
+          type: 'handoff-report-progress',
+          progressPercent: percent,
+          progressNote: note,
+        });
+      } catch {
+        // Ignore
+      }
+    }
+
+    async function mergeSnap(snap) {
+      try {
+        const res = await chrome.runtime.sendMessage({
+          type: 'handoff-merge-capture',
+          capture: snap,
+        });
+        return res && res.stats ? res.stats : null;
+      } catch {
+        return null;
+      }
+    }
+
     async function finalizeNow() {
       if (finishing || cancelled) return;
       finishing = true;
       pill.update({
         phase: 'syncing',
         title: `Saving ${institutionName} to Meld…`,
-        detail: 'Encrypting and storing directly on your computer…',
+        detail: 'Validating accounts, holdings, and transactions on your computer…',
+        percent: 94,
         showImport: false,
       });
+      await reportProgress(94, `Saving ${institutionName} to Meld…`);
 
-      const latest = await inspectDomSnapshot({ autoPaginate: false, fetchExportLinks: true });
-      await chrome.runtime.sendMessage({ type: 'handoff-merge-capture', capture: latest });
+      const latest = await inspectDomSnapshot({ autoPaginate: false, fetchExportLinks: true, recipeDomains });
+      await mergeSnap(latest);
 
       const res = await chrome.runtime.sendMessage({ type: 'handoff-finalize' });
       if (res && res.ok && res.result) {
@@ -660,48 +960,55 @@
         const parts = [`${r.accounts || 0} account${r.accounts === 1 ? '' : 's'}`];
         if (r.added > 0) parts.push(`${r.added} transaction${r.added === 1 ? '' : 's'}`);
         if (r.holdings > 0) parts.push(`${r.holdings} holding${r.holdings === 1 ? '' : 's'}`);
+        if (r.investmentTransactions > 0) {
+          parts.push(`${r.investmentTransactions} trade${r.investmentTransactions === 1 ? '' : 's'}`);
+        }
         pill.update({
           phase: 'done',
           title: `Saved to Meld: ${parts.join(', ')}`,
-          detail: 'All done — Meld has updated automatically.',
+          detail: 'All done — return to Meld to see your updated balances and portfolio.',
+          percent: 100,
           showImport: false,
           hideActions: true,
         });
-        setTimeout(() => pill.destroy(), 6500);
+        setTimeout(() => pill.destroy(), 7000);
       } else {
         finishing = false;
         pill.update({
           phase: 'error',
           title: 'Not quite ready to import yet',
-          detail: (res && res.error) || 'Navigate to your account overview, then click Import Now.',
+          detail: (res && res.error) || 'Navigate to your accounts or holdings page, then click Import Now.',
+          percent: 80,
           showImport: true,
         });
       }
     }
 
-    // Periodic watcher that detects when login finishes and triggers hands-free 2-year Autopilot
+    // Periodic watcher that detects when login finishes and runs hands-free 2-year & brokerage Autopilot
     while (!cancelled && !finishing) {
       await sleep(1600);
       if (cancelled || finishing) break;
 
-      const snap = await inspectDomSnapshot({ autoPaginate: false, fetchExportLinks: false });
+      const snap = await inspectDomSnapshot({ autoPaginate: false, fetchExportLinks: false, recipeDomains });
       const hasData = snap.accountCards.length > 0 || snap.tables.length > 0 || snap.network.length > 0;
-
+      let stats = null;
       if (hasData) {
-        await chrome.runtime.sendMessage({ type: 'handoff-merge-capture', capture: snap });
+        stats = await mergeSnap(snap);
       }
 
       if (snap.isAuthScreen) {
         continue;
       }
 
-      if (!hasData) {
+      if (!hasData && !autopilotStarted) {
         pill.update({
           phase: 'syncing',
-          title: `Waiting for ${institutionName} accounts…`,
-          detail: 'Once your account summary finishes loading, Meld will gather 2-year history automatically.',
+          title: `Loading ${institutionName} dashboard…`,
+          detail: 'Waiting for your account summary to finish loading…',
+          percent: 15,
           showImport: true,
         });
+        await reportProgress(15, `Signed in — waiting for ${institutionName} account summary…`);
         continue;
       }
 
@@ -709,35 +1016,71 @@
         autopilotStarted = true;
         pill.update({
           phase: 'syncing',
-          title: `Syncing ${institutionName} 2-year history & investments…`,
-          detail: 'Expanding date ranges, activity pages, and sub-accounts automatically…',
+          title: `Step 1 of 3 · Scanning ${institutionName} overview`,
+          detail: 'Expanding 24-month activity filters and reading account data…',
+          percent: 28,
+          countsText: formatBundleCounts(stats),
           showImport: true,
         });
+        await reportProgress(28, `Step 1 of 3: Scanning ${institutionName} overview & 24-month activity…`);
 
-        await chrome.runtime.sendMessage({
-          type: 'handoff-report-progress',
-          progressNote: `Signed in to ${institutionName} — gathering 24-month history & sub-accounts…`,
-        });
-
-        // 1. Expand 24-month date filters, paginate tables, fetch exports, and replay 2-year JSON cursors on current page
-        const deepSnap = await inspectDomSnapshot({ autoPaginate: true, fetchExportLinks: true });
-        await replayTwoYearApiRequests();
+        // 1. Expand 24-month date filters, paginate tables, fetch exports, and replay 2-year JSON cursors
+        const deepSnap = await inspectDomSnapshot({ autoPaginate: true, fetchExportLinks: true, recipeDomains });
+        await replayTwoYearApiRequests(recipeDomains);
         deepSnap.network = [...localNetworkMap.values()];
-        await chrome.runtime.sendMessage({ type: 'handoff-merge-capture', capture: deepSnap });
+        stats = await mergeSnap(deepSnap);
 
-        // 2. Crawl discovered checking/card/brokerage sub-account pages in a quiet background tab
-        if (!cancelled && !finishing && deepSnap.candidateLinks.length > 0) {
-          const routes = deepSnap.candidateLinks.slice(0, 6);
+        // 2. Crawl curated brokerage routes (Holdings, Activity, Cost Basis) + discovered sub-account pages
+        const routes = prioritizeRoutes(recipe.autopilotRoutes, deepSnap.candidateLinks, isInvestmentInst);
+        if (!cancelled && !finishing && routes.length > 0) {
           pill.update({
             phase: 'syncing',
-            title: `Gathering ${routes.length} account detail page${routes.length === 1 ? '' : 's'}…`,
-            detail: 'Collecting transactions, holdings, and cost basis in the background…',
+            title: `Step 2 of 3 · Gathering ${routes.length} detail page${routes.length === 1 ? '' : 's'}`,
+            detail: `Opening ${routes[0].label} in the background…`,
+            percent: 42,
+            countsText: formatBundleCounts(stats),
             showImport: true,
           });
-          await chrome.runtime.sendMessage({
+          await reportProgress(42, `Step 2 of 3: Gathering ${routes.length} ${institutionName} pages (${routes[0].label})…`);
+
+          const crawlRes = await chrome.runtime.sendMessage({
             type: 'handoff-crawl-subroutes',
             routes,
           });
+          if (crawlRes && crawlRes.stats) stats = crawlRes.stats;
+        }
+
+        // 3. Brokerage safety check: if this is an investment institution and we STILL haven't seen
+        // holdings data yet (e.g., Vanguard required navigating manually to Balances & Holdings),
+        // stay open & listen rather than falsely declaring "Success" with 0 holdings!
+        const hasAnyHoldings = Boolean(deepSnap.hasHoldingsSignal || (stats && stats.hasHoldingsSignal));
+        if (isInvestmentInst && !hasAnyHoldings && !cancelled && !finishing) {
+          pill.update({
+            phase: 'prompt',
+            title: `Almost done — open ${institutionName} Holdings`,
+            detail:
+              'Click "Balances & Holdings" (or Positions) in this tab so Meld captures your funds & shares, then Meld will finish automatically — or click Import Now.',
+            percent: 82,
+            countsText: formatBundleCounts(stats),
+            showImport: true,
+          });
+          await reportProgress(
+            82,
+            `Click "Balances & Holdings" in your ${institutionName} tab so Meld can capture your individual funds and shares…`,
+          );
+
+          // Continue watching for up to 3 minutes; the instant holdings appear, auto-finalize!
+          for (let waitStep = 0; waitStep < 100 && !cancelled && !finishing; waitStep++) {
+            await sleep(1800);
+            if (cancelled || finishing) break;
+            const watchSnap = await inspectDomSnapshot({ autoPaginate: true, fetchExportLinks: true, recipeDomains });
+            const watchStats = await mergeSnap(watchSnap);
+            if (watchSnap.hasHoldingsSignal || (watchStats && watchStats.hasHoldingsSignal)) {
+              await finalizeNow();
+              return;
+            }
+          }
+          return;
         }
 
         if (!cancelled && !finishing) {

@@ -555,8 +555,16 @@ export class VaultManager {
           accumulatedLiabilities.set(key, liab);
         }
         if (snap.pageUrl && snap.pageUrl.startsWith('https://')) {
+          // Seed curated brokerage deep links (Holdings, Activity, Cost Basis) once signed in
+          if (!snap.isAuthScreen && Array.isArray(recipe.autopilotRoutes)) {
+            for (const seed of recipe.autopilotRoutes) {
+              if (!visitedRoutes.has(seed.url) && !queuedRoutes.has(seed.url)) {
+                queuedRoutes.set(seed.url, seed.label);
+              }
+            }
+          }
           for (const cand of snap.candidateLinks ?? []) {
-            const safeUrl = isSafeReadOnlyAccountUrl(cand.url, snap.pageUrl, cand.label);
+            const safeUrl = isSafeReadOnlyAccountUrl(cand.url, snap.pageUrl, cand.label, recipe.domains);
             if (safeUrl && !visitedRoutes.has(safeUrl) && queuedRoutes.size < MAX_AUTOPILOT_ROUTES * 2) {
               queuedRoutes.set(safeUrl, cand.label || 'Account');
             }
@@ -1348,15 +1356,51 @@ const DOM_EXTRACTION_SCRIPT = `(() => {
     } catch {}
   }
 
-  const maskRe = /(?:[*•xX.…]{2,}|\\(\\s*[.…*•xX-]{2,}|ending\\s+in\\s+|[A-Za-z)]\\s+[-–—]\\s*)(\\d{4})\\b/i;
+  const maskRe = /(?:[*•.…]{2,}|\\(\\s*[.…*•-]{2,}|ending\\s+in\\s+|[A-Za-z)]\\s+[-–—]\\s*|(?<![A-Za-z0-9:#])[xX]{2,4})(\\d{4})\\b/i;
+  const txnNoiseRe = /(?:^\\s*\\d{1,2}[/-]\\d{1,2}(?:[/-]\\d{2,4})?\\b|\\b\\d{1,2}\\/\\d{1,2}\\/\\d{4}\\b|\\b(?:DES|INDN|CO\\s+ID|PPD\\s+ID|WEB\\s+ID|ORIG\\s+CO)\\s*:|\\bID:[xX*0-9]+|#\\s*[xX*]{3,}\\d{3,4}|\\b(?:WITHDRWL|ATM\\s+\\d{1,2}\\/\\d{1,2}|POS\\s+DEBIT|ACH\\s+DEBIT|ACH\\s+CREDIT|DIRECT\\s+DEP|RECURRING\\s+DEBIT|CHECK\\s+#\\d+)\\b)/i;
+  const debitCheckcardRe = /\\b(check\\s*card|debit\\s*card|atm\\s*card)\\b/i;
   const balGlobalRe = /[+-]?\\$\\s*[0-9,]+\\.\\d{2}/g;
+  const parseSimpleDollar = (str) => {
+    const m = String(str || '').match(/([+-])?\\s*\\$\\s*([0-9,]+\\.\\d{2})/);
+    if (!m) return null;
+    const n = Number(m[2].replace(/,/g, ''));
+    return Number.isFinite(n) ? (m[1] === '-' ? -n : n) : null;
+  };
+  const queryAllDeep = (root, selector, maxDepth = 6) => {
+    const out = [];
+    const seenEl = new Set();
+    const visit = (node, depth) => {
+      if (!node || depth > maxDepth || typeof node.querySelectorAll !== 'function') return;
+      try {
+        for (const el of node.querySelectorAll(selector)) {
+          if (!seenEl.has(el)) { seenEl.add(el); out.push(el); }
+        }
+        for (const el of node.querySelectorAll('*')) {
+          if (el.shadowRoot) visit(el.shadowRoot, depth + 1);
+        }
+      } catch {}
+    };
+    visit(root, 0);
+    return out;
+  };
+  const isInsideTableElement = (el) => {
+    let cur = el;
+    for (let depth = 0; cur && depth < 12; depth++) {
+      const tag = cur.tagName ? cur.tagName.toUpperCase() : '';
+      const role = typeof cur.getAttribute === 'function' ? cur.getAttribute('role') : null;
+      if (tag === 'TABLE' || tag === 'TBODY' || tag === 'TR' || tag === 'TD' || role === 'table' || role === 'grid' || role === 'row') return true;
+      cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+    }
+    return false;
+  };
 
   let accountMaskHint = null;
   let accountNameHint = null;
   for (const doc of docs) {
-    const headings = Array.from(doc.querySelectorAll('h1, h2, [aria-current="page"]')).map((el) => clean(el.textContent));
+    const headings = queryAllDeep(doc, 'h1, h2, [aria-current="page"]').map((el) => clean(el.textContent));
     headings.push(clean(doc.title));
     for (const h of headings) {
+      if (txnNoiseRe.test(h)) continue;
       const m = h.match(maskRe);
       if (m) {
         accountMaskHint = m[1];
@@ -1369,15 +1413,15 @@ const DOM_EXTRACTION_SCRIPT = `(() => {
 
   const tables = [];
   for (const doc of docs) {
-    const tableNodes = Array.from(doc.querySelectorAll('table, [role="table"], [role="grid"]'));
-    for (const tbl of tableNodes.slice(0, 16)) {
-      const headerCells = Array.from(tbl.querySelectorAll('thead th, thead td, [role="columnheader"]'));
+    const tableNodes = queryAllDeep(doc, 'table, [role="table"], [role="grid"]');
+    for (const tbl of tableNodes.slice(0, 18)) {
+      const headerCells = queryAllDeep(tbl, 'thead th, thead td, [role="columnheader"]', 3);
       let headers = headerCells.map((c) => clean(c.textContent)).filter(Boolean);
-      const rowNodes = Array.from(tbl.querySelectorAll('tbody tr, tr, [role="row"]'));
+      const rowNodes = queryAllDeep(tbl, 'tbody tr, tr, [role="row"]', 3);
       const rows = [];
       for (const r of rowNodes) {
         if (r.querySelector('th, [role="columnheader"]') && headers.length > 0) continue;
-        const cells = Array.from(r.querySelectorAll('td, [role="cell"], [role="gridcell"]')).map((c) => clean(c.textContent));
+        const cells = queryAllDeep(r, 'td, [role="cell"], [role="gridcell"]', 2).map((c) => clean(c.textContent));
         if (cells.length >= 2 && cells.some(Boolean)) {
           if (headers.length === 0) headers = cells;
           else rows.push(cells);
@@ -1393,24 +1437,27 @@ const DOM_EXTRACTION_SCRIPT = `(() => {
   const accountCards = [];
   const seen = new Set();
   for (const doc of docs) {
-    const candidates = Array.from(
-      doc.querySelectorAll('li, tr, article, section, [role="listitem"], [role="row"], [role="region"], div'),
-    )
+    const candidates = queryAllDeep(doc, 'li, article, section, [role="listitem"], [role="region"], div')
+      .filter((el) => !isInsideTableElement(el))
       .map((el) => ({ el, txt: clean(el.textContent) }))
-      .filter(({ txt }) => txt.length >= 8 && txt.length <= 260)
+      .filter(({ txt }) => txt.length >= 8 && txt.length <= 180)
       .sort((a, b) => a.txt.length - b.txt.length);
 
     for (const { txt } of candidates) {
       if (accountCards.length >= 24) break;
+      if (txnNoiseRe.test(txt)) continue;
       const maskMatch = txt.match(maskRe);
       if (!maskMatch) continue;
       const balances = txt.match(balGlobalRe);
       if (!balances || balances.length === 0 || balances.length > 2) continue;
       const mask = maskMatch[1];
       if (seen.has(mask)) continue;
-      seen.add(mask);
       const firstBal = balances[0];
+      const parsedBal = parseSimpleDollar(firstBal);
       const rawTitle = clean(txt.split(firstBal)[0]).replace(/[-–—,:]+$/, '').trim();
+      if (!rawTitle || txnNoiseRe.test(rawTitle)) continue;
+      if (debitCheckcardRe.test(rawTitle) && (parsedBal === null || Math.abs(parsedBal) < 0.01)) continue;
+      seen.add(mask);
       const titlePart = rawTitle.slice(0, 80) || ('Account ••' + mask);
       accountCards.push({ name: titlePart, mask, balance: firstBal });
     }
@@ -1438,8 +1485,9 @@ const DOM_EXTRACTION_SCRIPT = `(() => {
   const candidateLinks = [];
   const exportLinks = [];
   const seenUrls = new Set();
+  const curApex = location.hostname.toLowerCase().split('.').slice(-2).join('.');
   for (const doc of docs) {
-    for (const a of Array.from(doc.querySelectorAll('a[href]'))) {
+    for (const a of queryAllDeep(doc, 'a[href]')) {
       const href = a.getAttribute('href') || '';
       if (!href || href.startsWith('#') || href.startsWith('javascript:')) continue;
       let resolved;
@@ -1448,7 +1496,8 @@ const DOM_EXTRACTION_SCRIPT = `(() => {
       } catch {
         continue;
       }
-      if (resolved.origin !== location.origin) continue;
+      const resHost = resolved.hostname.toLowerCase();
+      if (resolved.protocol !== 'https:' || (resHost !== curApex && !resHost.endsWith('.' + curApex))) continue;
       const full = resolved.toString();
       if (seenUrls.has(full)) continue;
       seenUrls.add(full);

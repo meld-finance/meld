@@ -119,24 +119,70 @@ export function assertZeroPiiInStructure(redacted: unknown): void {
 
 type CandidateArray = { path: string; shape: Record<string, unknown> };
 
-function collectObjectArrays(structure: unknown, prefix = '', out: CandidateArray[] = []): CandidateArray[] {
-  if (!structure || typeof structure !== 'object') return out;
+function collectObjectArrays(structure: unknown, prefix = '', out: CandidateArray[] = [], depth = 0): CandidateArray[] {
+  if (!structure || typeof structure !== 'object' || depth > 7) return out;
   if (Array.isArray(structure)) {
     if (structure.length > 0 && structure[0] && typeof structure[0] === 'object' && !Array.isArray(structure[0])) {
-      out.push({ path: prefix, shape: structure[0] as Record<string, unknown> });
+      const itemObj = structure[0] as Record<string, unknown>;
+      out.push({ path: prefix, shape: itemObj });
+      // Recurse into nested child arrays (e.g. `accounts[].holdings`, `portfolios[].positions`, `accounts[].transactions`)
+      const arrayPrefix = prefix ? `${prefix}[]` : '[]';
+      for (const [k, v] of Object.entries(itemObj)) {
+        if (k === '<dynamic_numeric_id>') continue;
+        collectObjectArrays(v, `${arrayPrefix}.${k}`, out, depth + 1);
+      }
     }
     return out;
   }
   for (const [k, v] of Object.entries(structure as Record<string, unknown>)) {
     if (k === '<dynamic_numeric_id>') continue;
     const nextPath = prefix ? `${prefix}.${k}` : k;
-    collectObjectArrays(v, nextPath, out);
+    collectObjectArrays(v, nextPath, out, depth + 1);
   }
   return out;
 }
 
 function findMatchingKey(keys: string[], regex: RegExp): string | undefined {
   return keys.find((k) => !k.includes('#') && k !== '<dynamic_numeric_id>' && regex.test(k));
+}
+
+const NESTED_FIELD_CONTAINERS = new Set([
+  'security',
+  'instrument',
+  'fund',
+  'holding',
+  'position',
+  'asset',
+  'investment',
+  'account',
+  'balance',
+  'marketValue',
+  'currentValue',
+  'price',
+  'costBasis',
+  'gainLoss',
+  'profile',
+  'details',
+  'summary',
+]);
+
+/**
+ * Matches a field either directly on `shape` OR one level deep inside standard brokerage wrapper
+ * objects (e.g., `security.ticker`, `instrument.symbol`, `fund.shortName`, `profile.name`).
+ */
+function findMatchingPath(shape: Record<string, unknown>, regex: RegExp): string | undefined {
+  const keys = Object.keys(shape);
+  const direct = findMatchingKey(keys, regex);
+  if (direct) return direct;
+
+  for (const k of keys) {
+    if (!NESTED_FIELD_CONTAINERS.has(k)) continue;
+    const child = shape[k];
+    if (!child || typeof child !== 'object' || Array.isArray(child)) continue;
+    const nestedKey = findMatchingKey(Object.keys(child as Record<string, unknown>), regex);
+    if (nestedKey) return `${k}.${nestedKey}`;
+  }
+  return undefined;
 }
 
 /**
@@ -155,26 +201,38 @@ export function synthesizeNetworkTapsFromStructure(urlPattern: string, rawOrReda
 
     // Check for Investment Transactions / Brokerage Trade & Dividend array signature FIRST
     // (before generic bank transactions, since trade arrays also have date + amount + description)
-    const invDateKey = findMatchingKey(
-      keys,
+    const invDateKey = findMatchingPath(
+      arr.shape,
       /^(?:trade_?date|run_?date|activity_?date|settlement_?date|transaction_?date|date|executedAt|postedDate)$/i,
     );
-    const invSymKey = findMatchingKey(keys, /^(?:symbol|ticker|tickerSymbol|cusip|instrumentSymbol|securitySymbol)$/i);
-    const invQtyKey = findMatchingKey(keys, /^(?:quantity|shares|units|filledQuantity|tradeQuantity)$/i);
-    const invPriceKey = findMatchingKey(keys, /^(?:price|tradePrice|executionPrice|unitPrice|sharePrice)$/i);
-    const invActionKey = findMatchingKey(
-      keys,
+    const invSymKey = findMatchingPath(
+      arr.shape,
+      /^(?:symbol|ticker|tickerSymbol|fundTicker|cusip|instrumentSymbol|securitySymbol)$/i,
+    );
+    const invQtyKey = findMatchingPath(
+      arr.shape,
+      /^(?:quantity|shares|units|filledQuantity|tradeQuantity|shareQuantity)$/i,
+    );
+    const invPriceKey = findMatchingPath(
+      arr.shape,
+      /^(?:price|tradePrice|executionPrice|unitPrice|sharePrice)$/i,
+    );
+    const invActionKey = findMatchingPath(
+      arr.shape,
       /^(?:action|tradeType|activityType|transCode|transactionType|side|buySell|orderSide)$/i,
     );
-    const invAmtKey = findMatchingKey(
-      keys,
+    const invAmtKey = findMatchingPath(
+      arr.shape,
       /^(?:netAmount|amount|principalAmount|totalAmount|settlementAmount|grossAmount|value)$/i,
     );
     if (invDateKey && (invSymKey || invQtyKey) && (invActionKey || invPriceKey) && (invAmtKey || invPriceKey)) {
-      const invIdKey = findMatchingKey(keys, /^(?:id|activityId|tradeId|transactionId|referenceId)$/i);
-      const invDescKey = findMatchingKey(keys, /^(?:description|securityName|memo|narrative|name)$/i);
-      const invFeeKey = findMatchingKey(keys, /^(?:fees|commission|totalFees|feesAndCommissions)$/i);
-      const acctIdKey = findMatchingKey(keys, /^(?:accountId|acctId|accountNumber)$/i);
+      const invIdKey = findMatchingPath(arr.shape, /^(?:id|activityId|tradeId|transactionId|referenceId)$/i);
+      const invDescKey = findMatchingPath(
+        arr.shape,
+        /^(?:description|securityName|fundName|shortName|longName|memo|narrative|name)$/i,
+      );
+      const invFeeKey = findMatchingPath(arr.shape, /^(?:fees|commission|totalFees|feesAndCommissions)$/i);
+      const acctIdKey = findMatchingPath(arr.shape, /^(?:accountId|acctId|accountNumber)$/i);
       const fields: Record<string, string> = { date: invDateKey };
       if (invSymKey) fields.symbol = invSymKey;
       if (invQtyKey) fields.quantity = invQtyKey;
@@ -232,21 +290,45 @@ export function synthesizeNetworkTapsFromStructure(urlPattern: string, rawOrReda
       continue;
     }
 
-    // Check for Holdings array signature
-    const symKey = findMatchingKey(keys, /^(?:symbol|ticker|tickerSymbol|cusip|securitySymbol)$/i);
-    const fundNameKey = findMatchingKey(keys, /^(?:securityName|investmentName|fundName|holdingName)$/i);
-    const qtyKey = findMatchingKey(keys, /^(?:quantity|shares|units|positionQuantity)$/i);
-    const mktValKey = findMatchingKey(keys, /^(?:marketValue|currentValue|institutionValue|value|totalValue|positionValue)$/i);
+    // Check for Holdings array signature (supports Vanguard/Fidelity/Schwab nested `security.ticker` & `accounts[].holdings`)
+    const symKey = findMatchingPath(
+      arr.shape,
+      /^(?:symbol|ticker|tickerSymbol|fundTicker|cusip|securitySymbol|instrumentSymbol|investmentSymbol)$/i,
+    );
+    const fundNameKey = findMatchingPath(
+      arr.shape,
+      /^(?:securityName|investmentName|fundName|holdingName|shortName|longName|fundShortName|securityDescription|investmentDescription|holdingDescription|instrumentName)$/i,
+    );
+    const qtyKey = findMatchingPath(
+      arr.shape,
+      /^(?:quantity|shares|units|positionQuantity|shareQuantity|currentShares|totalShares|shareBalance)$/i,
+    );
+    const mktValKey = findMatchingPath(
+      arr.shape,
+      /^(?:marketValue|currentValue|institutionValue|value|totalValue|positionValue|currentBalance|currentMarketValue|endingMarketValue|totalMarketValue|balance|totalBalance)$/i,
+    );
     if (!txDateKey && ((symKey && (qtyKey || mktValKey)) || (fundNameKey && qtyKey && mktValKey))) {
-      const priceKey = findMatchingKey(keys, /^(?:price|lastPrice|unitPrice|currentPrice|closePrice|markPrice)$/i);
-      const basisKey = findMatchingKey(keys, /^(?:costBasis|totalCost|costBasisTotal|costBasisAmount)$/i);
-      const avgCostKey = findMatchingKey(keys, /^(?:averageCost|avgCost|averagePrice|unitCost|costPerShare)$/i);
-      const gainLossKey = findMatchingKey(keys, /^(?:unrealizedGainLoss|totalGainLoss|unrealizedGain|gainLossAmount|dollarGainLoss)$/i);
-      const vestedQtyKey = findMatchingKey(keys, /^(?:vestedQuantity|vestedShares|vestedUnits)$/i);
-      const vestedValKey = findMatchingKey(keys, /^(?:vestedValue|vestedBalance)$/i);
-      const cusipKey = findMatchingKey(keys, /^(?:cusip)$/i);
-      const nameKey = fundNameKey ?? findMatchingKey(keys, /^(?:description|name)$/i);
-      const acctIdKey = findMatchingKey(keys, /^(?:accountId|acctId|accountNumber)$/i);
+      const priceKey = findMatchingPath(
+        arr.shape,
+        /^(?:price|lastPrice|unitPrice|currentPrice|closePrice|markPrice|sharePrice|closingPrice|nav|latestPrice|marketPrice)$/i,
+      );
+      const basisKey = findMatchingPath(
+        arr.shape,
+        /^(?:costBasis|totalCost|costBasisTotal|costBasisAmount|totalCostBasis|basis|taxCost)$/i,
+      );
+      const avgCostKey = findMatchingPath(
+        arr.shape,
+        /^(?:averageCost|avgCost|averagePrice|unitCost|costPerShare|avgUnitCost)$/i,
+      );
+      const gainLossKey = findMatchingPath(
+        arr.shape,
+        /^(?:unrealizedGainLoss|totalGainLoss|unrealizedGain|gainLossAmount|dollarGainLoss|totalGainLossAmount)$/i,
+      );
+      const vestedQtyKey = findMatchingPath(arr.shape, /^(?:vestedQuantity|vestedShares|vestedUnits)$/i);
+      const vestedValKey = findMatchingPath(arr.shape, /^(?:vestedValue|vestedBalance)$/i);
+      const cusipKey = findMatchingPath(arr.shape, /^(?:cusip)$/i);
+      const nameKey = fundNameKey ?? findMatchingPath(arr.shape, /^(?:description|name)$/i);
+      const acctIdKey = findMatchingPath(arr.shape, /^(?:accountId|acctId|accountNumber)$/i);
       const fields: Record<string, string> = {};
       if (symKey) fields.symbol = symKey;
       if (cusipKey) fields.cusip = cusipKey;
@@ -274,15 +356,15 @@ export function synthesizeNetworkTapsFromStructure(urlPattern: string, rawOrReda
     // Check for Accounts array signature
     const acctIdKey = findMatchingKey(
       keys,
-      /^(?:accountId|id|acctId|accountKey|adxAccountId|accountUid|encodedAccountId|accountHash|referenceId|accountNumberDisplay|displayAccountNumber)$/i,
+      /^(?:accountId|id|acctId|accountKey|adxAccountId|accountUid|encodedAccountId|accountHash|referenceId|accountNumber|accountNumberDisplay|displayAccountNumber)$/i,
     );
     const balKey = findMatchingKey(
       keys,
-      /^(?:currentBalance|balance|ledgerBalance|totalValue|accountValue|principalBalance|balanceAmount|endingBalance|displayBalance|formattedBalance|netValue)$/i,
+      /^(?:currentBalance|balance|ledgerBalance|totalValue|accountValue|principalBalance|balanceAmount|endingBalance|displayBalance|formattedBalance|netValue|totalMarketValue|currentMarketValue|totalBalance|marketValue)$/i,
     );
     const acctNameKey = findMatchingKey(
       keys,
-      /^(?:nickname|accountName|accountDisplayName|displayName|name|productName|description|label|acctName)$/i,
+      /^(?:nickname|accountName|accountDisplayName|displayName|name|productName|description|label|acctName|accountTitle|registrationName)$/i,
     );
     if (balKey && acctNameKey) {
       const maskKey = findMatchingKey(
@@ -332,29 +414,29 @@ export function synthesizeTableExtractorFromStructure(table: CapturedTableSnapsh
   const hasCol = (re: RegExp) => h.find((col) => re.test(col));
 
   const dt = hasCol(/\bdate\b/i);
-  const sym = hasCol(/^(?:symbol|ticker|instrument)$/i);
-  const fundCol = hasCol(/^(?:investment|investment\s*name|fund|fund\s*name|security|security\s*name|holding)$/i);
+  const sym = hasCol(/(?:^symbol\b|\bticker\b|^instrument\b|symbol\s*\/\s*name)/i);
+  const fundCol = hasCol(/(?:investment(?:\s*name)?|\bfund(?:\s*name)?\b|security(?:\s*name)?|\bholding\b)/i);
   const qty = hasCol(/(?:quantity|shares|units)/i);
-  const val = hasCol(/(?:market\s*value|current\s*value|ending\s*value|\bvalue\b)/i);
-  const priceCol = hasCol(/(?:price|share\s*price|unit\s*price)/i);
+  const val = hasCol(/(?:market\s*value|current\s*value|ending\s*value|total\s*value|current\s*balance|total\s*balance|\bvalue\b|\bbalance\b)/i);
+  const priceCol = hasCol(/(?:price|share\s*price|unit\s*price|nav)/i);
   const invAct = hasCol(/^(?:action|trans\s*code|activity\s*type|transaction\s*type|trade\s*type)$/i);
 
   if (dt && (sym || qty) && (invAct || priceCol)) {
     const columns: Record<string, string> = { date: '\\bdate\\b' };
-    if (sym) columns.symbol = '^(?:symbol|ticker|instrument)$';
+    if (sym) columns.symbol = '(?:symbol|ticker|instrument)';
     if (qty) columns.quantity = '(?:quantity|shares|units)';
-    if (priceCol) columns.price = 'price';
+    if (priceCol) columns.price = 'price|nav';
     if (invAct) columns.action = '^(?:action|trans\\s*code|activity\\s*type|transaction\\s*type|trade\\s*type)$';
     return { entity: 'investment_transactions', columns, amountPolarity: 'auto' };
   }
 
   if (!dt && ((sym && (qty || val)) || (fundCol && qty && val))) {
     const columns: Record<string, string> = {};
-    if (sym) columns.symbol = '^(?:symbol|ticker|instrument)$';
+    if (sym) columns.symbol = '(?:symbol|ticker|instrument)';
     if (fundCol) columns.name = '(?:investment|fund|security|holding)';
     if (qty) columns.quantity = '(?:quantity|shares|units)';
-    if (val) columns.value = '(?:market\\s*value|current\\s*value|ending\\s*value|\\bvalue\\b)';
-    if (priceCol) columns.price = 'price';
+    if (val) columns.value = '(?:market\\s*value|current\\s*value|ending\\s*value|total\\s*value|current\\s*balance|total\\s*balance|\\bvalue\\b|\\bbalance\\b)';
+    if (priceCol) columns.price = 'price|nav';
     if (hasCol(/cost\s*basis/i)) columns.costBasis = 'cost\\s*basis';
     if (!sym && hasCol(/(?:description|name|security)/i)) columns.name = '(?:description|name|security)';
     return { entity: 'holdings', columns, amountPolarity: 'auto' };

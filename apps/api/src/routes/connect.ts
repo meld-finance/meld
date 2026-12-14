@@ -69,6 +69,7 @@ const SessionIdParams = z.object({
 const HandoffProgressRequest = z.object({
   state: z.enum(['extension_claimed', 'syncing']).optional(),
   progressNote: z.string().trim().max(240),
+  progressPercent: z.number().min(0).max(100).optional(),
 });
 
 const HandoffTextUploadRequest = z.object({
@@ -288,6 +289,7 @@ export async function registerConnectRoutes(app: FastifyInstance, deps: RouteDep
     const session = getBrowserHandoffSession(sessionId);
     if (session.state === 'awaiting_browser') {
       session.state = 'extension_claimed';
+      session.progressPercent = 12;
       session.progressNote = `Sign in to ${session.recipe.name} in your browser — Meld Companion will sync automatically.`;
     }
     return {
@@ -305,6 +307,9 @@ export async function registerConnectRoutes(app: FastifyInstance, deps: RouteDep
     if (session.state !== 'completed' && session.state !== 'cancelled') {
       session.state = body.state ?? 'syncing';
       session.progressNote = body.progressNote;
+      if (typeof body.progressPercent === 'number') {
+        session.progressPercent = Math.round(body.progressPercent);
+      }
     }
     return { ok: true };
   });
@@ -344,6 +349,7 @@ export async function registerConnectRoutes(app: FastifyInstance, deps: RouteDep
         recheckAlerts,
       });
       session.state = 'completed';
+      session.progressPercent = 100;
       session.result = res;
       session.progressNote = `Imported ${session.recipe.name} into Meld.`;
       return res;
@@ -374,6 +380,7 @@ export async function registerConnectRoutes(app: FastifyInstance, deps: RouteDep
         recheckAlerts,
       });
       session.state = 'completed';
+      session.progressPercent = 100;
       session.result = res;
       session.progressNote = `Imported ${body.filename} into Meld.`;
       return res;
@@ -403,6 +410,7 @@ export async function registerConnectRoutes(app: FastifyInstance, deps: RouteDep
       recheckAlerts,
     });
     session.state = 'completed';
+    session.progressPercent = 100;
     session.result = res;
     session.progressNote = `Imported ${file.filename || 'statement.pdf'} into Meld.`;
     return res;

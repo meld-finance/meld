@@ -2,7 +2,8 @@
  * Self-contained read-only DOM/ARIA extractor injected on demand via `chrome.scripting.executeScript`
  * when the user clicks "Sync Current Tab" or "Sync All Open Bank Tabs".
  *
- * Includes in-tab 2-year date-filter widening, multi-page pagination harvesting, liability APR/due-date
+ * Includes Shadow DOM piercing, strict transaction-row / $0 debit-card rejection on account cards,
+ * in-tab 2-year date-filter widening, multi-page pagination harvesting, liability APR/due-date
  * capture, and same-origin QFX/OFX/CSV direct export retrieval without blocking the main thread.
  */
 export async function extractFinancialSnapshotFromPage(options = { fetchExportLinks: true, autoPaginate: true }) {
@@ -22,16 +23,65 @@ export async function extractFinancialSnapshotFromPage(options = { fetchExportLi
     return !st || (st.visibility !== 'hidden' && st.display !== 'none');
   };
 
-  const maskRe = /(?:[*•xX.…]{2,}|\(\s*[.…*•xX-]{2,}|ending\s+in\s+|[A-Za-z)]\s+[-–—]\s*)(\d{4})\b/i;
+  const queryAllDeep = (root, selector, maxDepth = 6) => {
+    const out = [];
+    const seen = new Set();
+    const visit = (node, depth) => {
+      if (!node || depth > maxDepth || typeof node.querySelectorAll !== 'function') return;
+      try {
+        for (const el of node.querySelectorAll(selector)) {
+          if (!seen.has(el)) {
+            seen.add(el);
+            out.push(el);
+          }
+        }
+        for (const el of node.querySelectorAll('*')) {
+          if (el.shadowRoot && el.id !== 'meld-companion-pill-host') {
+            visit(el.shadowRoot, depth + 1);
+          }
+        }
+      } catch {
+        // Ignore
+      }
+    };
+    visit(root, 0);
+    return out;
+  };
+
+  const isInsideTableElement = (el) => {
+    let cur = el;
+    for (let depth = 0; cur && depth < 12; depth++) {
+      const tag = cur.tagName ? cur.tagName.toUpperCase() : '';
+      const role = typeof cur.getAttribute === 'function' ? cur.getAttribute('role') : null;
+      if (tag === 'TABLE' || tag === 'TBODY' || tag === 'TR' || tag === 'TD' || role === 'table' || role === 'grid' || role === 'row') {
+        return true;
+      }
+      cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+    }
+    return false;
+  };
+
+  const parseSimpleDollar = (str) => {
+    const m = String(str || '').match(/([+-])?\s*\$\s*([0-9,]+\.\d{2})/);
+    if (!m) return null;
+    const n = Number(m[2].replace(/,/g, ''));
+    return Number.isFinite(n) ? (m[1] === '-' ? -n : n) : null;
+  };
+
+  const maskRe = /(?:[*•.…]{2,}|\(\s*[.…*•-]{2,}|ending\s+in\s+|[A-Za-z)]\s+[-–—]\s*|(?<![A-Za-z0-9:#])[xX]{2,4})(\d{4})\b/i;
+  const txnNoiseRe =
+    /(?:^\s*\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b|\b\d{1,2}\/\d{1,2}\/\d{4}\b|\b(?:DES|INDN|CO\s+ID|PPD\s+ID|WEB\s+ID|ORIG\s+CO)\s*:|\bID:[xX*0-9]+|#\s*[xX*]{3,}\d{3,4}|\b(?:WITHDRWL|ATM\s+\d{1,2}\/\d{1,2}|POS\s+DEBIT|ACH\s+DEBIT|ACH\s+CREDIT|DIRECT\s+DEP|RECURRING\s+DEBIT|CHECK\s+#\d+)\b)/i;
+  const debitCheckcardRe = /\b(check\s*card|debit\s*card|atm\s*card)\b/i;
 
   // Detect active account heading hint when viewing a single account's activity/positions page
   let accountMaskHint = null;
   let accountNameHint = null;
   const headingSources = [
-    ...Array.from(document.querySelectorAll('h1, h2, [aria-current="page"]')).map((el) => clean(el.textContent)),
+    ...queryAllDeep(document, 'h1, h2, [aria-current="page"]').map((el) => clean(el.textContent)),
     clean(document.title),
   ];
   for (const h of headingSources) {
+    if (txnNoiseRe.test(h)) continue;
     const m = h.match(maskRe);
     if (m) {
       accountMaskHint = m[1];
@@ -42,7 +92,7 @@ export async function extractFinancialSnapshotFromPage(options = { fetchExportLi
 
   // Optional 0: Expand visible date-range <select> dropdowns to 24 months / 2 years / All available
   if (options?.autoPaginate && typeof Event === 'function') {
-    const selects = Array.from(document.querySelectorAll('select')).filter(isVisible);
+    const selects = queryAllDeep(document, 'select').filter(isVisible);
     for (const sel of selects) {
       const opts = Array.from(sel.options || []);
       const target =
@@ -63,20 +113,18 @@ export async function extractFinancialSnapshotFromPage(options = { fetchExportLi
   const forbiddenBtn = /\b(logout|sign\s*out|transfer|pay|zelle|wire|trade|buy|sell|submit|apply|open|close|delete|cancel)\b/i;
 
   for (let page = 0; page < maxPages; page++) {
-    const tableNodes = Array.from(document.querySelectorAll('table, [role="table"], [role="grid"]')).slice(0, 14);
+    const tableNodes = queryAllDeep(document, 'table, [role="table"], [role="grid"]').slice(0, 18);
     for (const tbl of tableNodes) {
-      const headerCells = Array.from(tbl.querySelectorAll('thead th, thead td, [role="columnheader"]'));
+      const headerCells = queryAllDeep(tbl, 'thead th, thead td, [role="columnheader"]', 3);
       let headers = headerCells.map((c) => clean(c.textContent)).filter(Boolean);
-      const rowNodes = Array.from(tbl.querySelectorAll('tbody tr, tr, [role="row"]'));
+      const rowNodes = queryAllDeep(tbl, 'tbody tr, tr, [role="row"]', 3);
       const rows = [];
 
       for (let i = 0; i < rowNodes.length && rows.length < 1500; i++) {
         if (i > 0 && i % 75 === 0) await yieldFrame();
         const r = rowNodes[i];
         if (r.querySelector('th, [role="columnheader"]') && headers.length > 0) continue;
-        const cells = Array.from(r.querySelectorAll('td, [role="cell"], [role="gridcell"]')).map((c) =>
-          clean(c.textContent),
-        );
+        const cells = queryAllDeep(r, 'td, [role="cell"], [role="gridcell"]', 2).map((c) => clean(c.textContent));
         if (cells.length >= 2 && cells.some(Boolean)) {
           if (headers.length === 0) headers = cells;
           else rows.push(cells);
@@ -89,9 +137,7 @@ export async function extractFinancialSnapshotFromPage(options = { fetchExportLi
     }
 
     if (page + 1 >= maxPages) break;
-    const controls = Array.from(
-      document.querySelectorAll('button, a[role="button"], [aria-label*="Next" i], a[rel="next"]'),
-    ).filter(isVisible);
+    const controls = queryAllDeep(document, 'button, a[role="button"], [aria-label*="Next" i], a[rel="next"]').filter(isVisible);
     const nextBtn = controls.find((btn) => {
       if (btn.disabled || btn.getAttribute('aria-disabled') === 'true') return false;
       const label = clean(`${btn.textContent || ''} ${btn.getAttribute('aria-label') || ''}`);
@@ -103,31 +149,38 @@ export async function extractFinancialSnapshotFromPage(options = { fetchExportLi
     await sleep(500);
   }
 
-  // 2. Capture account balance summary cards
+  // 2. Capture account balance summary cards (strictly excluding transaction tables, ACH rows, and $0 debit cards)
   const accountCards = [];
   const seenMasks = new Set();
   const balGlobalRe = /[+-]?\$\s*[0-9,]+\.\d{2}/g;
-  const candidates = Array.from(
-    document.querySelectorAll('li, tr, article, section, [role="listitem"], [role="row"], [role="region"], div'),
-  )
-    .map((el) => ({ txt: clean(el.textContent) }))
-    .filter(({ txt }) => txt.length >= 8 && txt.length <= 260)
-    .sort((a, b) => a.txt.length - b.txt.length);
+  const rawNodes = queryAllDeep(document, 'li, article, section, [role="listitem"], [role="region"], div');
+  const candidates = [];
+  for (let i = 0; i < rawNodes.length; i++) {
+    if (i > 0 && i % 250 === 0) await yieldFrame();
+    const el = rawNodes[i];
+    if (isInsideTableElement(el)) continue;
+    const txt = clean(el.textContent);
+    if (txt.length >= 8 && txt.length <= 180) candidates.push({ txt });
+  }
+  candidates.sort((a, b) => a.txt.length - b.txt.length);
 
   for (let i = 0; i < candidates.length && accountCards.length < 24; i++) {
     if (i > 0 && i % 100 === 0) await yieldFrame();
     const { txt } = candidates[i];
+    if (txnNoiseRe.test(txt)) continue;
     const maskMatch = txt.match(maskRe);
     if (!maskMatch) continue;
     const balances = txt.match(balGlobalRe);
     if (!balances || balances.length === 0 || balances.length > 2) continue;
     const mask = maskMatch[1];
     if (seenMasks.has(mask)) continue;
-    seenMasks.add(mask);
     const firstBal = balances[0];
+    const parsedBal = parseSimpleDollar(firstBal);
     const rawTitle = clean(txt.split(firstBal)[0]).replace(/[-–—,:]+$/, '').trim();
-    const titlePart = rawTitle.slice(0, 80) || `Account ••${mask}`;
-    accountCards.push({ name: titlePart, mask, balance: firstBal });
+    if (!rawTitle || txnNoiseRe.test(rawTitle)) continue;
+    if (debitCheckcardRe.test(rawTitle) && (parsedBal === null || Math.abs(parsedBal) < 0.01)) continue;
+    seenMasks.add(mask);
+    accountCards.push({ name: rawTitle.slice(0, 80) || `Account ••${mask}`, mask, balance: firstBal });
   }
 
   // 3. Liability APR / minimum payment / due date details
@@ -153,7 +206,7 @@ export async function extractFinancialSnapshotFromPage(options = { fetchExportLi
   // 4. Optionally fetch same-origin QFX / OFX / CSV direct export links
   const exports = [];
   if (options?.fetchExportLinks && typeof fetch === 'function') {
-    const anchors = Array.from(document.querySelectorAll('a[href]'));
+    const anchors = queryAllDeep(document, 'a[href]');
     for (const a of anchors) {
       const href = a.getAttribute('href') || '';
       if (!href) continue;

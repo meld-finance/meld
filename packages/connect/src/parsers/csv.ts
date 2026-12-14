@@ -200,11 +200,11 @@ export function parseCsv(raw: string, options: ParseCsvOptions = {}): SyncEnvelo
   for (let i = 0; i < Math.min(rows.length, 25); i++) {
     const cols = rows[i]!.map((c) => c.toLowerCase().replace(/[^a-z0-9\s/]/g, '').trim());
     const hasDate = cols.some((c) => /\bdate\b/.test(c));
-    const hasSymbol = cols.some((c) => /^(symbol|ticker|cusip|instrument)$/.test(c));
-    const hasFundName = cols.some((c) => /^(investment|investment\s+name|fund|fund\s+name|security|security\s+name|holding)$/.test(c));
+    const hasSymbol = cols.some((c) => /(?:^symbol\b|\bticker\b|^cusip\b|^instrument\b|symbol\s*\/\s*name)/.test(c));
+    const hasFundName = cols.some((c) => /(?:^investment(?:\s+name)?$|^fund(?:\s+name)?$|^security(?:\s+name)?$|^holding$)/.test(c));
     const hasQty = cols.some((c) => /\b(quantity|shares|units)\b/.test(c));
-    const hasVal = cols.some((c) => /(current\s+value|market\s+value|\bvalue\b|ending\s+value)/.test(c));
-    const hasPrice = cols.some((c) => /\b(price|share\s+price|unit\s+price|last\s+price)\b/.test(c));
+    const hasVal = cols.some((c) => /(current\s+value|market\s+value|total\s+value|ending\s+value|current\s+balance|total\s+balance|\bvalue\b|\bbalance\b)/.test(c));
+    const hasPrice = cols.some((c) => /\b(price|share\s+price|unit\s+price|last\s+price|nav)\b/.test(c));
     const hasInvAction = cols.some((c) => /^(action|trans\s*code|activity\s*type|transaction\s*type|trade\s*type)$/.test(c));
     const hasDesc = cols.some((c) => /(description|merchant|payee|name|memo|narrative|details|activity)/.test(c));
     const hasAmt = cols.some((c) => /(amount|debit|credit|withdrawal|deposit|charge|payment|value|principal|proceeds|net)/.test(c));
@@ -424,12 +424,12 @@ function parseHoldingsCsvRows(
 ): SyncEnvelope {
   const findCol = (re: RegExp) => headers.findIndex((h) => re.test(h));
   const acctNumCol = findCol(/account\s*(?:number|name)/);
-  const symbolCol = findCol(/^(symbol|ticker|instrument)$/);
+  const symbolCol = findCol(/(?:^symbol\b|\bticker\b|^instrument\b|symbol\s*\/\s*name)/);
   const cusipCol = findCol(/\bcusip\b/);
   const descCol = findCol(/(description|security\s*name|investment(?:\s*name)?|fund(?:\s*name)?|holding|name)/);
   const qtyCol = findCol(/\b(quantity|shares|units)\b/);
-  const priceCol = findCol(/(last\s*price|share\s*price|unit\s*price|\bprice\b)/);
-  const valCol = findCol(/(current\s*value|market\s*value|ending\s*value|\bvalue\b)/);
+  const priceCol = findCol(/(last\s*price|share\s*price|unit\s*price|\bprice\b|\bnav\b)/);
+  const valCol = findCol(/(current\s*value|market\s*value|total\s*value|ending\s*value|current\s*balance|total\s*balance|\bvalue\b|\bbalance\b)/);
   const basisCol = findCol(/cost\s*basis(?:\s*total)?|^total\s*cost$/);
   const avgCostCol = findCol(/(average\s*cost|avg\.?\s*cost|cost\s*(?:\/|per)\s*share|unit\s*cost)/);
   const gainLossCol = headers.findIndex(
@@ -448,9 +448,12 @@ function parseHoldingsCsvRows(
   const totalsByAcct = new Map<string, number>();
 
   for (const r of dataRows) {
-    const symbolRaw = symbolCol >= 0 ? (r[symbolCol] ?? '').replace(/[*]+$/g, '').trim() : '';
+    const rawSymCell = symbolCol >= 0 ? (r[symbolCol] ?? '').replace(/[*]+$/g, '').trim() : '';
+    const comboMatch = rawSymCell.match(/^([A-Z]{1,6}(?:\.[A-Z])?)\s*(?:[-–—|:]\s*|\s+)(.{3,})$/);
+    const symbolRaw = comboMatch ? comboMatch[1]! : rawSymCell;
     const cusipRaw = cusipCol >= 0 ? (r[cusipCol] ?? '').trim() : '';
-    const desc = descCol >= 0 ? normalizeText(r[descCol] ?? symbolRaw) : symbolRaw;
+    const rawDescCell = descCol >= 0 && descCol !== symbolCol ? normalizeText(r[descCol] ?? '') : '';
+    const desc = rawDescCell || (comboMatch ? normalizeText(comboMatch[2]!) : normalizeText(rawSymCell));
     if (!symbolRaw && !desc && !cusipRaw) continue;
     if (/^(account\s+total|total|subtotal|pending\s+activity|disclaimer)/i.test(symbolRaw) || /^(account\s+total|total|subtotal)\b/i.test(desc)) {
       continue;
