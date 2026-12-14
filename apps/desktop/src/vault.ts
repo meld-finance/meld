@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
@@ -13,7 +13,18 @@ import {
   type SessionCaptureBundle,
 } from '@meld/connect';
 import type { DesktopVaultIpcReply, DesktopVaultIpcRequest } from '@meld/shared';
-import { BrowserWindow, session, WebContentsView, type DownloadItem } from 'electron';
+import {
+  BrowserWindow,
+  Menu,
+   WebContentsView,
+  app,
+  clipboard,
+  session,
+  shell,
+  type DownloadItem,
+  type MenuItemConstructorOptions,
+  type WebContents,
+} from 'electron';
 import { log } from './log';
 
 const TOOLBAR_HEIGHT = 62;
@@ -28,6 +39,7 @@ type ToolbarUiState = {
   subline: string;
   ctaLabel: string | null;
   autoImport: boolean;
+  passwordAppLabel: string | null;
 };
 
 type CandidateLink = {
@@ -51,19 +63,63 @@ type ObservedApiRequest = {
   headers: Record<string, string>;
 };
 
-const SAFE_REPLAY_HEADER_RE = /^(accept|accept-language|x-csrf-token|x-xsrf-token|csrf-token|authorization|x-requested-with|x-app-.*|x-client-.*)$/i;
+const SAFE_REPLAY_HEADER_RE =
+  /^(accept|accept-language|x-csrf-token|x-xsrf-token|csrf-token|authorization|x-requested-with|x-app-.*|x-client-.*)$/i;
+
+type DetectedPasswordApp = {
+  label: string;
+  appPath: string;
+};
 
 /**
- * Isolated Electron Vault session manager with hands-free Post-Login 2-Year & Investment Autopilot.
+ * Detects an installed desktop password manager so users can pop it open in 1 click from the
+ * sign-in toolbar or right-click menu if universal autofill isn't already bound to a hotkey.
+ */
+function detectInstalledPasswordManager(): DetectedPasswordApp | null {
+  if (process.platform === 'darwin') {
+    const candidates: DetectedPasswordApp[] = [
+      { label: '1Password', appPath: '/Applications/1Password.app' },
+      { label: 'Bitwarden', appPath: '/Applications/Bitwarden.app' },
+      { label: 'Proton Pass', appPath: '/Applications/Proton Pass.app' },
+      { label: 'Dashlane', appPath: '/Applications/Dashlane.app' },
+      { label: 'KeePassXC', appPath: '/Applications/KeePassXC.app' },
+      { label: 'Keeper', appPath: '/Applications/Keeper Password Manager.app' },
+      { label: 'Apple Passwords', appPath: '/System/Applications/Passwords.app' },
+    ];
+    for (const c of candidates) {
+      if (existsSync(c.appPath)) return c;
+    }
+  }
+  return null;
+}
+
+/**
+ * Strips `Electron/...` and `Meld/...` tokens from the session User-Agent so banks render standard
+ * HTML `autocomplete="username"` / `autocomplete="current-password"` fields and WebAuthn Passkeys.
+ */
+function cleanBrowserUserAgent(rawUa: string): string {
+  return rawUa
+    .replace(/\s*\b(?:Electron|Meld)\/[^\s]+/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+/**
+ * Isolated Electron Vault session manager with native Password Manager compatibility and hands-free
+ * Post-Login 2-Year & Investment Autopilot.
  *
- * Architecture:
- *  - Top 62px trusted Meld header bar (completely isolated from bank DOM/CSP)
- *  - Visible `bankView` where the user signs in directly with Passkeys / 2FA
- *  - Off-screen desktop-sized `workerView` stacked underneath `bankView` in the same
- *    `persist:meld-vault-<partitionId>` session, allowing Autopilot to crawl every discovered
- *    account's 24-month transaction history, paginated tables, investment positions, cost basis,
- *    trade/dividend activity, and loan/card APRs without flickering the user's visible screen.
- *  - Automatically imports and closes the window once hydration finishes (Plaid-Link parity).
+ * Key Password-Manager & Autofill Invariants:
+ *  1. The bank's `https://` page runs directly in the `BrowserWindow`'s PRIMARY `win.webContents`
+ *     (offset below the 62px `toolbarView`)—so macOS `Edit` shortcuts (`⌘V` Paste, `⌘C`, `⌘X`, `⌘A`),
+ *     1Password Universal Autofill (`⌘\`), Apple Passwords / macOS Accessibility AutoFill, Bitwarden
+ *     Desktop, and WebAuthn Passkeys inspect the root window and immediately see the real bank URL
+ *     and `<input type="password">` fields.
+ *  2. `app.setAccessibilitySupportEnabled(true)` is enabled so Chromium exposes the full `AXWebArea`,
+ *     `AXURL`, and `AXSecureTextField` tree to desktop password managers.
+ *  3. Includes a full native right-click context menu (`Paste`, `Type from Clipboard` to bypass bank
+ *     `onpaste` blocks, and 1-click `Open 1Password / Apple Passwords`) plus sign-in toolbar helpers.
+ *  4. Off-screen Autopilot crawling uses a separate hidden `BrowserWindow` created ONLY after login
+ *     completes, keeping the sign-in window's focus and accessibility tree 100% clean.
  */
 export class VaultManager {
   handleApiMessage(msg: unknown, reply: (msg: DesktopVaultIpcReply) => void) {
@@ -82,8 +138,19 @@ export class VaultManager {
 
   private openVaultWindow(partitionId: string, recipe: InstitutionRecipe): Promise<SessionCaptureBundle> {
     return new Promise<SessionCaptureBundle>((resolve, reject) => {
+      // Enable Chromium's native Accessibility tree (`AXWebArea`, `AXURL`, `AXSecureTextField`) so
+      // 1Password Universal Autofill (⌘\), macOS Passwords, and Bitwarden Desktop detect login inputs.
+      try {
+        app.setAccessibilitySupportEnabled(true);
+      } catch {
+        // Ignore on platforms where accessibility toggle is managed by OS
+      }
+
       const safePartition = `persist:meld-vault-${partitionId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
       const bankSession = session.fromPartition(safePartition);
+      bankSession.setUserAgent(cleanBrowserUserAgent(bankSession.getUserAgent()));
+
+      const passwordApp = detectInstalledPasswordManager();
 
       const exportsCaptured: CapturedExportFile[] = [];
       const fetchedExportUrls = new Set<string>();
@@ -96,7 +163,7 @@ export class VaultManager {
       const accumulatedCards = new Map<string, NonNullable<SessionCaptureBundle['accountCards']>[number]>();
       const accumulatedTables = new Map<string, CapturedTableSnapshot>();
       const accumulatedLiabilities = new Map<string, NonNullable<SessionCaptureBundle['liabilityCards']>[number]>();
-      const queuedRoutes = new Map<string, string>(); // url -> label
+      const queuedRoutes = new Map<string, string>();
       const visitedRoutes = new Set<string>();
 
       let latestPageUrl = recipe.loginUrl;
@@ -108,58 +175,166 @@ export class VaultManager {
       let autopilotProgressNote = '';
       let autoImportEnabled = true;
       let settled = false;
+      let workerWin: BrowserWindow | null = null;
 
+      const primaryDomain = recipe.domains[0] ?? new URL(recipe.loginUrl).hostname;
+
+      // IMPORTANT: `win.webContents` IS the bank page itself so OS password managers, Edit -> Paste (⌘V),
+      // and WebAuthn Passkeys target the primary webContents of the window directly.
       const win = new BrowserWindow({
         width: 1180,
         height: 840,
         minWidth: 720,
         minHeight: 560,
-        title: `Connect ${recipe.name} — Meld`,
+        title: `${recipe.name} — ${primaryDomain}`,
         autoHideMenuBar: true,
         webPreferences: {
-          sandbox: true,
-          contextIsolation: true,
-        },
-      });
-
-      // Off-screen desktop-width worker view stacked BELOW `bankView` so `bankView` paints 100%
-      // opaque on top while `workerView` keeps full 1180px desktop layout for multi-column tables.
-      const workerView = new WebContentsView({
-        webPreferences: {
           session: bankSession,
           sandbox: true,
           contextIsolation: true,
+          spellcheck: false,
         },
       });
-      const bankView = new WebContentsView({
+
+      const bankContents = win.webContents;
+      const primaryBankView = win.contentView.children[0];
+
+      // Top 62px Meld status & action bar runs in its own isolated child WebContentsView
+      const toolbarView = new WebContentsView({
         webPreferences: {
-          session: bankSession,
           sandbox: true,
           contextIsolation: true,
         },
       });
-      win.contentView.addChildView(workerView);
-      win.contentView.addChildView(bankView);
+      win.contentView.addChildView(toolbarView);
 
+      let layingOut = false;
       const layoutViews = () => {
-        if (win.isDestroyed()) return;
-        const [width = 1180, height = 840] = win.getContentSize();
-        const bounds = {
-          x: 0,
-          y: TOOLBAR_HEIGHT,
-          width: Math.max(100, width),
-          height: Math.max(100, height - TOOLBAR_HEIGHT),
-        };
-        workerView.setBounds({
-          x: 0,
-          y: TOOLBAR_HEIGHT,
-          width: Math.max(1180, width),
-          height: Math.max(760, height - TOOLBAR_HEIGHT),
-        });
-        bankView.setBounds(bounds);
+        if (layingOut || win.isDestroyed()) return;
+        layingOut = true;
+        try {
+          const [width = 1180, height = 840] = win.getContentSize();
+          const w = Math.max(100, width);
+          const bankHeight = Math.max(100, height - TOOLBAR_HEIGHT);
+          toolbarView.setBounds({ x: 0, y: 0, width: w, height: TOOLBAR_HEIGHT });
+          if (primaryBankView) {
+            const cur = primaryBankView.getBounds();
+            if (cur.x !== 0 || cur.y !== TOOLBAR_HEIGHT || cur.width !== w || cur.height !== bankHeight) {
+              primaryBankView.setBounds({ x: 0, y: TOOLBAR_HEIGHT, width: w, height: bankHeight });
+            }
+          }
+        } finally {
+          layingOut = false;
+        }
       };
       layoutViews();
       win.on('resize', layoutViews);
+      primaryBankView?.on('bounds-changed', layoutViews);
+
+      // Keep the window title aligned with the active bank hostname so 1Password / Bitwarden / KeePassXC
+      // domain matchers always recognize the institution domain.
+      const syncWindowTitleToDomain = (urlStr?: string) => {
+        if (win.isDestroyed()) return;
+        try {
+          const host = new URL(urlStr || bankContents.getURL() || recipe.loginUrl).hostname.replace(/^www\./, '');
+          const pageTitle = bankContents.getTitle()?.trim();
+          win.setTitle(pageTitle ? `${pageTitle} — ${host}` : `${recipe.name} — ${host}`);
+        } catch {
+          win.setTitle(`${recipe.name} — ${primaryDomain}`);
+        }
+      };
+      bankContents.on('page-title-updated', (event) => {
+        event.preventDefault();
+        syncWindowTitleToDomain();
+      });
+      bankContents.on('did-navigate', (_e, url) => {
+        layoutViews();
+        syncWindowTitleToDomain(url);
+      });
+
+      // Helper that types or pastes clipboard text directly into the focused input in `bankContents`
+      // (using `insertText` fallback so even bank forms that block `onpaste` in JS accept passwords!).
+      const pasteOrTypeClipboardIntoBank = async (forceType = false) => {
+        if (win.isDestroyed() || bankContents.isDestroyed()) return;
+        const text = await clipboard.readText();
+        if (!text || win.isDestroyed() || bankContents.isDestroyed()) return;
+        bankContents.focus();
+        try {
+          await bankContents.executeJavaScript(
+            `(() => {
+              const active = document.activeElement;
+              if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) return;
+              const isVis = (el) => {
+                const r = el.getBoundingClientRect();
+                return r.width > 4 && r.height > 4 && getComputedStyle(el).visibility !== 'hidden' && getComputedStyle(el).display !== 'none';
+              };
+              const inputs = Array.from(document.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"])')).filter(isVis);
+              const emptyTarget = inputs.find((i) => !i.value) || inputs[0];
+              if (emptyTarget) emptyTarget.focus();
+            })()`,
+            true,
+          );
+        } catch {
+          // Proceed with focus as-is if frame is cross-origin
+        }
+        if (forceType) {
+          await bankContents.insertText(text);
+        } else {
+          bankContents.paste();
+        }
+      };
+
+      const openPasswordManagerApp = () => {
+        if (!passwordApp) return;
+        void shell.openPath(passwordApp.appPath).catch(() => {});
+      };
+
+      // Native right-click context menu on the bank page (Cut, Copy, Paste, Type Clipboard, Open Password Manager)
+      bankContents.on('context-menu', async (_event, params) => {
+        if (win.isDestroyed() || bankContents.isDestroyed()) return;
+        const clipText = await clipboard.readText();
+        if (win.isDestroyed() || bankContents.isDestroyed()) return;
+        const items: MenuItemConstructorOptions[] = [];
+
+        if (params.isEditable) {
+          items.push(
+            {
+              label: 'Paste',
+              accelerator: 'CmdOrCtrl+V',
+              enabled: clipText.length > 0,
+              click: () => void pasteOrTypeClipboardIntoBank(false),
+            },
+            {
+              label: 'Type from Clipboard (Bypass Paste Block)',
+              enabled: clipText.length > 0,
+              click: () => void pasteOrTypeClipboardIntoBank(true),
+            },
+            { type: 'separator' },
+            { label: 'Cut', accelerator: 'CmdOrCtrl+X', enabled: params.editFlags.canCut, click: () => bankContents.cut() },
+            { label: 'Copy', accelerator: 'CmdOrCtrl+C', enabled: params.editFlags.canCopy, click: () => bankContents.copy() },
+            { label: 'Select All', accelerator: 'CmdOrCtrl+A', click: () => bankContents.selectAll() },
+          );
+          if (passwordApp) {
+            items.push(
+              { type: 'separator' },
+              {
+                label: `Open ${passwordApp.label}…`,
+                click: () => openPasswordManagerApp(),
+              },
+            );
+          }
+        } else if (params.selectionText) {
+          items.push({
+            label: 'Copy',
+            accelerator: 'CmdOrCtrl+C',
+            click: () => bankContents.copy(),
+          });
+        }
+
+        if (items.length > 0) {
+          Menu.buildFromTemplate(items).popup({ window: win });
+        }
+      });
 
       const buildCurrentBundle = (): SessionCaptureBundle => ({
         provider: 'vault',
@@ -201,7 +376,7 @@ export class VaultManager {
       };
 
       const pushToolbarState = () => {
-        if (win.isDestroyed() || settled) return;
+        if (win.isDestroyed() || toolbarView.webContents.isDestroyed() || settled) return;
         const counts = computeLiveCounts();
         const totalFound = counts.accountCount + counts.transactionCount + counts.holdingCount + counts.invTxnCount;
         const summary = formatCountParts(counts);
@@ -210,12 +385,13 @@ export class VaultManager {
         if (autopilotRunning) {
           ui = {
             phase: 'autopilot',
-            headline: autopilotProgressNote || `Syncing 2-year history & investments…`,
+            headline: autopilotProgressNote || 'Syncing 2-year history & investments…',
             subline: summary
               ? `${summary} collected so far — Meld is gathering all accounts automatically.`
               : 'Gathering your accounts, 24-month history, and investment positions…',
             ctaLabel: 'Import Now',
             autoImport: autoImportEnabled,
+            passwordAppLabel: null,
           };
         } else if (totalFound > 0) {
           ui = {
@@ -226,14 +402,20 @@ export class VaultManager {
               : 'Click Import to Meld to save directly to your computer.',
             ctaLabel: 'Import to Meld',
             autoImport: autoImportEnabled,
+            passwordAppLabel: null,
           };
         } else if (isAuthScreen) {
+          const autofillHint =
+            passwordApp?.label === '1Password'
+              ? 'Press ⌘\\ to autofill with 1Password, paste with ⌘V, or right-click any field.'
+              : 'Autofill or paste (⌘V) from your password manager, or right-click any field.';
           ui = {
             phase: 'signin',
             headline: `Sign in to ${recipe.name}`,
-            subline: 'Sign in once below. Meld will automatically gather all accounts, 2-year history & investments.',
+            subline: autofillHint,
             ctaLabel: null,
             autoImport: autoImportEnabled,
+            passwordAppLabel: passwordApp?.label ?? null,
           };
         } else {
           ui = {
@@ -242,10 +424,11 @@ export class VaultManager {
             subline: 'Waiting for your Accounts Overview page to finish loading…',
             ctaLabel: 'Try Import',
             autoImport: autoImportEnabled,
+            passwordAppLabel: null,
           };
         }
 
-        void win.webContents
+        void toolbarView.webContents
           .executeJavaScript(`window.__setToolbarState && window.__setToolbarState(${JSON.stringify(ui)});`)
           .catch(() => {});
       };
@@ -321,7 +504,7 @@ export class VaultManager {
             try {
               const resolved = new URL(exp.url, snap.pageUrl);
               if (resolved.origin === new URL(snap.pageUrl).origin) {
-                void fetchExportInSession(bankView, resolved.toString(), exp.format);
+                void fetchExportInSession(bankContents, resolved.toString(), exp.format);
               }
             } catch {
               // Ignore invalid export hrefs
@@ -331,14 +514,14 @@ export class VaultManager {
       };
 
       const fetchExportInSession = async (
-        view: WebContentsView,
+        contents: WebContents,
         exportUrl: string,
         format: 'qfx' | 'ofx' | 'csv',
       ) => {
-        if (settled || fetchedExportUrls.has(exportUrl) || view.webContents.isDestroyed()) return;
+        if (settled || fetchedExportUrls.has(exportUrl) || contents.isDestroyed()) return;
         fetchedExportUrls.add(exportUrl);
         try {
-          const content = (await view.webContents.executeJavaScript(
+          const content = (await contents.executeJavaScript(
             `fetch(${JSON.stringify(exportUrl)}, { credentials: 'include' }).then(r => r.ok ? r.text() : null).catch(() => null)`,
             true,
           )) as string | null;
@@ -357,19 +540,19 @@ export class VaultManager {
       };
 
       const fetchJsonInSession = async (
-        view: WebContentsView,
+        contents: WebContents,
         targetUrl: string,
         headers: Record<string, string>,
       ): Promise<unknown | null> => {
-        if (settled || view.webContents.isDestroyed()) return null;
+        if (settled || contents.isDestroyed()) return null;
         try {
-          const currentOrigin = new URL(view.webContents.getURL()).origin;
+          const currentOrigin = new URL(contents.getURL()).origin;
           if (new URL(targetUrl).origin !== currentOrigin) return null;
         } catch {
           return null;
         }
         try {
-          return (await view.webContents.executeJavaScript(
+          return (await contents.executeJavaScript(
             `fetch(${JSON.stringify(targetUrl)}, { method: 'GET', credentials: 'include', headers: ${JSON.stringify(headers)} }).then(r => r.ok ? r.json() : null).catch(() => null)`,
             true,
           )) as unknown | null;
@@ -378,9 +561,7 @@ export class VaultManager {
         }
       };
 
-      // Replays observed financial GET APIs across 24 months (four 6-month windows) & all discovered
-      // account IDs, and follows `nextCursor` / `nextUrl` / `offset` pagination automatically.
-      const runApiTwoYearBackfill = async (view: WebContentsView) => {
+      const runApiTwoYearBackfill = async (contents: WebContents) => {
         const rawAcctIds = [...discoveredRawAccountIds];
         const twoYearsAgoIso = new Date(Date.now() - 730 * 86_400_000).toISOString().slice(0, 10);
 
@@ -395,12 +576,11 @@ export class VaultManager {
             let pageDepth = 0;
             while (curUrl && pageDepth < MAX_API_CURSOR_PAGES && !settled) {
               pageDepth++;
-              const json = await fetchJsonInSession(view, curUrl, obsReq.headers);
+              const json = await fetchJsonInSession(contents, curUrl, obsReq.headers);
               if (!json) break;
               const yielded = ingestNetworkJson(curUrl, json);
               if (!yielded) break;
 
-              // Stop paginating if this batch already reached >= 2 years back
               try {
                 const probe = executeSessionCapture(
                   { provider: 'vault', pageUrl: curUrl, network: [{ url: curUrl, json }] },
@@ -422,9 +602,95 @@ export class VaultManager {
         }
       };
 
-      const loadWorkerUrlWithTimeout = (url: string, timeoutMs = 5500): Promise<void> =>
+      // Tier 2: Out-of-band CDP Network tap helper
+      const attachCdpNetworkTap = (contents: WebContents) => {
+        const reqMeta = new Map<string, { url: string; method: string; headers: Record<string, string> }>();
+        const jsonReqIds = new Map<string, { url: string; method: string; headers: Record<string, string> }>();
+        try {
+          contents.debugger.attach('1.3');
+          void contents.debugger.sendCommand('Network.enable', {
+            maxPostDataSize: 0,
+            maxResourceBufferSize: MAX_JSON_BYTES,
+          });
+          contents.debugger.on('message', (_event, method, params: Record<string, unknown>) => {
+            if (method === 'Network.requestWillBeSent') {
+              const req = (params.request ?? {}) as Record<string, unknown>;
+              const reqMethod = String(req.method ?? 'GET').toUpperCase();
+              const url = String(req.url ?? '');
+              const rawHeaders = (req.headers ?? {}) as Record<string, unknown>;
+              const safeHeaders: Record<string, string> = {};
+              for (const [hk, hv] of Object.entries(rawHeaders)) {
+                if (SAFE_REPLAY_HEADER_RE.test(hk) && typeof hv === 'string') {
+                  safeHeaders[hk] = hv;
+                }
+              }
+              reqMeta.set(String(params.requestId ?? ''), { url, method: reqMethod, headers: safeHeaders });
+            } else if (method === 'Network.responseReceived') {
+              const reqId = String(params.requestId ?? '');
+              const meta = reqMeta.get(reqId);
+              reqMeta.delete(reqId);
+              const response = (params.response ?? {}) as Record<string, unknown>;
+              const mime = String(response.mimeType ?? '').toLowerCase();
+              const url = String(response.url ?? meta?.url ?? '');
+              const type = String(params.type ?? '');
+              if (
+                (type === 'XHR' || type === 'Fetch') &&
+                (mime.includes('json') ||
+                  /\b(graphql|api|accounts|transactions|positions|holdings|activity|summary|history|portfolio|trades)\b/i.test(url))
+              ) {
+                jsonReqIds.set(reqId, meta ?? { url, method: 'GET', headers: {} });
+              }
+            } else if (method === 'Network.loadingFinished') {
+              const reqId = String(params.requestId ?? '');
+              const meta = jsonReqIds.get(reqId);
+              if (!meta) return;
+              jsonReqIds.delete(reqId);
+              const encodedLen = Number(params.encodedDataLength ?? 0);
+              if (encodedLen > MAX_JSON_BYTES) return;
+
+              void contents.debugger
+                .sendCommand('Network.getResponseBody', { requestId: reqId })
+                .then((res: { body?: string; base64Encoded?: boolean }) => {
+                  if (!res?.body) return;
+                  const raw = res.base64Encoded ? Buffer.from(res.body, 'base64').toString('utf8') : res.body;
+                  const parsed = JSON.parse(raw) as unknown;
+                  const yielded = ingestNetworkJson(meta.url, parsed);
+                  if (yielded && meta.method === 'GET') {
+                    observedGetApis.set(meta.url, { url: meta.url, headers: meta.headers });
+                  }
+                })
+                .catch(() => {});
+            }
+          });
+        } catch (err) {
+          log('vault', `CDP network tap unavailable: ${(err as Error).message}`);
+        }
+      };
+      attachCdpNetworkTap(bankContents);
+
+      const ensureHiddenWorkerWindow = (): BrowserWindow => {
+        if (workerWin && !workerWin.isDestroyed()) return workerWin;
+        workerWin = new BrowserWindow({
+          show: false,
+          width: 1180,
+          height: 780,
+          webPreferences: {
+            session: bankSession,
+            sandbox: true,
+            contextIsolation: true,
+          },
+        });
+        workerWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+        workerWin.webContents.on('will-navigate', (event, url) => {
+          if (!url.startsWith('https://')) event.preventDefault();
+        });
+        attachCdpNetworkTap(workerWin.webContents);
+        return workerWin;
+      };
+
+      const loadWorkerUrlWithTimeout = (worker: BrowserWindow, url: string, timeoutMs = 5500): Promise<void> =>
         new Promise((done) => {
-          if (settled || workerView.webContents.isDestroyed()) {
+          if (settled || worker.isDestroyed() || worker.webContents.isDestroyed()) {
             done();
             return;
           }
@@ -433,21 +699,22 @@ export class VaultManager {
             if (finished) return;
             finished = true;
             clearTimeout(timer);
-            workerView.webContents.off('did-finish-load', onLoad);
-            workerView.webContents.off('did-fail-load', onLoad);
+            if (!worker.isDestroyed() && !worker.webContents.isDestroyed()) {
+              worker.webContents.off('did-finish-load', onLoad);
+              worker.webContents.off('did-fail-load', onLoad);
+            }
             done();
           };
-          const onLoad = () => setTimeout(finish, 850); // Allow SPA XHRs to fire after load
+          const onLoad = () => setTimeout(finish, 850);
           const timer = setTimeout(finish, timeoutMs);
-          workerView.webContents.once('did-finish-load', onLoad);
-          workerView.webContents.once('did-fail-load', onLoad);
-          void workerView.webContents.loadURL(url).catch(() => finish());
+          worker.webContents.once('did-finish-load', onLoad);
+          worker.webContents.once('did-fail-load', onLoad);
+          void worker.webContents.loadURL(url).catch(() => finish());
         });
 
       const prioritizeQueuedRoute = (): [string, string] | null => {
         const entries = [...queuedRoutes.entries()].filter(([u]) => !visitedRoutes.has(u));
         if (entries.length === 0) return null;
-        // Prioritize individual account links (with 4-digit masks) & investment positions/activity tabs
         entries.sort((a, b) => {
           const score = ([u, lbl]: [string, string]) => {
             const s = `${u} ${lbl}`;
@@ -466,73 +733,69 @@ export class VaultManager {
       const runPostLoginAutopilot = async () => {
         if (settled || autopilotRunning || autopilotCompleted) return;
         autopilotRunning = true;
-        autopilotProgressNote = `Syncing 2-year history & investments…`;
+        autopilotProgressNote = 'Syncing 2-year history & investments…';
         pushToolbarState();
 
         try {
-          // 1. Let initial post-login dashboard XHRs settle, then snapshot main view
           await new Promise((r) => setTimeout(r, 900));
           if (settled) return;
 
           try {
-            const mainSnap = (await bankView.webContents.executeJavaScript(
+            const mainSnap = (await bankContents.executeJavaScript(
               DOM_EXTRACTION_SCRIPT,
               true,
             )) as DomInspectionSnapshot;
             if (mainSnap && typeof mainSnap === 'object') mergeDomSnapshot(mainSnap, true);
           } catch {}
 
-          // 2. First pass: replay any dashboard APIs across 24 months & all discovered accounts
-          await runApiTwoYearBackfill(bankView);
+          await runApiTwoYearBackfill(bankContents);
 
-          // 3. Second pass: visit discovered account, positions, holdings, and activity routes in
-          //    off-screen `workerView` (zero flicker on `bankView`), expanding date ranges to 24 months
-          //    and auto-advancing pagination!
-          const mainUrl = bankView.webContents.getURL();
+          const mainUrl = bankContents.getURL();
           if (mainUrl) visitedRoutes.add(mainUrl);
 
           let visitedCount = 0;
-          while (!settled && visitedCount < MAX_AUTOPILOT_ROUTES) {
-            const next = prioritizeQueuedRoute();
-            if (!next) break;
-            const [routeUrl, routeLabel] = next;
-            queuedRoutes.delete(routeUrl);
-            visitedRoutes.add(routeUrl);
-            visitedCount++;
+          if (queuedRoutes.size > 0 && !settled) {
+            const worker = ensureHiddenWorkerWindow();
+            while (!settled && visitedCount < MAX_AUTOPILOT_ROUTES && !worker.isDestroyed()) {
+              const next = prioritizeQueuedRoute();
+              if (!next) break;
+              const [routeUrl, routeLabel] = next;
+              queuedRoutes.delete(routeUrl);
+              visitedRoutes.add(routeUrl);
+              visitedCount++;
 
-            const totalPlanned = Math.min(MAX_AUTOPILOT_ROUTES, visitedCount + queuedRoutes.size);
-            const cleanLabel = routeLabel.slice(0, 36);
-            autopilotProgressNote = `Syncing ${cleanLabel} (${visitedCount} of ${totalPlanned})…`;
-            pushToolbarState();
+              const totalPlanned = Math.min(MAX_AUTOPILOT_ROUTES, visitedCount + queuedRoutes.size);
+              const cleanLabel = routeLabel.slice(0, 36);
+              autopilotProgressNote = `Syncing ${cleanLabel} (${visitedCount} of ${totalPlanned})…`;
+              pushToolbarState();
 
-            await loadWorkerUrlWithTimeout(routeUrl);
-            if (settled || workerView.webContents.isDestroyed()) break;
+              await loadWorkerUrlWithTimeout(worker, routeUrl);
+              if (settled || worker.isDestroyed() || worker.webContents.isDestroyed()) break;
 
-            // Expand date filters to 24 months / 2 years & paginate up to 10 pages on this account
-            for (let pageStep = 0; pageStep < 10 && !settled; pageStep++) {
-              try {
-                const snap = (await workerView.webContents.executeJavaScript(
-                  DOM_EXTRACTION_SCRIPT,
-                  true,
-                )) as DomInspectionSnapshot;
-                if (snap && typeof snap === 'object') {
-                  mergeDomSnapshot(snap, false);
-                  pushToolbarState();
+              for (let pageStep = 0; pageStep < 10 && !settled; pageStep++) {
+                try {
+                  const snap = (await worker.webContents.executeJavaScript(
+                    DOM_EXTRACTION_SCRIPT,
+                    true,
+                  )) as DomInspectionSnapshot;
+                  if (snap && typeof snap === 'object') {
+                    mergeDomSnapshot(snap, false);
+                    pushToolbarState();
+                  }
+
+                  const advanced = (await worker.webContents.executeJavaScript(
+                    buildExpandAndPaginateScript(pageStep === 0),
+                    true,
+                  )) as boolean;
+                  if (!advanced) break;
+                  await new Promise((r) => setTimeout(r, 550));
+                } catch {
+                  break;
                 }
-
-                const advanced = (await workerView.webContents.executeJavaScript(
-                  buildExpandAndPaginateScript(pageStep === 0),
-                  true,
-                )) as boolean;
-                if (!advanced) break;
-                await new Promise((r) => setTimeout(r, 550));
-              } catch {
-                break;
               }
-            }
 
-            // Also widen any new XHR endpoints discovered while visiting this account route
-            await runApiTwoYearBackfill(workerView);
+              await runApiTwoYearBackfill(worker.webContents);
+            }
           }
 
           autopilotCompleted = true;
@@ -541,22 +804,24 @@ export class VaultManager {
           pushToolbarState();
         }
 
-        // Hands-free Plaid-style auto-import once hydration finishes with real financial data
         if (!settled && autoImportEnabled) {
           const finalCounts = computeLiveCounts();
           if (finalCounts.accountCount > 0 || finalCounts.holdingCount > 0 || finalCounts.transactionCount > 0) {
             const summary = formatCountParts(finalCounts);
-            void win.webContents
-              .executeJavaScript(
-                `window.__setToolbarState && window.__setToolbarState(${JSON.stringify({
-                  phase: 'ready',
-                  headline: `Complete! Importing ${summary}…`,
-                  subline: 'Saving directly to your computer and closing window…',
-                  ctaLabel: 'Importing…',
-                  autoImport: true,
-                } satisfies ToolbarUiState)});`,
-              )
-              .catch(() => {});
+            if (!toolbarView.webContents.isDestroyed()) {
+              void toolbarView.webContents
+                .executeJavaScript(
+                  `window.__setToolbarState && window.__setToolbarState(${JSON.stringify({
+                    phase: 'ready',
+                    headline: `Complete! Importing ${summary}…`,
+                    subline: 'Saving directly to your computer and closing window…',
+                    ctaLabel: 'Importing…',
+                    autoImport: true,
+                    passwordAppLabel: null,
+                  } satisfies ToolbarUiState)});`,
+                )
+                .catch(() => {});
+            }
             await new Promise((r) => setTimeout(r, 750));
             if (!settled) void finishSync();
           }
@@ -564,14 +829,14 @@ export class VaultManager {
       };
 
       const inspectMainDomQuietly = async () => {
-        if (settled || inspectingDom || win.isDestroyed() || bankView.webContents.isDestroyed()) return;
-        if (bankView.webContents.isLoadingMainFrame()) return;
-        const currentUrl = bankView.webContents.getURL();
+        if (settled || inspectingDom || win.isDestroyed() || bankContents.isDestroyed()) return;
+        if (bankContents.isLoadingMainFrame()) return;
+        const currentUrl = bankContents.getURL();
         if (!currentUrl || !currentUrl.startsWith('https://')) return;
 
         inspectingDom = true;
         try {
-          const snap = (await bankView.webContents.executeJavaScript(
+          const snap = (await bankContents.executeJavaScript(
             DOM_EXTRACTION_SCRIPT,
             true,
           )) as DomInspectionSnapshot;
@@ -598,14 +863,19 @@ export class VaultManager {
         void inspectMainDomQuietly();
       }, 1600);
 
-      bankView.webContents.on('did-finish-load', () => {
+      bankContents.on('did-finish-load', () => {
+        layoutViews();
+        syncWindowTitleToDomain();
+        bankContents.focus();
+        pushToolbarState();
         void inspectMainDomQuietly();
       });
-      bankView.webContents.on('did-navigate-in-page', () => {
+      bankContents.on('did-navigate-in-page', () => {
+        syncWindowTitleToDomain();
         void inspectMainDomQuietly();
       });
 
-      // Tier 1: Capture structured QFX / OFX / CSV / FDX downloads across both views
+      // Tier 1: Capture structured QFX / OFX / CSV / FDX downloads
       const onWillDownload = (_event: Electron.Event, item: DownloadItem) => {
         const filename = item.getFilename();
         const mime = item.getMimeType().toLowerCase();
@@ -642,108 +912,45 @@ export class VaultManager {
       };
       bankSession.on('will-download', onWillDownload);
 
-      // Tier 2: Attach out-of-band CDP Network tap to both `bankView` and `workerView`
-      const attachCdpNetworkTap = (view: WebContentsView) => {
-        const reqMeta = new Map<string, { url: string; method: string; headers: Record<string, string> }>();
-        const jsonReqIds = new Map<string, { url: string; method: string; headers: Record<string, string> }>();
-        try {
-          view.webContents.debugger.attach('1.3');
-          void view.webContents.debugger.sendCommand('Network.enable', {
-            maxPostDataSize: 0,
-            maxResourceBufferSize: MAX_JSON_BYTES,
-          });
-          view.webContents.debugger.on('message', (_event, method, params: Record<string, unknown>) => {
-            if (method === 'Network.requestWillBeSent') {
-              const req = (params.request ?? {}) as Record<string, unknown>;
-              const reqMethod = String(req.method ?? 'GET').toUpperCase();
-              const url = String(req.url ?? '');
-              const rawHeaders = (req.headers ?? {}) as Record<string, unknown>;
-              const safeHeaders: Record<string, string> = {};
-              for (const [hk, hv] of Object.entries(rawHeaders)) {
-                if (SAFE_REPLAY_HEADER_RE.test(hk) && typeof hv === 'string') {
-                  safeHeaders[hk] = hv;
-                }
-              }
-              reqMeta.set(String(params.requestId ?? ''), { url, method: reqMethod, headers: safeHeaders });
-            } else if (method === 'Network.responseReceived') {
-              const reqId = String(params.requestId ?? '');
-              const meta = reqMeta.get(reqId);
-              reqMeta.delete(reqId);
-              const response = (params.response ?? {}) as Record<string, unknown>;
-              const mime = String(response.mimeType ?? '').toLowerCase();
-              const url = String(response.url ?? meta?.url ?? '');
-              const type = String(params.type ?? '');
-              if (
-                (type === 'XHR' || type === 'Fetch') &&
-                (mime.includes('json') ||
-                  /\b(graphql|api|accounts|transactions|positions|holdings|activity|summary|history|portfolio|trades)\b/i.test(url))
-              ) {
-                jsonReqIds.set(reqId, meta ?? { url, method: 'GET', headers: {} });
-              }
-            } else if (method === 'Network.loadingFinished') {
-              const reqId = String(params.requestId ?? '');
-              const meta = jsonReqIds.get(reqId);
-              if (!meta) return;
-              jsonReqIds.delete(reqId);
-              const encodedLen = Number(params.encodedDataLength ?? 0);
-              if (encodedLen > MAX_JSON_BYTES) return;
-
-              void view.webContents.debugger
-                .sendCommand('Network.getResponseBody', { requestId: reqId })
-                .then((res: { body?: string; base64Encoded?: boolean }) => {
-                  if (!res?.body) return;
-                  const raw = res.base64Encoded ? Buffer.from(res.body, 'base64').toString('utf8') : res.body;
-                  const parsed = JSON.parse(raw) as unknown;
-                  const yielded = ingestNetworkJson(meta.url, parsed);
-                  if (yielded && meta.method === 'GET') {
-                    observedGetApis.set(meta.url, { url: meta.url, headers: meta.headers });
-                  }
-                })
-                .catch(() => {});
-            }
-          });
-        } catch (err) {
-          log('vault', `CDP network tap unavailable: ${(err as Error).message}`);
+      // Enforce HTTPS-only navigation in the bank viewport
+      bankContents.setWindowOpenHandler(({ url }) => {
+        if (url.startsWith('https://')) {
+          void bankContents.loadURL(url);
         }
-      };
-      attachCdpNetworkTap(bankView);
-      attachCdpNetworkTap(workerView);
-
-      // Enforce HTTPS-only navigation in both bank viewports
-      for (const view of [bankView, workerView]) {
-        view.webContents.setWindowOpenHandler(({ url }) => {
-          if (url.startsWith('https://') && view === bankView) {
-            void bankView.webContents.loadURL(url);
-          }
-          return { action: 'deny' };
-        });
-        view.webContents.on('will-navigate', (event, url) => {
-          if (!url.startsWith('https://')) {
-            event.preventDefault();
-          }
-        });
-      }
+        return { action: 'deny' };
+      });
+      bankContents.on('will-navigate', (event, url) => {
+        if (!url.startsWith('https://')) {
+          event.preventDefault();
+        }
+      });
 
       const cleanup = () => {
         clearInterval(pollTimer);
         bankSession.off('will-download', onWillDownload);
-        for (const view of [bankView, workerView]) {
+        for (const contents of [bankContents, workerWin?.webContents]) {
           try {
-            if (!view.webContents.isDestroyed() && view.webContents.debugger.isAttached()) {
-              view.webContents.debugger.detach();
+            if (contents && !contents.isDestroyed() && contents.debugger.isAttached()) {
+              contents.debugger.detach();
             }
           } catch {
             // Ignore detach races on window close
           }
         }
+        try {
+          if (workerWin && !workerWin.isDestroyed()) {
+            workerWin.destroy();
+          }
+        } catch {}
+        workerWin = null;
       };
 
       const finishSync = async () => {
         if (settled) return;
         settled = true;
         try {
-          if (!bankView.webContents.isDestroyed()) {
-            const snap = (await bankView.webContents.executeJavaScript(
+          if (!bankContents.isDestroyed()) {
+            const snap = (await bankContents.executeJavaScript(
               DOM_EXTRACTION_SCRIPT,
               true,
             )) as DomInspectionSnapshot;
@@ -767,8 +974,8 @@ export class VaultManager {
         reject(new Error(reason));
       };
 
-      // Trusted toolbar actions navigate to `https://vault.meld.internal/{sync|cancel|toggle-auto}`
-      win.webContents.on('will-navigate', (event, url) => {
+      // Trusted toolbar actions navigate `toolbarView` to `https://vault.meld.internal/{...}`
+      toolbarView.webContents.on('will-navigate', (event, url) => {
         event.preventDefault();
         if (url === 'https://vault.meld.internal/sync') {
           void finishSync();
@@ -777,19 +984,28 @@ export class VaultManager {
         } else if (url === 'https://vault.meld.internal/toggle-auto') {
           autoImportEnabled = !autoImportEnabled;
           pushToolbarState();
+        } else if (url === 'https://vault.meld.internal/paste') {
+          void pasteOrTypeClipboardIntoBank(true);
+        } else if (url === 'https://vault.meld.internal/open-passwords') {
+          openPasswordManagerApp();
+          bankContents.focus();
         }
       });
 
       win.on('closed', () => cancelSync('Vault window closed before syncing.'));
 
-      void win.loadURL(renderToolbarHtml(recipe.name));
-      void bankView.webContents.loadURL(recipe.loginUrl);
+      void toolbarView.webContents.loadURL(renderToolbarHtml(recipe.name, passwordApp?.label ?? null));
+      toolbarView.webContents.once('did-finish-load', () => {
+        pushToolbarState();
+      });
+      void bankContents.loadURL(recipe.loginUrl);
     });
   }
 }
 
-function renderToolbarHtml(institutionName: string): string {
+function renderToolbarHtml(institutionName: string, passwordAppLabel: string | null): string {
   const safeName = institutionName.replace(/[<>&"]/g, '');
+  const safePwLabel = (passwordAppLabel ?? '').replace(/[<>&"]/g, '');
   const html = `<!doctype html>
 <meta charset="utf-8">
 <style>
@@ -876,13 +1092,24 @@ function renderToolbarHtml(institutionName: string): string {
   }
   a.btn {
     text-decoration: none;
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 600;
-    padding: 8px 13px;
+    padding: 7px 12px;
     border-radius: 8px;
     cursor: pointer;
     transition: background-color 140ms ease, opacity 140ms ease;
     white-space: nowrap;
+  }
+  a.signin-tool {
+    display: none;
+    color: #e2e8f0;
+    background: rgba(255, 255, 255, 0.1);
+  }
+  a.signin-tool:hover {
+    background: rgba(255, 255, 255, 0.18);
+  }
+  body[data-phase="signin"] a.signin-tool.enabled {
+    display: inline-flex;
   }
   a.auto-toggle {
     display: none;
@@ -951,10 +1178,12 @@ function renderToolbarHtml(institutionName: string): string {
     </div>
     <div class="copy">
       <div class="headline" id="headline">Sign in to ${safeName}</div>
-      <div class="subline" id="subline">Sign in once below. Meld will automatically gather all accounts, 2-year history &amp; investments.</div>
+      <div class="subline" id="subline">Autofill or paste (⌘V) from your password manager, or right-click any field.</div>
     </div>
   </div>
   <div class="actions">
+    <a class="btn signin-tool ${safePwLabel ? 'enabled' : ''}" id="pwBtn" href="https://vault.meld.internal/open-passwords">${safePwLabel ? `Open ${safePwLabel}` : 'Passwords'}</a>
+    <a class="btn signin-tool enabled" id="pasteBtn" title="Types clipboard into the focused input even if the bank blocks paste" href="https://vault.meld.internal/paste">Paste Clipboard</a>
     <a class="btn auto-toggle" id="autoBtn" href="https://vault.meld.internal/toggle-auto">Auto-finish: On</a>
     <a class="btn cancel" href="https://vault.meld.internal/cancel">Cancel</a>
     <a class="btn sync" id="syncBtn" href="https://vault.meld.internal/sync">Import to Meld</a>
@@ -974,24 +1203,26 @@ function renderToolbarHtml(institutionName: string): string {
       var ic = document.getElementById('icon');
       var btn = document.getElementById('syncBtn');
       var autoBtn = document.getElementById('autoBtn');
+      var pwBtn = document.getElementById('pwBtn');
       if (h) h.textContent = st.headline || '';
       if (s) s.textContent = st.subline || '';
       if (ic) ic.innerHTML = ICONS[st.phase] || ICONS.signin;
       if (btn && st.ctaLabel) btn.textContent = st.ctaLabel;
       if (autoBtn) autoBtn.textContent = st.autoImport ? 'Auto-finish: On' : 'Auto-finish: Off';
+      if (pwBtn) {
+        if (st.passwordAppLabel) {
+          pwBtn.textContent = 'Open ' + st.passwordAppLabel;
+          pwBtn.classList.add('enabled');
+        } else {
+          pwBtn.classList.remove('enabled');
+        }
+      }
     };
   </script>
 </body>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
-/**
- * Executed inside the off-screen `workerView` on each account route:
- *  1. On first pass (`expandRange === true`), selects the widest available date-range option
- *     (e.g. "24 months", "2 years", "All", "18 months", "12 months") in any date filter `<select>`.
- *  2. Otherwise clicks safe table/activity pagination buttons ("Load more", "Show more", "View more", "Next")
- *     to advance through up to 2 years of paginated transactions or investment trades.
- */
 function buildExpandAndPaginateScript(expandRange: boolean): string {
   return `(() => {
     const clean = (s) => (s || '').replace(/\\s+/g, ' ').trim();
@@ -1004,7 +1235,6 @@ function buildExpandAndPaginateScript(expandRange: boolean): string {
     };
 
     if (${expandRange ? 'true' : 'false'}) {
-      // 1. Expand <select> date range dropdowns to 2 years / 24 months / All available
       const selects = Array.from(document.querySelectorAll('select')).filter(isVisible);
       for (const sel of selects) {
         const opts = Array.from(sel.options);
@@ -1019,7 +1249,6 @@ function buildExpandAndPaginateScript(expandRange: boolean): string {
       }
     }
 
-    // 2. Click safe non-destructive "Show more" / "Load more" / "Next page" controls
     const forbidden = /\\b(logout|sign\\s*out|transfer|pay|zelle|wire|trade|buy|sell|submit|apply|open|close|delete|cancel)\\b/i;
     const controls = Array.from(
       document.querySelectorAll('button, a[role="button"], [aria-label*="Next" i], a[rel="next"], [class*="pagination" i] button, [class*="pagination" i] a'),
@@ -1038,11 +1267,6 @@ function buildExpandAndPaginateScript(expandRange: boolean): string {
   })()`;
 }
 
-/**
- * Self-contained read-only DOM/ARIA inspection script. Mutates zero page state and attaches zero
- * globals. Extracts tables, account summary cards, liability APR/minimum-payment details, direct
- * QFX/OFX/CSV export links, and candidate same-origin account/positions/activity links for Autopilot.
- */
 const DOM_EXTRACTION_SCRIPT = `(() => {
   const clean = (s) => (s || '').replace(/\\s+/g, ' ').trim();
   const isVisible = (el) => {
@@ -1063,7 +1287,6 @@ const DOM_EXTRACTION_SCRIPT = `(() => {
   const maskRe = /(?:[*•xX.…]{2,}|\\(\\s*[.…*•xX-]{2,}|ending\\s+in\\s+|[A-Za-z)]\\s+[-–—]\\s*)(\\d{4})\\b/i;
   const balGlobalRe = /[+-]?\\$\\s*[0-9,]+\\.\\d{2}/g;
 
-  // Detect active account heading hint when viewing a single account's detail/activity/positions page
   let accountMaskHint = null;
   let accountNameHint = null;
   for (const doc of docs) {
@@ -1080,7 +1303,6 @@ const DOM_EXTRACTION_SCRIPT = `(() => {
     if (accountMaskHint) break;
   }
 
-  // 1. Standard HTML <table> and ARIA [role="table"], [role="grid"]
   const tables = [];
   for (const doc of docs) {
     const tableNodes = Array.from(doc.querySelectorAll('table, [role="table"], [role="grid"]'));
@@ -1104,7 +1326,6 @@ const DOM_EXTRACTION_SCRIPT = `(() => {
     }
   }
 
-  // 2. Semantic account summary cards
   const accountCards = [];
   const seen = new Set();
   for (const doc of docs) {
@@ -1131,7 +1352,6 @@ const DOM_EXTRACTION_SCRIPT = `(() => {
     }
   }
 
-  // 3. Liability details on credit card / loan / mortgage pages (APR %, Minimum Payment, Due Date, Credit Limit)
   const liabilityCards = [];
   if (accountMaskHint || accountNameHint) {
     const bodyText = clean(document.body ? document.body.innerText : '');
@@ -1151,7 +1371,6 @@ const DOM_EXTRACTION_SCRIPT = `(() => {
     }
   }
 
-  // 4. Candidate account / positions / holdings / activity links & direct QFX/OFX/CSV export links
   const candidateLinks = [];
   const exportLinks = [];
   const seenUrls = new Set();
@@ -1191,7 +1410,6 @@ const DOM_EXTRACTION_SCRIPT = `(() => {
     }
   }
 
-  // 5. Detect whether the user is still on a sign-in / 2FA / security verification page
   let hasVisibleAuthInput = false;
   for (const doc of docs) {
     const authInputs = Array.from(
