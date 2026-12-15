@@ -29,6 +29,6 @@ export default function SpendingScreen() {
   if (tab === 'income') return <IncomeTab header={header} />;
   if (tab === 'transactions') return <TransactionsTab header={header} />;
   if (tab === 'recurring') return <RecurringTab header={header} />;
-  if (tab === 'budgets') return <BudgetsTab header={header} />;
-  return <OverviewTab header={header} onOpenIncome={() => setTab('income')} />;
+  if (tab === 'budgets') return <BudgetsTab header={header} onOpenIncome={() => setTab('income')} />;
+  return <OverviewTab header={header} onOpenIncome={() => setTab('income')} onOpenBudgets={() => setTab('budgets')} />;
 }

@@ -11,6 +11,7 @@ export * from './equity';
 export * from './bonds';
 export * from './liabilities';
 export * from './overview';
+export * from './sankey';
 export * from './plaid';
 export * from './profile';
 export * from './transactions';
