@@ -1,9 +1,10 @@
-import type { CashflowPeriod, CategoryMonth } from '@meld/shared';
+import type { BudgetStatus, CashflowPeriod, CategoryMonth } from '@meld/shared';
 import { Link } from 'expo-router';
 import { useRef, useState, type ReactNode } from 'react';
 import { Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { Card } from '@/components/card';
+import { BudgetSankeyCard } from '@/components/cashflow/budget-sankey-card';
 import { CategoryExplorer } from '@/components/cashflow/category-explorer';
 import { KpiTiles } from '@/components/cashflow/kpi-tiles';
 import { PeriodControls } from '@/components/cashflow/period-controls';
@@ -28,7 +29,7 @@ import {
 } from '@/lib/cashflow';
 import { useContentWidth } from '@/lib/chat-panel';
 import { currentMonth } from '@/lib/format';
-import { useCashflowPeriod, useSpendingByMonth } from '@/lib/queries';
+import { useBudgets, useCashflowPeriod, useSpendingByMonth } from '@/lib/queries';
 
 /** Months of history in the stacked chart. */
 const HISTORY_MONTHS = 12;
@@ -36,7 +37,15 @@ const HISTORY_MONTHS = 12;
 const NOTES_MIN_WIDTH = 900;
 
 /** Cash flow for a period: totals, trends, and where spending went. */
-export function OverviewTab({ header, onOpenIncome }: { header: ReactNode; onOpenIncome?: () => void }) {
+export function OverviewTab({
+  header,
+  onOpenIncome,
+  onOpenBudgets,
+}: {
+  header: ReactNode;
+  onOpenIncome?: () => void;
+  onOpenBudgets?: () => void;
+}) {
   const width = useContentWidth();
   const [mode, setMode] = useState<PeriodMode>('ytd');
   const [month, setMonth] = useState(currentMonth);
@@ -45,8 +54,9 @@ export function OverviewTab({ header, onOpenIncome }: { header: ReactNode; onOpe
 
   const period = useCashflowPeriod(p.from, p.to);
   const history = useSpendingByMonth(HISTORY_MONTHS, p.to.slice(0, 7));
-  const refreshing = period.isRefetching || history.isRefetching;
-  const onRefresh = () => void Promise.all([period.refetch(), history.refetch()]);
+  const budgets = useBudgets(p.to.slice(0, 7));
+  const refreshing = period.isRefetching || history.isRefetching || budgets.isRefetching;
+  const onRefresh = () => void Promise.all([period.refetch(), history.refetch(), budgets.refetch()]);
 
   return (
     <Screen wide refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
@@ -65,7 +75,9 @@ export function OverviewTab({ header, onOpenIncome }: { header: ReactNode; onOpe
         errorMessage={period.error?.message}
         historyData={history.data}
         historyError={history.isError ? history.error.message : undefined}
+        budgets={budgets.data ?? []}
         onOpenIncome={onOpenIncome}
+        onOpenBudgets={onOpenBudgets}
       />
     </Screen>
   );
@@ -86,7 +98,9 @@ function OverviewBody({
   errorMessage,
   historyData,
   historyError,
+  budgets,
   onOpenIncome,
+  onOpenBudgets,
 }: {
   header: ReactNode;
   mode: PeriodMode;
@@ -102,7 +116,9 @@ function OverviewBody({
   errorMessage?: string;
   historyData: CategoryMonth[] | undefined;
   historyError?: string;
+  budgets: readonly BudgetStatus[];
   onOpenIncome?: () => void;
+  onOpenBudgets?: () => void;
 }) {
   const theme = useTheme();
   const screenScroll = useScreenScroll();
@@ -154,6 +170,18 @@ function OverviewBody({
       ) : (
         <>
           <KpiTiles period={data!} p={p} onOpenIncome={onOpenIncome} onOpenSpending={scrollToExplorer} />
+
+          <BudgetSankeyCard
+            period={data!}
+            budgets={budgets}
+            p={p}
+            mode={mode}
+            slots={slots}
+            context="overview"
+            onSelectCategory={(category, sub) => openCategory(category, p, sub)}
+            onSelectIncome={(sub) => (sub ? openCategory('INCOME', p, sub) : onOpenIncome?.())}
+            onOpenBudgets={onOpenBudgets}
+          />
 
           <View style={styles.columns}>
             {historyError ? (

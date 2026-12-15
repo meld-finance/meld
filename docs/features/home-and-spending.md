@@ -11,10 +11,10 @@ Net worth on Home, cash flow, income and category breakdowns on Cash Flow, and m
 ## Where to find it
 
 - **Home** — net worth trend, Worth your attention, Coming up
-- **Cash Flow → Overview** — cash flow, side-by-side spending and income category breakdown, interactive charts, and category drill-downs
+- **Cash Flow → Overview** — cash flow, Money Flow Sankey diagram, side-by-side spending and income category breakdown, interactive charts, and category drill-downs
 - **Cash Flow → Income** — bank deposit income, taxable vs. retirement interest and dividends, and your annual gross earned baseline
 - **Cash Flow → Transactions** — search, searchable account/category/subcategory pickers, date/amount/type filters, sorting, credit card payment breakdown, recategorize, and rules
-- **Cash Flow → Budgets** — monthly targets per category
+- **Cash Flow → Budgets** — Money Flow Sankey diagram and monthly targets per category
 
 ## Net worth
 
@@ -56,6 +56,8 @@ Net worth on Home, cash flow, income and category breakdowns on Cash Flow, and m
 ## Budgets
 
 **Budgets** are monthly targets per category, set under **Cash Flow → Budgets**.
+
+Both **Cash Flow → Overview** and **Cash Flow → Budgets** include an interactive **Money Flow** Sankey diagram tracing how net cash-flow income splits across **Budgeted** spending, **Unbudgeted** spending, and **Net savings**, then into spending categories (and adds a **From savings** inflow when spending exceeds income). Hover (or tap on mobile) any node or flow to inspect subcategories, deposit sources, and budget progress, click any category to drill into its merchants and transactions, or expand **Other** categories inline to review or edit targets. On multi-month **Overview** views (such as YTD or prior year), monthly budget targets scale across the selected period to show cumulative pace.
 
 ## Related
 
