@@ -249,7 +249,7 @@ export const MELD_DOC_GUIDES: readonly MeldDocGuide[] = [
   {
     "slug": "features/home-and-spending",
     "title": "Home, cash flow & budgets",
-    "description": "Net worth, cash flow, side-by-side category explorer, transaction filters, custom rules, and monthly budgets.",
+    "description": "Net worth, cash flow, Money Flow Sankey diagram, side-by-side category explorer, transaction filters, custom rules, and monthly budgets.",
     "sourcePath": "docs/features/home-and-spending.md",
     "sections": [
       {
@@ -1011,7 +1011,7 @@ export const MELD_DOC_SECTIONS: readonly MeldDocSection[] = [
     "doc": "features/home-and-spending",
     "docTitle": "Home, cash flow & budgets",
     "heading": "Overview",
-    "content": "Net worth on Home, cash flow, income and category breakdowns on Cash Flow, and monthly budget targets."
+    "content": "Net worth on Home, cash flow, Money Flow Sankey diagram, income and category breakdowns on Cash Flow, and monthly budget targets."
   },
   {
     "id": "features/home-and-spending#where-to-find-it",

@@ -1,7 +1,7 @@
 // Captures 2x Retina PNG screenshots of Meld into site/images/ (and updates matching
 // docs/images/features/ and docs/images/phone-access/ screenshots), keeps width/height attributes in site/index.html in sync,
 // and validates image resolution. Uses freshly seeded demo data (meld_demo) for investments.png,
-// spending*.png, transactions.png, and tax*.png, and Plaid's sandbox database (meld_sandbox) for the remaining shots.
+// spending*.png, transactions.png, budgets.png, and tax*.png, and Plaid's sandbox database (meld_sandbox) for the remaining shots.
 //
 // Usage:
 //   npm run site:screenshots                 # export web app, launch isolated API(s), capture & check
@@ -30,6 +30,7 @@ const MIN_WIDTHS = {
   'spending.png': 1800,
   'spending-categories.png': 1800,
   'transactions.png': 1800,
+  'budgets.png': 1800,
   'accounts.png': 1800,
   'cash.png': 1600,
   'investments.png': 1600,
@@ -47,6 +48,7 @@ const DEMO_SHOTS = new Set([
   'spending.png',
   'spending-categories.png',
   'transactions.png',
+  'budgets.png',
   'tax.png',
   'tax-breakdown.png',
   'tax-actions.png',
@@ -546,7 +548,7 @@ async function captureAll(urls, chatSessionId, demoCheckingId, profileDir, onlyS
         name: 'spending.png',
         path: '/spending',
         width: 1520,
-        height: 2200,
+        height: 2600,
         expectSvg: true,
         extraMs: 700,
         prepare: async (h) => {
@@ -561,6 +563,11 @@ async function captureAll(urls, chatSessionId, demoCheckingId, profileDir, onlyS
               break;
             }
             await h.sleep(150);
+          }
+          const sankeyHead = h.texts().find((i) => i.text === 'Money Flow');
+          if (sankeyHead) {
+            h.findCard(sankeyHead.el, 600, true).style.display = 'none';
+            await h.sleep(100);
           }
           const items = h.texts();
           const overviewTab = items.find((i) => i.el.closest('[role="tab"]')?.textContent?.trim() === 'Overview');
@@ -585,7 +592,7 @@ async function captureAll(urls, chatSessionId, demoCheckingId, profileDir, onlyS
         name: 'spending-categories.png',
         path: '/spending',
         width: 1520,
-        height: 2800,
+        height: 3600,
         expectSvg: false,
         extraMs: 700,
         prepare: async (h) => {
@@ -658,6 +665,64 @@ async function captureAll(urls, chatSessionId, demoCheckingId, profileDir, onlyS
           const yStart = Math.max(tabBottom + 6, Math.round(bannerCard.getBoundingClientRect().top) - 14);
           const rowBottom = Math.round(rowBox.getBoundingClientRect().bottom);
           const yEnd = nextRowText ? Math.min(rowBottom + 4, Math.round(nextRowText.r.top) - 8) : rowBottom + 6;
+          return { x: 248, y: yStart, width: 1272, height: yEnd - yStart };
+        },
+      },
+      {
+        name: 'budgets.png',
+        path: '/spending?tab=budgets',
+        width: 1520,
+        height: 2200,
+        expectSvg: true,
+        extraMs: 700,
+        prepare: async (h) => {
+          for (let i = 0; i < 25; i++) {
+            const items = h.texts();
+            if (
+              items.some((x) => x.text === 'Monthly Money Flow') &&
+              items.some((x) => x.text === 'Monthly budgets') &&
+              items.some((x) => x.text === 'Spending without a budget') &&
+              items.some((x) => x.text === '‹')
+            ) {
+              break;
+            }
+            await h.sleep(150);
+          }
+          const initialRange = h.texts().find((i) => i.text.includes(' – '))?.text ?? '';
+          const prevItem = h.texts().find((i) => i.text === '‹');
+          if (prevItem) {
+            (prevItem.el.closest('[role="button"]') || prevItem.el).click();
+          }
+          for (let i = 0; i < 25; i++) {
+            const items = h.texts();
+            const range = items.find((x) => x.text.includes(' – '))?.text ?? '';
+            const hasSvg = [...document.querySelectorAll('svg')].some((s) => s.getBoundingClientRect().width > 100);
+            if (
+              items.some((x) => x.text === 'Monthly Money Flow') &&
+              items.some((x) => x.text === 'Monthly budgets') &&
+              items.some((x) => x.text === 'Spending without a budget') &&
+              range &&
+              (!initialRange || range !== initialRange) &&
+              hasSvg
+            ) {
+              break;
+            }
+            await h.sleep(150);
+          }
+          await h.sleep(350);
+
+          const items = h.texts();
+          const budgetsTab = items.find((i) => i.el.closest('[role="tab"]')?.textContent?.trim() === 'Budgets');
+          const tablist = budgetsTab?.el.closest('[role="tablist"]') || budgetsTab?.el.parentElement;
+          const tabBottom = tablist ? Math.round(tablist.getBoundingClientRect().bottom) : 0;
+          const prevEl = items.find((i) => i.text === '‹')?.el;
+          const prevBtn = prevEl ? prevEl.closest('[role="button"]') || prevEl : null;
+          const sankeyCard = h.findCard(items.find((i) => i.text === 'Monthly Money Flow').el, 600, true);
+          const navTop = prevBtn ? prevBtn.getBoundingClientRect().top : sankeyCard.getBoundingClientRect().top - 56;
+          const budgetsCard = h.findCard(items.find((i) => i.text === 'Monthly budgets').el, 350, true);
+          const unbudgetedCard = h.findCard(items.find((i) => i.text === 'Spending without a budget').el, 350, true);
+          const yStart = Math.max(tabBottom + 6, Math.round(navTop) - 12);
+          const yEnd = Math.round(Math.max(budgetsCard.getBoundingClientRect().bottom, unbudgetedCard.getBoundingClientRect().bottom)) + 18;
           return { x: 248, y: yStart, width: 1272, height: yEnd - yStart };
         },
       },
