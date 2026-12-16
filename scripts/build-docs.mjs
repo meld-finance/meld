@@ -76,7 +76,7 @@ export const DOC_GROUPS = [
         slug: 'features/demo',
         sourcePath: 'docs/features/demo.md',
         title: 'Demo data & tour',
-        description: 'Explore the Rivera demo household and the ten-stop product tour without Plaid keys.',
+        description: 'Explore the Larson demo household and the ten-stop product tour without Plaid keys.',
         icon: 'map',
       },
       {

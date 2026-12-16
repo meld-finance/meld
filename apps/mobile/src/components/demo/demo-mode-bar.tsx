@@ -58,7 +58,7 @@ export function DemoModeBar() {
   async function handleReset() {
     const ok = await confirm(
       'Reset demo data?',
-      'This restores the Rivera sample household to its starting state.',
+      'This restores the Larson sample household to its starting state.',
       'Reset',
     );
     if (!ok) return;
@@ -89,8 +89,8 @@ export function DemoModeBar() {
           {wide ? (
             <ThemedText type="small" style={[styles.summary, { color: theme.text }]} numberOfLines={1}>
               {plaidReady
-                ? 'Sample household (Rivera family) — your real accounts are hidden'
-                : 'Sample household (Rivera family)'}
+                ? 'Sample household (Larson family) — your real accounts are hidden'
+                : 'Sample household (Larson family)'}
             </ThemedText>
           ) : !narrow ? (
             <ThemedText type="small" style={[styles.summary, { color: theme.text }]} numberOfLines={1}>

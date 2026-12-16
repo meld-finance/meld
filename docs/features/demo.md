@@ -12,9 +12,9 @@ Look around without Plaid keys or a passphrase. The demo household is built so e
 - Anytime after linking real accounts (including `.env` installs): **Account menu → Demo mode…** or **Settings → Demo mode**
 - While demo data is showing: **Start tour** / **Show tour**, **Reset data**, and **Back to my accounts** (or **Connect my banks**) in the purple **DEMO MODE** bar pinned to the top of every screen
 
-## The Rivera household
+## The Larson household
 
-**Look around first** (or switching into demo mode anytime) shows a made-up household, the Riveras, in its own database (`meld_demo`, or `DEMO_DATABASE_URL`), with two years of history dated up to today. Your real database stays untouched and hidden while demo data is active.
+**Look around first** (or switching into demo mode anytime) shows a made-up household, the Larsons, in its own database (`meld_demo`, or `DEMO_DATABASE_URL`), with two years of history dated up to today. Your real database stays untouched and hidden while demo data is active.
 
 The household is built so every area has something to show: checking that won't cover the card's autopay after childcare and the phone bill (an urgent alert), a Netflix price rise and a new Headspace charge, Disney+ stopped, eating out pushing food over budget, savings earning 0.4%, pre-profiled funds for look-through investment allocation, 401(k), HSA and Roth IRA room, sample federal and state tax withholding, taxable brokerage stock sales generating realized short-term and long-term capital gains, a fund to harvest for a tax loss, a rollover IRA with no beneficiary, and a will older than the younger child.
 
@@ -24,7 +24,7 @@ It's rebuilt automatically once it's two days old, so due dates and alerts stay 
 
 Even after linking real accounts (or in `.env`-configured installs), opening **Account menu → Demo mode…** or **Settings → Demo mode** switches into the isolated `meld_demo` database at runtime without restarting Meld.
 
-When entering demo mode, choose between **Start with guided tour** or **Explore sandbox on my own**, with an optional **Start with fresh sample data** toggle to rebuild the Riveras before switching.
+When entering demo mode, choose between **Start with guided tour** or **Explore sandbox on my own**, with an optional **Start with fresh sample data** toggle to rebuild the Larsons before switching.
 
 While demo mode is active, a purple **DEMO MODE** bar remains pinned at the top of every screen so you always know you are looking at sample data. Click **Back to my accounts** in the bar (or **Use my accounts** in Settings) to return immediately to your own database without restarting.
 
