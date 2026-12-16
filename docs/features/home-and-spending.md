@@ -2,7 +2,7 @@
 
 # Home, cash flow & budgets
 
-Net worth on Home, cash flow, income and category breakdowns on Cash Flow, and monthly budget targets.
+Net worth on Home, cash flow, Money Flow Sankey diagram, income and category breakdowns on Cash Flow, and monthly budget targets.
 
 ![Home with net worth and tasks](../images/features/home.png)
 
@@ -54,6 +54,8 @@ Net worth on Home, cash flow, income and category breakdowns on Cash Flow, and m
 **Recategorize** any transaction into Plaid's categories or your own custom categories and subcategories: tap a transaction, pick from existing options or type a **New category…** / **New subcategory…**, and save. Turn on **Always categorize matching transactions this way** to create a rule: new transactions whose merchant or description contains the text you give are categorized automatically as they sync, and with **Also update past matches…** on, matching past transactions you haven't edited or verified by hand are updated in the same step. The longest matching pattern wins, and a hand edit always overrides a rule. The **Recategorize & rules** banner at the top of **Cash Flow → Transactions** gives quick access to **Category rules**, where you can edit or delete rules anytime; deleting a rule puts its transactions back to their original category.
 
 ## Budgets
+
+![Monthly Money Flow Sankey diagram tracing income into budgeted spending, unbudgeted spending, net savings, and categories, alongside monthly budget targets](../images/features/budgets.png)
 
 **Budgets** are monthly targets per category, set under **Cash Flow → Budgets**.
 
