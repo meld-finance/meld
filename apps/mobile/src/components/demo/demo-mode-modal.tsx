@@ -49,7 +49,7 @@ export function DemoModeModal({ visible, onClose }: Props) {
               <View style={styles.titleBlock}>
                 <ThemedText type="cardTitle">Switch to demo mode</ThemedText>
                 <ThemedText type="small" themeColor="textSecondary">
-                  Preview Meld with the sample Rivera household. Your real accounts stay untouched and hidden until you
+                  Preview Meld with the sample Larson household. Your real accounts stay untouched and hidden until you
                   switch back.
                 </ThemedText>
               </View>
@@ -89,7 +89,7 @@ export function DemoModeModal({ visible, onClose }: Props) {
               <View style={styles.toggleText}>
                 <ThemedText type="smallBold">Start with fresh sample data</ThemedText>
                 <ThemedText type="small" themeColor="textSecondary">
-                  Rebuilds the Rivera household from scratch
+                  Rebuilds the Larson household from scratch
                 </ThemedText>
               </View>
               <Switch

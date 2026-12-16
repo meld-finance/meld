@@ -24,7 +24,7 @@ Five tabs:
 
 | Guide | What it's for |
 | --- | --- |
-| [Demo data & tour](features/demo.md) | Look around with the Rivera household and the product tour |
+| [Demo data & tour](features/demo.md) | Look around with the Larson household and the product tour |
 | [Linking accounts](features/accounts.md) | Connect banks with Plaid, sync, reconnect, Sandbox |
 | [Home, cash flow & budgets](features/home-and-spending.md) | Net worth, cash flow, Money Flow Sankey, income, categories, rules, budgets |
 | [Recurring, autopay & alerts](features/recurring-and-alerts.md) | Subscriptions, bills, autopay coverage, ntfy push |

@@ -700,16 +700,16 @@ export function buildDemoData(today: string, prices: Record<string, number> = DE
     depreciationPercent: 12,
     vehicle: { year: year - 5, make: 'Honda', model: 'CR-V', mileage: 41000 },
   };
-  const spouse = (percentage = 100): Beneficiary => ({ name: 'Jordan Rivera', relationship: 'Spouse', percentage, primary: true });
+  const spouse = (percentage = 100): Beneficiary => ({ name: 'Jordan Larson', relationship: 'Spouse', percentage, primary: true });
   const kids: Beneficiary[] = [
-    { name: 'Maya Rivera', relationship: 'Child', percentage: 50, primary: false },
-    { name: 'Leo Rivera', relationship: 'Child', percentage: 50, primary: false },
+    { name: 'Maya Larson', relationship: 'Child', percentage: 50, primary: false },
+    { name: 'Leo Larson', relationship: 'Child', percentage: 50, primary: false },
   ];
   const policies: Insert<typeof insurancePolicies>[] = [
     {
       type: 'life_term',
       carrier: 'Acme Corp group life',
-      insuredName: 'Alex Rivera',
+      insuredName: 'Alex Larson',
       coverageAmount: 185000,
       employerProvided: true,
       beneficiaries: [spouse()],
@@ -719,7 +719,7 @@ export function buildDemoData(today: string, prices: Record<string, number> = DE
       type: 'life_term',
       carrier: 'Lifeline Mutual',
       policyNumberMask: '4410',
-      insuredName: 'Alex Rivera',
+      insuredName: 'Alex Larson',
       coverageAmount: 500000,
       premiumAmount: 38.5,
       premiumFrequency: 'monthly',
@@ -731,7 +731,7 @@ export function buildDemoData(today: string, prices: Record<string, number> = DE
     {
       type: 'disability_short',
       carrier: 'Acme Corp short-term disability',
-      insuredName: 'Alex Rivera',
+      insuredName: 'Alex Larson',
       benefitPercentOfIncome: 60,
       eliminationPeriodDays: 7,
       benefitPeriod: '12 weeks',
@@ -741,7 +741,7 @@ export function buildDemoData(today: string, prices: Record<string, number> = DE
 
   // --- Estate -----------------------------------------------------------------
   // An old will from before Leo was born, naming no guardian; no power of attorney or healthcare directive.
-  const willPeople: EstatePerson[] = [{ name: 'Jordan Rivera', relationship: 'Spouse', role: 'executor', phone: null, email: null }];
+  const willPeople: EstatePerson[] = [{ name: 'Jordan Larson', relationship: 'Spouse', role: 'executor', phone: null, email: null }];
   const will = {
     id: randomUUID(),
     kind: 'will',
@@ -842,7 +842,7 @@ export function buildDemoData(today: string, prices: Record<string, number> = DE
     ],
     profile: {
       id: 1,
-      displayName: 'Alex Rivera',
+      displayName: 'Alex Larson',
       birthYear: year - 41,
       filingStatus: 'married_joint',
       state: 'CA',

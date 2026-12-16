@@ -146,8 +146,8 @@ describe('estate-packet helpers', () => {
   });
 
   it('removes masked policy numbers from policy subdetail', () => {
-    expect(cleanPolicySubdetail({ detail: 'Through work · Alex Rivera · ••4410', mask: '4410' })).toBe('Through work · Alex Rivera');
-    expect(cleanPolicySubdetail({ detail: 'Alex Rivera · ••4410', mask: null })).toBe('Alex Rivera');
+    expect(cleanPolicySubdetail({ detail: 'Through work · Alex Larson · ••4410', mask: '4410' })).toBe('Through work · Alex Larson');
+    expect(cleanPolicySubdetail({ detail: 'Alex Larson · ••4410', mask: null })).toBe('Alex Larson');
     expect(cleanPolicySubdetail({ detail: '••4410', mask: '4410' })).toBe('');
     expect(cleanPolicySubdetail({ detail: '', mask: null })).toBe('');
   });
@@ -157,11 +157,11 @@ describe('renderPacket', () => {
   it('renders a rich multi-section PDF with tables, callouts, and cards', async () => {
     const trust = makeDoc({
       kind: 'revocable_trust',
-      name: 'Au-Rivera Family Trust',
+      name: 'Au-Larson Family Trust',
       originalLocation: 'Fireproof safe in study',
       people: [
-        { name: 'Alex Rivera', role: 'trustee', relationship: 'Self', phone: '206-555-0101', email: 'alex@example.com' },
-        { name: 'Sam Rivera', role: 'successor_trustee', relationship: 'Sibling', phone: '206-555-0144', email: null },
+        { name: 'Alex Larson', role: 'trustee', relationship: 'Self', phone: '206-555-0101', email: 'alex@example.com' },
+        { name: 'Sam Larson', role: 'successor_trustee', relationship: 'Sibling', phone: '206-555-0144', email: null },
       ],
       attorney: { name: 'Lee Law PLLC', relationship: 'Estate counsel', phone: '206-555-0199', email: 'lee@leelaw.example' },
       notes: 'Amended in 2025 to add updated guardianship clause.',
@@ -170,7 +170,7 @@ describe('renderPacket', () => {
       kind: 'will',
       name: 'Pour-over will',
       originalLocation: 'With Lee Law PLLC',
-      people: [{ name: 'Sam Rivera', role: 'executor', relationship: 'Sibling', phone: '206-555-0144', email: null }],
+      people: [{ name: 'Sam Larson', role: 'executor', relationship: 'Sibling', phone: '206-555-0144', email: null }],
     });
 
     const bdaId = uuid();
@@ -185,7 +185,7 @@ describe('renderPacket', () => {
         documents: [trust, will],
         settings: {
           contacts: [
-            { role: 'executor', name: 'Sam Rivera', relationship: 'Sibling', phone: '206-555-0144', email: 'sam@example.com' },
+            { role: 'executor', name: 'Sam Larson', relationship: 'Sibling', phone: '206-555-0144', email: 'sam@example.com' },
             { role: 'attorney', name: 'Lee Law PLLC', relationship: null, phone: '206-555-0199', email: null },
           ],
           credentialsNote: '1Password family vault.\nEmergency kit printout is sealed in the fireproof safe.',
@@ -347,7 +347,7 @@ describe('renderPacket', () => {
 
     const buf = await renderPacket(
       {
-        preparedFor: 'Alex Rivera',
+        preparedFor: 'Alex Larson',
         summary: makeSummary({
           targets: manyTargets,
           settings: {
@@ -368,7 +368,7 @@ describe('renderPacket', () => {
   it('encrypts the PDF when a password is supplied', async () => {
     const buf = await renderPacket(
       {
-        preparedFor: 'Alex Rivera',
+        preparedFor: 'Alex Larson',
         summary: makeSummary(),
         accountNumbers: new Map(),
         bills: [],

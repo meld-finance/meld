@@ -82,7 +82,7 @@ function DemoCard({ view }: { view: SettingsView }) {
   async function handleReset() {
     const ok = await confirm(
       'Reset demo data?',
-      'This restores the Rivera sample household to its starting state.',
+      'This restores the Larson sample household to its starting state.',
       'Reset',
     );
     if (!ok) return;
@@ -91,7 +91,7 @@ function DemoCard({ view }: { view: SettingsView }) {
 
   if (view.demo) {
     return (
-      <Card title="Demo mode" subtitle="Showing the sample Rivera household">
+      <Card title="Demo mode" subtitle="Showing the sample Larson household">
         <ThemedText type="small" themeColor="textSecondary">
           {view.plaidReady
             ? 'Your real accounts and settings stay untouched while you look around.'
@@ -130,7 +130,7 @@ function DemoCard({ view }: { view: SettingsView }) {
   return (
     <Card title="Demo mode" subtitle="Sample household for demos and exploring">
       <ThemedText type="small" themeColor="textSecondary">
-        Switch to a made-up household (the Rivera family) in an isolated demo database. Your real accounts stay untouched
+        Switch to a made-up household (the Larson family) in an isolated demo database. Your real accounts stay untouched
         and hidden until you switch back.
       </ThemedText>
       <View style={[formStyles.buttons, styles.wrap]}>
