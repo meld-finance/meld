@@ -1,10 +1,12 @@
-import type { HarvestCandidate, TaxPlan } from '@meld/shared';
+import type { HarvestCandidate, RealizedSaleItem, TaxPlan } from '@meld/shared';
 import {
   buildTaxSimulationBullets,
   computeLtPresets,
   computeStPresets,
   EMPTY_TAX_SETTINGS,
+  formatRealizedAccountsSummary,
   NO_INCOME_TAX_STATES,
+  summarizeRealizedSalesByAccount,
   US_STATES,
   UserProfile,
 } from '@meld/shared';
@@ -1320,5 +1322,106 @@ describe('tax gain simulator explanations and presets', () => {
     // Selecting $10K on LT offers remaining $9K on ST.
     const stAfter10kLt = computeStPresets({ ...common, otherExtraLT: 10_000 });
     expect(stAfter10kLt.some((p) => p.label === 'Absorb remaining · $9K' && p.amount === 9_000)).toBe(true);
+  });
+});
+
+describe('summarizeRealizedSalesByAccount & formatRealizedAccountsSummary', () => {
+  const makeSale = (over: Partial<RealizedSaleItem>): RealizedSaleItem => ({
+    accountId: '00000000-0000-0000-0000-000000000001',
+    accountName: 'Brokerage',
+    accountOfficialName: null,
+    institutionName: 'Vanguard',
+    accountMask: '1234',
+    ticker: 'VTI',
+    name: 'Vanguard Total Stock',
+    date: '2026-06-01',
+    quantity: 10,
+    proceeds: 2_500,
+    costBasis: 2_000,
+    shortTerm: 0,
+    longTerm: 500,
+    gain: 500,
+    source: 'estimated',
+    matchedPlaid: true,
+    broker: null,
+    lotCount: 0,
+    rough: false,
+    ...over,
+  });
+
+  it('summarizes and formats 0, 1, 2, 3, and 4+ accounts cleanly', () => {
+    expect(summarizeRealizedSalesByAccount([])).toEqual([]);
+    expect(formatRealizedAccountsSummary([])).toBe('');
+
+    const one = summarizeRealizedSalesByAccount([makeSale({})]);
+    expect(one).toHaveLength(1);
+    expect(one[0]!.label).toBe('Vanguard · Brokerage ••1234');
+    expect(formatRealizedAccountsSummary(one)).toBe('Vanguard · Brokerage ••1234 (1 sale)');
+
+    const twoSalesOneAcct = summarizeRealizedSalesByAccount([
+      makeSale({ gain: 500, longTerm: 500 }),
+      makeSale({ gain: -200, longTerm: 0, shortTerm: -200, rough: true }),
+    ]);
+    expect(twoSalesOneAcct[0]).toMatchObject({
+      saleCount: 2,
+      gain: 300,
+      shortTerm: -200,
+      longTerm: 500,
+      hasRough: true,
+    });
+    expect(formatRealizedAccountsSummary(twoSalesOneAcct)).toBe('Vanguard · Brokerage ••1234 (2 sales)');
+
+    const two = summarizeRealizedSalesByAccount([
+      makeSale({
+        accountId: '00000000-0000-0000-0000-000000000001',
+        institutionName: 'Vanguard',
+        accountName: 'Brokerage',
+        accountMask: '1111',
+      }),
+      makeSale({
+        accountId: '00000000-0000-0000-0000-000000000002',
+        institutionName: 'Fidelity',
+        accountName: 'Trust',
+        accountMask: '2222',
+      }),
+      makeSale({
+        accountId: '00000000-0000-0000-0000-000000000001',
+        institutionName: 'Vanguard',
+        accountName: 'Brokerage',
+        accountMask: '1111',
+      }),
+    ]);
+    expect(two[0]!.saleCount).toBe(2);
+    expect(formatRealizedAccountsSummary(two)).toBe(
+      'Vanguard · Brokerage ••1111 (2) and Fidelity · Trust ••2222 (1)',
+    );
+
+    const three = summarizeRealizedSalesByAccount([
+      makeSale({ accountId: '00000000-0000-0000-0000-000000000001', institutionName: 'Vanguard', accountMask: '1111' }),
+      makeSale({ accountId: '00000000-0000-0000-0000-000000000002', institutionName: 'Fidelity', accountMask: '2222' }),
+      makeSale({ accountId: null, institutionName: null, broker: 'schwab', accountName: 'Unlinked', accountMask: '3333' }),
+      makeSale({ accountId: null, institutionName: null, broker: 'schwab', accountName: 'Unlinked', accountMask: '3333' }),
+    ]);
+    expect(three[0]!.saleCount).toBe(2);
+    expect(formatRealizedAccountsSummary(three)).toBe(
+      'Unlinked ••3333 (2), Fidelity · Brokerage ••2222 (1), and Vanguard · Brokerage ••1111 (1)',
+    );
+
+    const four = [
+      ...three,
+      ...summarizeRealizedSalesByAccount([
+        makeSale({
+          accountId: '00000000-0000-0000-0000-000000000004',
+          institutionName: 'E*TRADE',
+          accountMask: '4444',
+        }),
+      ]),
+    ];
+    expect(formatRealizedAccountsSummary(four, 2)).toBe(
+      'Unlinked ••3333 (2), Fidelity · Brokerage ••2222 (1), and 2 more accounts',
+    );
+    expect(formatRealizedAccountsSummary(four, 3)).toBe(
+      'Unlinked ••3333 (2), Fidelity · Brokerage ••2222 (1), Vanguard · Brokerage ••1111 (1), and 1 more account',
+    );
   });
 });

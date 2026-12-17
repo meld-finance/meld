@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { CsvParseError, normalizeTicker, parseRealizedGainsCsv, sanitizeImportFilename, tickerMatchKey } from './realized-gains-csv';
+import {
+  CsvParseError,
+  extractFilenameMask,
+  normalizeTicker,
+  parseRealizedGainsCsv,
+  sanitizeImportFilename,
+  tickerMatchKey,
+} from './realized-gains-csv';
 
 describe('realized-gains-csv helpers', () => {
   it('masks 6+ digit runs in uploaded filenames while keeping the basename', () => {
@@ -7,6 +14,17 @@ describe('realized-gains-csv helpers', () => {
       'Realized_Gain_Loss_Account_X••••5678_••••4321_allTerm.csv',
     );
     expect(sanitizeImportFilename('Realized_2026_1234.csv')).toBe('Realized_2026_1234.csv');
+  });
+
+  it('extracts 4-digit account masks from single-account filenames without false positives', () => {
+    expect(extractFilenameMask('Realized_Gain_Loss_Account_X77763979_allTerm.csv')).toBe('3979');
+    expect(extractFilenameMask('Realized_Gain_Loss_Account_638130977_allTerm.csv')).toBe('0977');
+    expect(extractFilenameMask('Realized_Gain_Loss_Account_X••••3979_allTerm.csv')).toBe('3979');
+    expect(extractFilenameMask('Realized_Gain_Loss_X11119876.csv')).toBe('9876');
+    expect(extractFilenameMask('Schwab_Brokerage_...4321_2026.csv')).toBe('4321');
+    expect(extractFilenameMask('Realized_2026_1234.csv')).toBeNull();
+    expect(extractFilenameMask('realized_gains_20261217.csv')).toBeNull();
+    expect(extractFilenameMask('Account_2026.csv')).toBeNull();
   });
 
   it('normalizes tickers and strips parenthesized CUSIPs', () => {
@@ -73,6 +91,40 @@ describe('parseRealizedGainsCsv', () => {
     // Raw account numbers are never returned anywhere.
     expect(JSON.stringify(parsed)).not.toContain('11112222');
     expect(JSON.stringify(parsed)).not.toContain('X88889999');
+
+    // Multi-account CSV with an Account column must not be overridden by options.filename.
+    const withFilename = parseRealizedGainsCsv(csv, { filename: 'Realized_Gain_Loss_Account_X77763979_allTerm.csv' });
+    expect(withFilename.lots[0]!.accountMask).toBe('2222');
+    expect(withFilename.lots[1]!.accountMask).toBe('9999');
+  });
+
+  it('parses single-account Fidelity CSV (no Account column) and uses filename account mask fallback', () => {
+    const csv = [
+      'Symbol(CUSIP),Security Description,Quantity,Date Acquired,Date Sold,Proceeds,Cost Basis,Short Term Gain/Loss,Long Term Gain/Loss',
+      'MSFT(594918104),MICROSOFT CORP,42.5690,08/16/2021,11/18/2026,"$21,628.86","$12,466.33", --,"+$9,162.53",',
+      'MSFT(594918104),MICROSOFT CORP,36.0190,08/15/2025,05/12/2026,"$14,926.68","$18,819.21"," -$3,892.53", --,',
+      '',
+      'Date downloaded Dec-17-2026 12:34 p.m. ET',
+    ].join('\r\n');
+
+    const parsed = parseRealizedGainsCsv(csv, { filename: 'Realized_Gain_Loss_Account_X77763979_allTerm.csv' });
+    expect(parsed.broker).toBe('fidelity');
+    expect(parsed.lots).toHaveLength(2);
+    expect(parsed.lots[0]).toMatchObject({
+      accountKey: 'csv-0',
+      accountMask: '3979',
+      symbol: 'MSFT',
+      shortTermGain: 0,
+      longTermGain: 9162.53,
+    });
+    expect(parsed.lots[1]).toMatchObject({
+      accountKey: 'csv-0',
+      accountMask: '3979',
+      symbol: 'MSFT',
+      shortTermGain: -3892.53,
+      longTermGain: 0,
+    });
+    expect(JSON.stringify(parsed)).not.toContain('77763979');
   });
 
   it('parses Charles Schwab CSV with preamble mask, Term column, parentheses negatives, and Total rows', () => {
@@ -160,7 +212,9 @@ describe('parseRealizedGainsCsv', () => {
     } catch (err) {
       expect(err).toBeInstanceOf(CsvParseError);
       expect((err as CsvParseError).code).toBe('activity_only_vanguard');
-      expect((err as CsvParseError).message).toContain('Portfolio → Cost Basis → Realized Gains/Losses');
+      expect((err as CsvParseError).message).toContain('Portfolio → Cost Basis → Realized gains/losses');
+      expect((err as CsvParseError).message).toContain('expand each account');
+      expect((err as CsvParseError).message).toContain('Download center');
     }
   });
 

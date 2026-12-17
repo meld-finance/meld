@@ -1,9 +1,18 @@
-import { accountDisplayName, fromAccountRef, type BrokerCsvFormat, type RealizedSaleItem, type TaxPlan } from '@meld/shared';
+import {
+  accountDisplayName,
+  formatRealizedAccountsSummary,
+  fromAccountRef,
+  summarizeRealizedSalesByAccount,
+  type BrokerCsvFormat,
+  type RealizedSaleItem,
+  type TaxPlan,
+} from '@meld/shared';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
+import { Segmented } from '@/components/cashflow/segmented';
 import { Icon } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
 import { Tooltip } from '@/components/tooltip';
@@ -24,6 +33,13 @@ export const BROKER_LABELS: Record<BrokerCsvFormat, string> = {
 };
 
 const signed = (n: number) => `${n < 0 ? '−' : n > 0 ? '+' : ''}${formatWholeCurrency(Math.abs(n))}`;
+
+function formatTermSplit(st: number, lt: number): string {
+  const parts: string[] = [];
+  if (Math.abs(st) >= 0.5) parts.push(`${signed(st)} ST`);
+  if (Math.abs(lt) >= 0.5) parts.push(`${signed(lt)} LT`);
+  return parts.length > 0 ? parts.join(' · ') : '$0';
+}
 
 function formatShares(q: number): string {
   return q.toLocaleString('en-US', { maximumFractionDigits: 4 });
@@ -50,17 +66,30 @@ export function RealizedSalesCard({
   const accents = useAccents();
   const deleteImport = useDeleteRealizedGainsImport();
   const [showAll, setShowAll] = useState(false);
+  const [filter, setFilter] = useState<'all' | 'estimated' | 'verified'>('all');
 
   if (plan.realizedSales.length === 0 && plan.realizedImports.length === 0) return null;
 
   const { verifiedSales, estimatedSales, realizedShortTerm, realizedLongTerm } = plan.detected;
   const override = plan.settings.realizedGainsOverride;
-  const visible = showAll ? plan.realizedSales : plan.realizedSales.slice(0, INITIAL_SALES_LIMIT);
+  const activeFilter = verifiedSales > 0 && estimatedSales > 0 ? filter : 'all';
 
   const verifiedItems = plan.realizedSales.filter((s) => s.source === 'verified');
   const estimatedItems = plan.realizedSales.filter((s) => s.source === 'estimated');
+  const filteredSales =
+    activeFilter === 'verified' ? verifiedItems : activeFilter === 'estimated' ? estimatedItems : plan.realizedSales;
+  const visible = showAll ? filteredSales : filteredSales.slice(0, INITIAL_SALES_LIMIT);
+
   const verifiedTotal = verifiedItems.reduce((sum, s) => sum + s.gain, 0);
+  const verifiedSt = verifiedItems.reduce((sum, s) => sum + s.shortTerm, 0);
+  const verifiedLt = verifiedItems.reduce((sum, s) => sum + s.longTerm, 0);
   const estimatedTotal = estimatedItems.reduce((sum, s) => sum + s.gain, 0);
+  const estimatedSt = estimatedItems.reduce((sum, s) => sum + s.shortTerm, 0);
+  const estimatedLt = estimatedItems.reduce((sum, s) => sum + s.longTerm, 0);
+  const estimatedByAccount = summarizeRealizedSalesByAccount(estimatedItems);
+  const estimatedAccountsShort = formatRealizedAccountsSummary(estimatedByAccount, 2);
+  const estimatedAccountsInline =
+    estimatedByAccount.length === 1 ? estimatedByAccount[0]!.label : estimatedAccountsShort;
   const netDetected = realizedShortTerm + realizedLongTerm;
 
   const subtitle = override
@@ -68,8 +97,8 @@ export function RealizedSalesCard({
     : verifiedSales > 0 && estimatedSales === 0
       ? `All ${plural(verifiedSales, 'sale')} verified from uploaded broker CSVs.`
       : verifiedSales > 0
-        ? `${verifiedSales} verified from broker CSV · ${estimatedSales} estimated with average cost.`
-        : `${plural(estimatedSales, 'sale')} rebuilt from Plaid using average cost.`;
+        ? `${verifiedSales} verified from broker CSV · ${estimatedSales} estimated${estimatedAccountsInline ? ` in ${estimatedAccountsInline}` : ' with average cost'}.`
+        : `${plural(estimatedSales, 'sale')}${estimatedAccountsInline ? ` in ${estimatedAccountsInline}` : ''} rebuilt from Plaid using average cost.`;
 
   return (
     <Card
@@ -88,7 +117,7 @@ export function RealizedSalesCard({
               {verifiedSales > 0 ? signed(verifiedTotal) : 'None'}
             </ThemedText>
             <ThemedText type="small" themeColor="textSecondary" style={styles.summaryNote}>
-              {verifiedSales > 0 ? plural(verifiedSales, 'sale') : 'Upload a broker CSV'}
+              {verifiedSales > 0 ? `${plural(verifiedSales, 'sale')} · ${formatTermSplit(verifiedSt, verifiedLt)}` : 'Upload a broker CSV'}
             </ThemedText>
           </View>
           <View style={[styles.summaryBox, { backgroundColor: theme.background, borderColor: theme.border }]}>
@@ -102,9 +131,14 @@ export function RealizedSalesCard({
             </ThemedText>
             <ThemedText type="small" themeColor="textSecondary" style={styles.summaryNote}>
               {estimatedSales > 0
-                ? `${plural(estimatedSales, 'sale')}${plan.detected.basisMismatch ? ' · basis mismatch' : ''}`
+                ? `${plural(estimatedSales, 'sale')} · ${formatTermSplit(estimatedSt, estimatedLt)}${plan.detected.basisMismatch ? ' · basis mismatch' : ''}`
                 : 'No unverified sales'}
             </ThemedText>
+            {estimatedAccountsInline.length > 0 && (
+              <ThemedText type="small" themeColor="textSecondary" style={styles.summaryNote} numberOfLines={2}>
+                {estimatedAccountsInline}
+              </ThemedText>
+            )}
           </View>
           <View style={[styles.summaryBox, { backgroundColor: theme.background, borderColor: theme.border }]}>
             <ThemedText type="small" themeColor="textSecondary">
@@ -119,6 +153,25 @@ export function RealizedSalesCard({
                 : `${signed(realizedShortTerm)} ST · ${signed(realizedLongTerm)} LT`}
             </ThemedText>
           </View>
+        </View>
+      )}
+
+      {verifiedSales > 0 && estimatedSales > 0 && (
+        <View style={styles.filterRow}>
+          <Segmented<'all' | 'estimated' | 'verified'>
+            scrollable
+            size="small"
+            options={[
+              { value: 'all', label: `All (${plan.realizedSales.length})` },
+              { value: 'estimated', label: `Estimated (${estimatedSales})` },
+              { value: 'verified', label: `Verified (${verifiedSales})` },
+            ]}
+            value={activeFilter}
+            onChange={(next) => {
+              setFilter(next);
+              setShowAll(false);
+            }}
+          />
         </View>
       )}
 
@@ -181,13 +234,13 @@ export function RealizedSalesCard({
         })}
       </View>
 
-      {plan.realizedSales.length > INITIAL_SALES_LIMIT && (
+      {filteredSales.length > INITIAL_SALES_LIMIT && (
         <Pressable
           accessibilityRole="button"
           onPress={() => setShowAll((prev) => !prev)}
           style={({ hovered, pressed }) => [styles.showAllBtn, hovered && { opacity: 0.8 }, pressed && { opacity: 0.65 }]}>
           <ThemedText type="small" themeColor="tint">
-            {showAll ? 'Show fewer' : `Show all ${plan.realizedSales.length} sales`}
+            {showAll ? 'Show fewer' : `Show all ${filteredSales.length} sales`}
           </ThemedText>
         </Pressable>
       )}
@@ -195,31 +248,46 @@ export function RealizedSalesCard({
       {plan.realizedImports.length > 0 && (
         <View style={[styles.importsSection, { borderTopColor: theme.border }]}>
           <ThemedText type="smallBold">Uploaded CSV files</ThemedText>
-          {plan.realizedImports.map((imp) => (
-            <View key={imp.id} style={[styles.importRow, { borderTopColor: theme.border }]}>
-              <View style={styles.importInfo}>
-                <ThemedText type="smallBold" numberOfLines={1}>
-                  {BROKER_LABELS[imp.broker]} · {imp.filename}
-                </ThemedText>
-                <ThemedText type="small" themeColor="textSecondary">
-                  {plural(imp.lotCount, 'lot')} ({plural(imp.saleCount, 'sale')}) · {signed(imp.shortTermGain)} ST,{' '}
-                  {signed(imp.longTermGain)} LT · uploaded {formatDate(imp.createdAt.slice(0, 10))}
-                </ThemedText>
+          {plan.realizedImports.map((imp) => {
+            const mappedAccounts = imp.accounts
+              .map((a) =>
+                a.accountMask && !a.accountName.includes(a.accountMask)
+                  ? `${a.accountName} ••••${a.accountMask}`
+                  : a.accountName,
+              )
+              .join(', ');
+            const mappedLabel = mappedAccounts
+              ? imp.accounts.some((a) => a.accountId !== null)
+                ? `Mapped to ${mappedAccounts}`
+                : mappedAccounts
+              : '';
+            return (
+              <View key={imp.id} style={[styles.importRow, { borderTopColor: theme.border }]}>
+                <View style={styles.importInfo}>
+                  <ThemedText type="smallBold" numberOfLines={1}>
+                    {BROKER_LABELS[imp.broker]} · {imp.filename}
+                  </ThemedText>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    {mappedLabel ? `${mappedLabel} · ` : ''}
+                    {plural(imp.lotCount, 'lot')} ({plural(imp.saleCount, 'sale')}) · {signed(imp.shortTermGain)} ST,{' '}
+                    {signed(imp.longTermGain)} LT · uploaded {formatDate(imp.createdAt.slice(0, 10))}
+                  </ThemedText>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ${imp.filename}`}
+                  disabled={deleteImport.isPending}
+                  hitSlop={8}
+                  onPress={() => deleteImport.mutate(imp.id)}
+                  style={({ hovered, pressed }) => [
+                    styles.removeBtn,
+                    { borderColor: theme.border, opacity: deleteImport.isPending ? 0.5 : hovered || pressed ? 0.75 : 1 },
+                  ]}>
+                  <Icon name="trash" size={14} themeColor="negative" />
+                </Pressable>
               </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Remove ${imp.filename}`}
-                disabled={deleteImport.isPending}
-                hitSlop={8}
-                onPress={() => deleteImport.mutate(imp.id)}
-                style={({ hovered, pressed }) => [
-                  styles.removeBtn,
-                  { borderColor: theme.border, opacity: deleteImport.isPending ? 0.5 : hovered || pressed ? 0.75 : 1 },
-                ]}>
-                <Icon name="trash" size={14} themeColor="negative" />
-              </Pressable>
-            </View>
-          ))}
+            );
+          })}
           {deleteImport.isError && (
             <ThemedText type="small" themeColor="negative">
               {deleteImport.error.message}
@@ -250,6 +318,10 @@ const styles = StyleSheet.create({
   summaryNote: {
     fontSize: 12,
     lineHeight: 16,
+  },
+  filterRow: {
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
   },
   saleRow: {
     flexDirection: 'row',

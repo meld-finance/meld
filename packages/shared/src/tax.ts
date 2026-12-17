@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { accountDisplayName, fromAccountRef } from './accounts';
 import { FilingStatus } from './profile';
 
 const amount = z.number().nonnegative().nullable();
@@ -495,3 +496,69 @@ export const TaxPlan = z.object({
   calcInputs: TaxCalcInputs.nullable(),
 });
 export type TaxPlan = z.infer<typeof TaxPlan>;
+
+export type RealizedSalesAccountSummary = {
+  key: string;
+  accountId: string | null;
+  label: string;
+  saleCount: number;
+  proceeds: number;
+  costBasis: number;
+  shortTerm: number;
+  longTerm: number;
+  gain: number;
+  hasRough: boolean;
+};
+
+const round2Tax = (n: number) => Math.round(n * 100) / 100;
+
+/** Aggregates realized sales (verified or estimated) per account, sorted by sale count then net gain magnitude. */
+export function summarizeRealizedSalesByAccount(sales: readonly RealizedSaleItem[]): RealizedSalesAccountSummary[] {
+  const byAccount = new Map<string, RealizedSalesAccountSummary>();
+  for (const s of sales) {
+    const key = s.accountId ?? `unlinked:${s.broker ?? 'unknown'}:${s.accountMask ?? s.accountName}`;
+    const existing = byAccount.get(key);
+    if (existing) {
+      existing.saleCount += 1;
+      existing.proceeds = round2Tax(existing.proceeds + s.proceeds);
+      existing.costBasis = round2Tax(existing.costBasis + s.costBasis);
+      existing.shortTerm = round2Tax(existing.shortTerm + s.shortTerm);
+      existing.longTerm = round2Tax(existing.longTerm + s.longTerm);
+      existing.gain = round2Tax(existing.gain + s.gain);
+      existing.hasRough ||= s.rough;
+    } else {
+      byAccount.set(key, {
+        key,
+        accountId: s.accountId,
+        label: accountDisplayName(fromAccountRef(s)),
+        saleCount: 1,
+        proceeds: round2Tax(s.proceeds),
+        costBasis: round2Tax(s.costBasis),
+        shortTerm: round2Tax(s.shortTerm),
+        longTerm: round2Tax(s.longTerm),
+        gain: round2Tax(s.gain),
+        hasRough: s.rough,
+      });
+    }
+  }
+  return [...byAccount.values()].sort(
+    (a, b) => b.saleCount - a.saleCount || Math.abs(b.gain) - Math.abs(a.gain) || a.label.localeCompare(b.label),
+  );
+}
+
+/** Formats summarized per-account sales into a concise natural-language list (e.g. "Vanguard (4) and Fidelity (2)"). */
+export function formatRealizedAccountsSummary(accounts: readonly RealizedSalesAccountSummary[], maxNamed = 3): string {
+  if (accounts.length === 0) return '';
+  if (accounts.length === 1) {
+    const a = accounts[0]!;
+    return `${a.label} (${a.saleCount} ${a.saleCount === 1 ? 'sale' : 'sales'})`;
+  }
+  if (accounts.length <= maxNamed) {
+    const parts = accounts.map((a) => `${a.label} (${a.saleCount})`);
+    if (parts.length === 2) return `${parts[0]} and ${parts[1]}`;
+    return `${parts.slice(0, -1).join(', ')}, and ${parts.at(-1)}`;
+  }
+  const head = accounts.slice(0, maxNamed).map((a) => `${a.label} (${a.saleCount})`);
+  const rest = accounts.length - maxNamed;
+  return `${head.join(', ')}, and ${rest} more account${rest === 1 ? '' : 's'}`;
+}

@@ -1,4 +1,10 @@
-import { accountDisplayName, type BrokerCsvFormat, type RealizedGainsPreview } from '@meld/shared';
+import {
+  accountDisplayName,
+  summarizeRealizedSalesByAccount,
+  type BrokerCsvFormat,
+  type RealizedGainsPreview,
+  type RealizedSaleItem,
+} from '@meld/shared';
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -29,11 +35,13 @@ const signed = (n: number) => `${n < 0 ? '−' : n > 0 ? '+' : ''}${formatWholeC
 type Props = {
   visible: boolean;
   year: number;
+  estimatedSales?: RealizedSaleItem[];
   onClose: () => void;
 };
 
 /** Modal for picking a broker realized-gains CSV, mapping accounts, and importing verified closed lots. */
-export function RealizedGainsImportModal({ visible, year, onClose }: Props) {
+export function RealizedGainsImportModal({ visible, year, estimatedSales = [], onClose }: Props) {
+  const estimatedByAccount = summarizeRealizedSalesByAccount(estimatedSales);
   const theme = useTheme();
   const accents = useAccents();
   const previewMutation = usePreviewRealizedGainsCsv(year);
@@ -164,11 +172,11 @@ export function RealizedGainsImportModal({ visible, year, onClose }: Props) {
                   <View style={[styles.guideBox, { backgroundColor: theme.background, borderColor: theme.border }]}>
                     <ThemedText type="smallBold">Where to download your CSV</ThemedText>
                     <ThemedText type="small" themeColor="textSecondary">
-                      • <ThemedText type="smallBold">Fidelity:</ThemedText> Accounts &amp; Trade → Tax Info YTD → Realized Gain/Loss → CSV
+                      • <ThemedText type="smallBold">Fidelity:</ThemedText> Accounts &amp; Trade → Tax Forms &amp; Information → Tax Info YTD (under Resources) → click Net long-term (or Net short-term) → in the dropdowns, select all accounts and both Short-term &amp; Long-term (Apply) → Download CSV
                     </ThemedText>
                     <ThemedText type="small" themeColor="textSecondary">
-                      • <ThemedText type="smallBold">Vanguard:</ThemedText> Portfolio → Cost Basis → Realized Gains/Losses → Export{' '}
-                      <ThemedText type="small" themeColor="textSecondary">(not Activity/OFX downloads)</ThemedText>
+                      • <ThemedText type="smallBold">Vanguard:</ThemedText> Portfolio → Cost Basis → Realized gains/losses → expand each account → click Download above that account’s table{' '}
+                      <ThemedText type="small" themeColor="textSecondary">(not the top Download center / OFX export)</ThemedText>
                     </ThemedText>
                     <ThemedText type="small" themeColor="textSecondary">
                       • <ThemedText type="smallBold">Schwab:</ThemedText> Accounts → History → Realized Gain/Loss → Export (Details only)
@@ -177,6 +185,17 @@ export function RealizedGainsImportModal({ visible, year, onClose }: Props) {
                       • <ThemedText type="smallBold">E*TRADE &amp; others:</ThemedText> Closed lots / realized gains CSV with sale date, proceeds, cost basis, and term
                     </ThemedText>
                   </View>
+
+                  {estimatedByAccount.length > 0 && (
+                    <View style={[styles.guideBox, { backgroundColor: theme.background, borderColor: theme.border }]}>
+                      <ThemedText type="smallBold">Accounts still estimated</ThemedText>
+                      {estimatedByAccount.map((acct) => (
+                        <ThemedText key={acct.key} type="small" themeColor="textSecondary">
+                          • {acct.label} ({plural(acct.saleCount, 'sale')})
+                        </ThemedText>
+                      ))}
+                    </View>
+                  )}
 
                   {lastImportedNote && (
                     <View style={[styles.alertBox, { backgroundColor: accents.green.bg, borderColor: accents.green.fg }]}>
@@ -280,6 +299,11 @@ export function RealizedGainsImportModal({ visible, year, onClose }: Props) {
                               searchable={preview.availableAccounts.length > 8}
                               searchPlaceholder="Search accounts…"
                             />
+                            {selected === UNLINKED_VALUE && acct.suggestedAccountId !== null && (
+                              <ThemedText type="small" style={{ color: accents.orange.fg }}>
+                                Leaving this unlinked counts these CSV sales separately from your synced Plaid sales — choose your linked account to avoid double-counting.
+                              </ThemedText>
+                            )}
                           </View>
                         );
                       })}
