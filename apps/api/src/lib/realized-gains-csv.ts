@@ -368,6 +368,32 @@ function extractPreambleMask(rows: string[][]): string | null {
   return null;
 }
 
+/**
+ * Extracts a 4-digit account mask from single-account CSV filenames (e.g. Fidelity's
+ * `Realized_Gain_Loss_Account_X77763979_allTerm.csv`) while ignoring bare years, 4-digit IDs,
+ * and 8-digit export dates.
+ */
+export function extractFilenameMask(filename: string | undefined): string | null {
+  if (!filename) return null;
+  const base = filename.split(/[/\\]/).pop()?.trim() ?? '';
+  const stem = base.replace(/\.[^.]+$/, '');
+  if (!stem) return null;
+
+  const acctMatch = stem.match(
+    /(?:^|[^a-z0-9])(?:account|acct)[_\-\s]*(?:[A-Za-z]?[•.*xX…]{2,}[_\-\s]*(\d{4})|[A-Za-z](\d{4,})|(\d{5,}))(?:$|[^a-z0-9])/i,
+  );
+  const acctDigits = acctMatch?.[1] ?? acctMatch?.[2] ?? acctMatch?.[3];
+  if (acctDigits) return acctDigits.slice(-4).toUpperCase();
+
+  const maskedMatch = stem.match(/(?:\.\.\.|…|•{2,}|[xX*]{2,})[_\-\s]*(\d{4})(?:$|[^a-z0-9])/);
+  if (maskedMatch?.[1]) return maskedMatch[1].toUpperCase();
+
+  const prefixedMatch = stem.match(/(?:^|[^a-z0-9])[A-Za-z](\d{6,})(?:$|[^a-z0-9])/);
+  if (prefixedMatch?.[1]) return prefixedMatch[1].slice(-4).toUpperCase();
+
+  return null;
+}
+
 const MONTHS: Record<string, number> = {
   jan: 1,
   feb: 2,
@@ -483,7 +509,7 @@ function getOrCreateAccountKey(
 }
 
 /** Parses Fidelity, Schwab, Vanguard, E*TRADE, or generic realized-gain/loss CSVs into normalized closed lots. */
-export function parseRealizedGainsCsv(csv: string): ParsedRealizedGainsCsv {
+export function parseRealizedGainsCsv(csv: string, options?: { filename?: string }): ParsedRealizedGainsCsv {
   const rows = parseCsvRows(csv).filter((r) => r.length > 0);
   if (rows.length === 0) {
     throw new CsvParseError('empty', 'The uploaded CSV file is empty.');
@@ -494,7 +520,7 @@ export function parseRealizedGainsCsv(csv: string): ParsedRealizedGainsCsv {
     if (isVanguardActivityCsv(rows)) {
       throw new CsvParseError(
         'activity_only_vanguard',
-        "This file looks like a Vanguard Activity/OFX download, which doesn't include cost basis or realized gains. In Vanguard, go to Portfolio → Cost Basis → Realized Gains/Losses and click Export to download your realized gains CSV.",
+        "This file looks like a Vanguard Download center (Activity/OFX) export, which doesn't include cost basis or realized gains. In Vanguard, go to Portfolio → Cost Basis → Realized gains/losses, expand each account, and click Download above that account's table (not the top Download center button).",
       );
     }
     throw new CsvParseError(
@@ -504,7 +530,8 @@ export function parseRealizedGainsCsv(csv: string): ParsedRealizedGainsCsv {
   }
 
   const { rowIndex, broker, cols } = header;
-  const preambleMask = cols.account === -1 ? extractPreambleMask(rows.slice(0, rowIndex)) : null;
+  const fallbackMask =
+    cols.account === -1 ? (extractPreambleMask(rows.slice(0, rowIndex)) ?? extractFilenameMask(options?.filename)) : null;
   const accountKeys = new Map<string, string>();
   const lots: ParsedRealizedLot[] = [];
   const years = new Set<number>();
@@ -566,7 +593,7 @@ export function parseRealizedGainsCsv(csv: string): ParsedRealizedGainsCsv {
 
         if (hasAmount) {
           const rawAccount = cols.account !== -1 ? (row[cols.account] ?? '').replace(/[\t\r\n]+/g, ' ').trim() : '';
-          const mask = cols.account !== -1 ? extractMask(rawAccount) : preambleMask;
+          const mask = cols.account !== -1 ? extractMask(rawAccount) : fallbackMask;
           const accountKey = getOrCreateAccountKey(rawAccount, mask, accountKeys);
           const pairKey = `${accountKey}\0${symbol}`;
           const washSaleDisallowed = round2(
@@ -606,7 +633,7 @@ export function parseRealizedGainsCsv(csv: string): ParsedRealizedGainsCsv {
     }
 
     const rawAccount = cols.account !== -1 ? (row[cols.account] ?? '').replace(/[\t\r\n]+/g, ' ').trim() : '';
-    const mask = cols.account !== -1 ? extractMask(rawAccount) : preambleMask;
+    const mask = cols.account !== -1 ? extractMask(rawAccount) : fallbackMask;
     const accountKey = getOrCreateAccountKey(rawAccount, mask, accountKeys);
 
     const qtyRaw = cols.quantity !== -1 ? parseNumberCell(row[cols.quantity]) : null;

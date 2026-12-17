@@ -3,6 +3,7 @@ import {
   daysBetween,
   EMPTY_TAX_SETTINGS,
   federalTables,
+  formatRealizedAccountsSummary,
   householdSelfEmploymentIncome,
   householdW2Income,
   is457bSubtype,
@@ -14,6 +15,7 @@ import {
   shiftYears,
   stateName,
   stateTables,
+  summarizeRealizedSalesByAccount,
   tableStatus,
   taxTreatment,
   TaxSettings,
@@ -173,9 +175,9 @@ async function loadInvestmentAccountOptions(db: Db): Promise<InvestmentAccountOp
   return rows.filter((a) => taxTreatment(a.subtype) === 'taxable');
 }
 
-function parseCsvOrBadRequest(csv: string) {
+function parseCsvOrBadRequest(csv: string, filename?: string) {
   try {
-    return parseRealizedGainsCsv(csv);
+    return parseRealizedGainsCsv(csv, { filename });
   } catch (err) {
     if (err instanceof CsvParseError) throw new HttpError(400, err.message);
     throw err;
@@ -225,7 +227,7 @@ function toVerifiedLotInputs(lots: ParsedRealizedLot[], broker: BrokerCsvFormat,
 
 /** Parses and previews a broker realized-gain/loss CSV, suggesting account mappings and Plaid sale matches. */
 export async function previewRealizedGainsCsv(db: Db, year: number, req: RealizedGainsPreviewRequest): Promise<RealizedGainsPreview> {
-  const parsed = parseCsvOrBadRequest(req.csv);
+  const parsed = parseCsvOrBadRequest(req.csv, req.filename);
   const yearLots = parsed.lots.filter((l) => l.dateSold.startsWith(`${year}-`));
   const skippedOtherYearCount = parsed.lots.length - yearLots.length;
   const availableAccounts = await loadInvestmentAccountOptions(db);
@@ -389,7 +391,7 @@ export async function previewRealizedGainsCsv(db: Db, year: number, req: Realize
 
 /** Imports a parsed broker realized-gains CSV idempotently, replacing prior lots for the same year + account. */
 export async function importRealizedGainsCsv(db: Db, year: number, req: RealizedGainsImportRequest): Promise<RealizedGainsImportResult> {
-  const parsed = parseCsvOrBadRequest(req.csv);
+  const parsed = parseCsvOrBadRequest(req.csv, req.filename);
   const yearLots = parsed.lots.filter((l) => l.dateSold.startsWith(`${year}-`));
   if (yearLots.length === 0) {
     throw new HttpError(400, `No closed sales in ${year} were found in this CSV (found ${parsed.detectedYears.join(', ')}).`);
@@ -1311,19 +1313,22 @@ export async function getTaxPlan(db: Db, year: number, today = localDate()): Pro
   }
   if (elapsed < 1) notes.push('Dividends, interest and fund distributions are this year so far plus what came in over the rest of last year.');
   if (!settings.realizedGainsOverride && sales) {
+    const estAccounts = summarizeRealizedSalesByAccount(realizedSales.filter((s) => s.source === 'estimated'));
+    const estAccountsText = estAccounts.length === 1 ? estAccounts[0]!.label : formatRealizedAccountsSummary(estAccounts);
+    const estWhere = estAccountsText ? ` in ${estAccountsText}` : '';
     if (estimatedSales === 0) {
       notes.push(
         `Realized gains come from ${verifiedSales} broker-verified sale${verifiedSales === 1 ? '' : 's'} imported via CSV.`,
       );
     } else if (verifiedSales > 0) {
       notes.push(
-        `${verifiedSales} sale${verifiedSales === 1 ? '' : 's'} verified from broker CSV; ${estimatedSales} remaining sale${estimatedSales === 1 ? '' : 's'} estimated with average cost${
+        `${verifiedSales} sale${verifiedSales === 1 ? '' : 's'} verified from broker CSV; ${estimatedSales} remaining sale${estimatedSales === 1 ? '' : 's'}${estWhere} estimated with average cost${
           realizedRough || basisMismatch ? ' (cost basis mismatch or incomplete history)' : ''
         }. Upload an updated CSV or enter broker totals in Tax inputs for exact figures.`,
       );
     } else {
       notes.push(
-        `Realized gains are rebuilt from ${sales} sale${sales === 1 ? '' : 's'} using average cost${
+        `Realized gains are rebuilt from ${sales} sale${sales === 1 ? '' : 's'}${estWhere} using average cost${
           basisMismatch
             ? ', and your broker’s current holding cost basis does not match average cost (specific lots were likely sold)'
             : realizedRough

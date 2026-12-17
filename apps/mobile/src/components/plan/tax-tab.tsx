@@ -1,4 +1,13 @@
-import { accountDisplayName, EMPTY_TAX_SETTINGS, stateName, type TaxPlan, type TaxSettings, type TaxSuggestion } from '@meld/shared';
+import {
+  accountDisplayName,
+  EMPTY_TAX_SETTINGS,
+  formatRealizedAccountsSummary,
+  stateName,
+  summarizeRealizedSalesByAccount,
+  type TaxPlan,
+  type TaxSettings,
+  type TaxSuggestion,
+} from '@meld/shared';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -127,6 +136,9 @@ function TaxPlanView({
         : '';
 
   const hasEstimate = Boolean(federal && plan.totalTax !== null);
+  const estimatedSalesList = plan.realizedSales.filter((s) => s.source === 'estimated');
+  const estimatedByAccount = summarizeRealizedSalesByAccount(estimatedSalesList);
+  const estimatedAccountsLabel = formatRealizedAccountsSummary(estimatedByAccount);
 
   const marginalCaption = federal
     ? [
@@ -331,6 +343,9 @@ function TaxPlanView({
                             : 'Realized gains are estimated with average cost'}
                       </ThemedText>
                       <ThemedText type="small" themeColor="textSecondary">
+                        {estimatedAccountsLabel
+                          ? `${plan.detected.verifiedSales > 0 ? 'Still estimated in' : 'Estimated in'} ${estimatedAccountsLabel}. `
+                          : ''}
                         {plan.detected.basisMismatch
                           ? 'Plaid’s current holding cost basis doesn’t match average cost, so specific lots were likely sold. '
                           : ''}
@@ -338,7 +353,13 @@ function TaxPlanView({
                         {plan.detected.verifiedSales > 0
                           ? ` (${plan.detected.verifiedSales} of ${plan.detected.sales} sales verified by CSV)`
                           : ''}
-                        , which can swing your tax estimate dramatically. Upload a YTD realized-gains CSV from your broker or enter broker totals.
+                        , which can swing your tax estimate dramatically. Upload a YTD realized-gains CSV{' '}
+                        {estimatedByAccount.length === 1
+                          ? 'for that account'
+                          : estimatedByAccount.length > 1
+                            ? 'for those accounts'
+                            : 'from your broker'}{' '}
+                        or enter broker totals.
                       </ThemedText>
                       <View style={styles.buttons}>
                         <Button label="Upload broker CSV" variant="secondary" size="small" onPress={() => setImportOpen(true)} />
@@ -422,7 +443,12 @@ function TaxPlanView({
         </>
       )}
 
-      <RealizedGainsImportModal visible={importOpen} year={plan.year} onClose={() => setImportOpen(false)} />
+      <RealizedGainsImportModal
+        visible={importOpen}
+        year={plan.year}
+        estimatedSales={estimatedSalesList}
+        onClose={() => setImportOpen(false)}
+      />
     </>
   );
 }
@@ -641,26 +667,99 @@ function IncomeCard({
       .join(', ');
   const netLossParts = stLtNote(Math.max(0, -income.shortTermGains), Math.max(0, -income.longTermGains));
   const carryOutParts = stLtNote(income.shortTermLossCarryforwardOut, income.longTermLossCarryforwardOut);
-  const stSourceNote = plan.settings.realizedGainsOverride
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const override = plan.settings.realizedGainsOverride;
+  const rawSt = plan.calcInputs?.shortTermGains ?? d.realizedShortTerm;
+  const rawLt = plan.calcInputs?.longTermGains ?? d.realizedLongTerm + d.capitalGainDistributions;
+  const rawLtSales = override ? override.longTerm : d.realizedLongTerm;
+  const projectedLtDist = Math.max(0, round2(rawLt - rawLtSales));
+  const stAfterCarry = rawSt - stCarryIn;
+  const ltAfterCarry = rawLt - ltCarryIn;
+  const stOffsettingLt = stAfterCarry < 0 && ltAfterCarry > 0 ? Math.min(-stAfterCarry, ltAfterCarry) : 0;
+  const ltOffsettingSt = ltAfterCarry < 0 && stAfterCarry > 0 ? Math.min(-ltAfterCarry, stAfterCarry) : 0;
+
+  const gainsSourceTag = override
+    ? 'broker override'
+    : d.sales === 0
+      ? null
+      : d.verifiedSales > 0 && d.estimatedSales === 0
+        ? 'CSV'
+        : d.verifiedSales > 0
+          ? `${d.verifiedSales} CSV, ${d.estimatedSales} est.`
+          : 'est. avg. cost';
+  const cleanSourceNote = override
     ? 'From your broker'
     : d.sales === 0
       ? '$0 realized'
       : d.verifiedSales > 0 && d.estimatedSales === 0
-        ? `${signed(d.realizedShortTerm)} verified from CSV`
+        ? 'Verified from CSV'
         : d.verifiedSales > 0
-          ? `${signed(d.realizedShortTerm)} (${d.verifiedSales} CSV, ${d.estimatedSales} est.)`
-          : `${signed(d.realizedShortTerm)} est. (avg. cost, unverified)`;
-  const ltSourceNote = plan.settings.realizedGainsOverride
-    ? 'From your broker, plus fund distributions'
-    : d.sales === 0
-      ? `No sales, ${formatWholeCurrency(d.capitalGainDistributions)} fund distributions`
-      : d.verifiedSales > 0 && d.estimatedSales === 0
-        ? `${signed(d.realizedLongTerm)} verified from CSV, ${formatWholeCurrency(d.capitalGainDistributions)} fund distributions`
-        : d.verifiedSales > 0
-          ? `${signed(d.realizedLongTerm)} (${d.verifiedSales} CSV, ${d.estimatedSales} est.), ${formatWholeCurrency(d.capitalGainDistributions)} fund distributions`
-          : `${signed(d.realizedLongTerm)} est. (avg. cost, unverified), ${formatWholeCurrency(d.capitalGainDistributions)} fund distributions`;
-  const rawSt = plan.calcInputs?.shortTermGains ?? d.realizedShortTerm;
-  const rawLt = plan.calcInputs?.longTermGains ?? d.realizedLongTerm;
+          ? `${d.verifiedSales} CSV, ${d.estimatedSales} est.`
+          : 'Estimated (avg. cost, unverified)';
+  const otherTermOffsetText = (otherTerm: 'ST' | 'LT', amount: number, otherRaw: number, otherCarry: number) => {
+    if (otherCarry >= 1 && otherRaw >= 0) return `less ${formatWholeCurrency(amount)} ${otherTerm} carryforward`;
+    if (otherCarry >= 1 && otherRaw < 0) return `less ${formatWholeCurrency(amount)} ${otherTerm} losses & carryforward`;
+    return `less ${formatWholeCurrency(amount)} ${otherTerm} losses`;
+  };
+
+  const ltGainRowLabel = stOffsettingLt >= 1 || ltCarryIn >= 1 ? 'Net long-term gains' : 'Long-term gains';
+  const ltGainRowNote =
+    stOffsettingLt >= 1 || ltCarryIn >= 1 || projectedLtDist >= 1
+      ? [
+          override || d.sales > 0
+            ? `${signed(rawLtSales)} ${override ? 'broker override' : `realized (${gainsSourceTag})`}`
+            : null,
+          projectedLtDist >= 1
+            ? `${override || d.sales > 0 ? '+' : ''}${formatWholeCurrency(projectedLtDist)} fund distributions`
+            : null,
+          ltCarryIn >= 1 ? `less ${formatWholeCurrency(ltCarryIn)} LT carryforward` : null,
+          stOffsettingLt >= 1 ? otherTermOffsetText('ST', stOffsettingLt, rawSt, stCarryIn) : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : cleanSourceNote;
+
+  const stGainRowLabel = ltOffsettingSt >= 1 || stCarryIn >= 1 ? 'Net short-term gains' : 'Short-term gains';
+  const stGainRowNote =
+    ltOffsettingSt >= 1 || stCarryIn >= 1
+      ? [
+          override || d.sales > 0 ? `${signed(rawSt)} ${override ? 'broker override' : `realized (${gainsSourceTag})`}` : null,
+          stCarryIn >= 1 ? `less ${formatWholeCurrency(stCarryIn)} ST carryforward` : null,
+          ltOffsettingSt >= 1 ? otherTermOffsetText('LT', ltOffsettingSt, rawLt, ltCarryIn) : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : cleanSourceNote;
+
+  const stLossRowLabel = stOffsettingLt >= 1 ? 'Net short-term losses' : 'Short-term losses';
+  const stLossRowNote =
+    stOffsettingLt >= 1 || stCarryIn >= 1
+      ? [
+          override || d.sales > 0 ? `${signed(rawSt)} ${override ? 'broker override' : `realized (${gainsSourceTag})`}` : null,
+          stCarryIn >= 1 ? `incl. ${formatWholeCurrency(stCarryIn)} ST carryforward` : null,
+          stOffsettingLt >= 1 ? `offset ${formatWholeCurrency(stOffsettingLt)} LT gains` : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : cleanSourceNote;
+
+  const ltLossRowLabel = ltOffsettingSt >= 1 ? 'Net long-term losses' : 'Long-term losses';
+  const ltLossRowNote =
+    ltOffsettingSt >= 1 || ltCarryIn >= 1
+      ? [
+          override || d.sales > 0
+            ? `${signed(rawLtSales)} ${override ? 'broker override' : `realized (${gainsSourceTag})`}`
+            : null,
+          projectedLtDist >= 1
+            ? `${override || d.sales > 0 ? '+' : ''}${formatWholeCurrency(projectedLtDist)} fund distributions`
+            : null,
+          ltCarryIn >= 1 ? `incl. ${formatWholeCurrency(ltCarryIn)} LT carryforward` : null,
+          ltOffsettingSt >= 1 ? `offset ${formatWholeCurrency(ltOffsettingSt)} ST gains` : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : cleanSourceNote;
+
   const showZeroNetted =
     !hasCarryOut &&
     income.shortTermGains === 0 &&
@@ -693,18 +792,12 @@ function IncomeCard({
         ]
       : [
           [
-            income.shortTermGains < 0 ? 'Short-term losses' : 'Short-term gains',
+            income.shortTermGains < 0 ? stLossRowLabel : stGainRowLabel,
             income.shortTermGains,
-            `${stSourceNote}${stCarryIn > 0 ? ` · less ${formatWholeCurrency(stCarryIn)} prior carryforward` : ''}`,
+            income.shortTermGains < 0 ? stLossRowNote : stGainRowNote,
           ] as IncomeRow,
           ...(income.longTermGains < 0
-            ? [
-                [
-                  'Long-term losses',
-                  income.longTermGains,
-                  `${ltSourceNote}${ltCarryIn > 0 ? ` · less ${formatWholeCurrency(ltCarryIn)} prior carryforward` : ''}`,
-                ] as IncomeRow,
-              ]
+            ? [[ltLossRowLabel, income.longTermGains, ltLossRowNote] as IncomeRow]
             : []),
           ...(showZeroNetted
             ? [
@@ -724,13 +817,7 @@ function IncomeCard({
   const preferentialRows: IncomeRow[] = [
     ['Qualified dividends', income.qualifiedDividends, `${formatWholeCurrency(d.qualifiedDividends)} so far, taxable accounts`],
     ...(income.longTermGains > 0
-      ? [
-          [
-            'Long-term gains',
-            income.longTermGains,
-            `${ltSourceNote}${ltCarryIn > 0 ? ` · less ${formatWholeCurrency(ltCarryIn)} prior carryforward` : ''}`,
-          ] as IncomeRow,
-        ]
+      ? [[ltGainRowLabel, income.longTermGains, ltGainRowNote] as IncomeRow]
       : []),
   ];
 
@@ -1017,6 +1104,9 @@ function TaxInputs({
 
   // Hints show what Meld will use when a field is left blank.
   const d = plan.detected;
+  const estimatedByAccount = summarizeRealizedSalesByAccount(plan.realizedSales.filter((s) => s.source === 'estimated'));
+  const estimatedAccountsLabel =
+    estimatedByAccount.length === 1 ? estimatedByAccount[0]!.label : formatRealizedAccountsSummary(estimatedByAccount);
   const contractorProjected = Math.round(d.projectedContractorDeposits);
   const placeholders: Partial<Record<MoneyField, string>> = {
     wagesOverride:
@@ -1127,8 +1217,12 @@ function TaxInputs({
           </WithTip>
           <ThemedText type="small" themeColor="textSecondary">
             {d.verifiedSales > 0
-              ? `Using ${plural(d.verifiedSales, 'CSV-verified sale')}${d.estimatedSales > 0 ? ` and ${plural(d.estimatedSales, 'average-cost sale')}` : ''} (${signed(d.realizedShortTerm)} ST, ${signed(d.realizedLongTerm)} LT). Entering manual totals below overrides everything.`
-              : `Replaces Meld’s average-cost estimate of ${signed(d.realizedShortTerm)} short-term and ${signed(d.realizedLongTerm)} long-term. Upload a CSV to verify per-sale lots, or enter totals below (losses are negative).`}
+              ? `Using ${plural(d.verifiedSales, 'CSV-verified sale')}${
+                  d.estimatedSales > 0
+                    ? ` and ${plural(d.estimatedSales, 'average-cost sale')}${estimatedAccountsLabel ? ` in ${estimatedAccountsLabel}` : ''}`
+                    : ''
+                } (${signed(d.realizedShortTerm)} ST, ${signed(d.realizedLongTerm)} LT). Entering manual totals below overrides everything.`
+              : `Replaces Meld’s average-cost estimate${estimatedAccountsLabel ? ` in ${estimatedAccountsLabel}` : ''} of ${signed(d.realizedShortTerm)} short-term and ${signed(d.realizedLongTerm)} long-term. Upload a CSV to verify per-sale lots, or enter totals below (losses are negative).`}
           </ThemedText>
           <View style={styles.buttons}>
             <Button label="Upload broker CSV" variant="secondary" size="small" onPress={onUploadCsv} />
