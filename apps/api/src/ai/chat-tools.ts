@@ -30,6 +30,9 @@ import {
   Month,
   needsAccountSubtypeReview,
   netCashValue,
+  ownedBalance,
+  ownedValue,
+  principalAndInterestPayment,
   projectRetirement,
   resolvePlan,
   resolvePlanSocialSecurity,
@@ -254,10 +257,11 @@ export function createChatTools(db: Db): ChatTool[] {
       input: z.object({}),
       label: () => 'Checked accounts and balances',
       run: async () => {
-        const [list, manual] = await Promise.all([
+        const [list, manual, liabilityList] = await Promise.all([
           listAccounts(db, eq(accounts.hidden, false)),
           db
             .select({
+              id: manualAssets.id,
               kind: manualAssets.kind,
               name: manualAssets.name,
               value: manualAssets.value,
@@ -266,10 +270,18 @@ export function createChatTools(db: Db): ChatTool[] {
               depreciationPercent: manualAssets.depreciationPercent,
             })
             .from(manualAssets),
+          listLiabilities(db),
         ]);
+        const debtByAsset = new Map<string, number>();
+        for (const l of liabilityList) {
+          if (!l.linkedManualAssetId) continue;
+          const share = ownedBalance({ currentBalance: l.balance, ownershipPercent: l.ownershipPercent });
+          debtByAsset.set(l.linkedManualAssetId, round2((debtByAsset.get(l.linkedManualAssetId) ?? 0) + share));
+        }
         return {
           accounts: list.map((a) => ({
             id: a.id,
+            source: a.source,
             name: a.name,
             ...(a.officialName && a.officialName !== a.name && { officialName: a.officialName }),
             institution: a.institutionName,
@@ -284,7 +296,16 @@ export function createChatTools(db: Db): ChatTool[] {
             currency: a.currency,
             ownershipPercent: a.ownershipPercent,
           })),
-          manualAssets: manual.map((m) => ({ ...m, value: currentValue(m) })),
+          manualAssets: manual.map(({ id, ...m }) => {
+            const linkedDebt = debtByAsset.get(id);
+            const myVal = ownedValue(m);
+            return {
+              id,
+              ...m,
+              value: currentValue(m),
+              ...(linkedDebt !== undefined && { linkedDebt, equity: round2(myVal - linkedDebt) }),
+            };
+          }),
         };
       },
     }),
@@ -342,6 +363,7 @@ export function createChatTools(db: Db): ChatTool[] {
             category: t.category,
             account: accountDisplayName(fromAccountRef(t)),
             linkedCard: t.linkedCardPayment ? accountDisplayName(fromAccountRef(t.linkedCardPayment)) : undefined,
+            linkedLoan: t.linkedLoanPayment ? accountDisplayName(fromAccountRef(t.linkedLoanPayment)) : undefined,
             pending: t.pending || undefined,
             notes: t.notes ?? undefined,
           })),
@@ -499,14 +521,18 @@ export function createChatTools(db: Db): ChatTool[] {
     }),
     tool({
       name: 'get_loans_and_cards',
-      description: 'Mortgage, loan, and credit card terms: balance, APR, minimum payment, due date, escrow, and payoff estimate.',
+      description: 'Linked and manual loan/card terms: balance, APR, P&I, escrow, linked asset, and payoff estimate.',
       input: z.object({}),
       label: () => 'Checked loans and cards',
       run: async () =>
-        (await listLiabilities(db)).map((l) => ({
-          ...l,
-          payoffAtCurrentPayment: estimatePayoff(l.balance, l.interestRatePct, l.minimumPayment),
-        })),
+        (await listLiabilities(db)).map((l) => {
+          const pi = principalAndInterestPayment(l);
+          return {
+            ...l,
+            principalAndInterest: pi,
+            payoffAtCurrentPayment: estimatePayoff(l.balance, l.interestRatePct, pi),
+          };
+        }),
     }),
     tool({
       name: 'get_profile',

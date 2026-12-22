@@ -1,7 +1,7 @@
 import { accountDisplayName, addDays, daysBetween, fromAccountRef, type Alert, type AlertList, type AlertSettings, type AlertSeverity, type AlertType } from '@meld/shared';
-import { and, desc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { accounts, alerts, institutions, plaidItems, transactions } from '../db/schema';
+import { accounts, alerts, institutions, liabilities, plaidItems, transactions } from '../db/schema';
 import { dollars } from '../lib/format';
 import { localDate } from '../lib/networth';
 import { effectiveAccountSubtype } from './accounts';
@@ -12,7 +12,7 @@ import { getAutopayStatuses, getRecurringSeries } from './recurring';
 import { countsTowardCashflow } from './transactions';
 
 /** Alerts about a state that can clear on its own; the rest are about one event and stay until dismissed. */
-const CONDITIONS = new Set<AlertType>(['autopay_short', 'low_balance', 'connection', 'estate', 'equity_vest']);
+const CONDITIONS = new Set<AlertType>(['autopay_short', 'low_balance', 'connection', 'estate', 'equity_vest', 'manual_balance']);
 const SEVERITY_RANK: Record<AlertSeverity, number> = { info: 0, warning: 1, critical: 2 };
 /** Charges this recent can raise a large-transaction alert; older history arriving from a new link can't. */
 const LARGE_TXN_DAYS = 3;
@@ -154,6 +154,7 @@ export async function alertCandidates(db: Db, settings: AlertSettings, today = l
 
   if (settings.estate) out.push(...(await estateCandidates(db, today)));
   if (settings.equityVest) out.push(...(await equityVestCandidates(db, today)));
+  if (settings.manualBalanceReminder) out.push(...(await manualBalanceCandidates(db, today)));
 
   for (const s of series) {
     if (s.status !== 'active' || s.kind === 'income') continue;
@@ -267,6 +268,53 @@ async function equityVestCandidates(db: Db, today: string): Promise<AlertCandida
     });
   }
 
+  return out;
+}
+
+/** Reminders to confirm or update manually tracked loan balances once their reminder interval has elapsed. */
+async function manualBalanceCandidates(db: Db, today: string): Promise<AlertCandidate[]> {
+  const rows = await db
+    .select({
+      accountId: accounts.id,
+      name: accounts.name,
+      officialName: accounts.officialName,
+      institutionName: institutions.name,
+      mask: accounts.mask,
+      subtype: effectiveAccountSubtype,
+      balanceAsOf: liabilities.balanceAsOf,
+      reminderDays: liabilities.balanceUpdateReminderDays,
+      autoAmortize: liabilities.autoAmortize,
+    })
+    .from(liabilities)
+    .innerJoin(accounts, eq(accounts.id, liabilities.accountId))
+    .leftJoin(institutions, eq(institutions.id, accounts.institutionId))
+    .where(
+      and(
+        eq(accounts.source, 'manual'),
+        eq(accounts.hidden, false),
+        gt(accounts.currentBalance, 0),
+        isNotNull(liabilities.balanceUpdateReminderDays),
+        isNotNull(liabilities.balanceAsOf),
+      ),
+    );
+
+  const out: AlertCandidate[] = [];
+  for (const r of rows) {
+    if (!r.balanceAsOf || !r.reminderDays) continue;
+    const elapsed = daysBetween(r.balanceAsOf, today);
+    if (elapsed < r.reminderDays) continue;
+    const label = accountDisplayName(r);
+    out.push({
+      type: 'manual_balance',
+      severity: 'info',
+      key: `manual-balance:${r.accountId}`,
+      title: `Update balance for ${label}`,
+      body: r.autoAmortize
+        ? `${label} was last confirmed on ${shortDate(r.balanceAsOf)} (${elapsed} days ago). It auto-amortizes monthly — compare with your latest statement to keep it exact.`
+        : `${label} was last updated on ${shortDate(r.balanceAsOf)} (${elapsed} days ago). Enter your latest principal balance so net worth and payoff estimates stay accurate.`,
+      href: `/account/${r.accountId}`,
+    });
+  }
   return out;
 }
 

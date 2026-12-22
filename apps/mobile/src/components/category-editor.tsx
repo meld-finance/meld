@@ -1,16 +1,17 @@
-import { accountDisplayName, fromAccountRef, type Transaction } from '@meld/shared';
+import { accountDisplayName, fromAccountRef, isLiabilityType, type Transaction } from '@meld/shared';
 import { Link } from 'expo-router';
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Chip } from '@/components/chip';
+import { Dropdown } from '@/components/dropdown';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { formatCategory, formatCurrency, formatDate, formatSubcategory } from '@/lib/format';
-import { useCategories, useSaveCategoryRule, useSubcategories, useUpdateTransaction } from '@/lib/queries';
+import { useAccounts, useCategories, useSaveCategoryRule, useSubcategories, useUpdateTransaction } from '@/lib/queries';
 
 type Props = { transaction: Transaction | null; onClose: () => void };
 
@@ -36,35 +37,71 @@ export function Sheet({ visible, onClose, children }: { visible: boolean; onClos
   );
 }
 
+const NO_LOAN = '__none__';
+
 function EditorBody({ transaction, onClose }: { transaction: Transaction; onClose: () => void }) {
   const theme = useTheme();
   const update = useUpdateTransaction();
   const saveRule = useSaveCategoryRule();
+  const accountsQuery = useAccounts();
   const [category, setCategory] = useState(transaction.category);
   const [subcategory, setSubcategory] = useState(transaction.subcategory);
   const [makeRule, setMakeRule] = useState(false);
   const [pattern, setPattern] = useState(transaction.merchantName ?? transaction.name);
   const [applyToExisting, setApplyToExisting] = useState(true);
 
-  const changed = category !== transaction.category || subcategory !== transaction.subcategory;
+  const initialLoanId = transaction.linkedLoanPayment?.accountId ?? null;
+  const [linkedLoanId, setLinkedLoanId] = useState<string | null>(initialLoanId);
+  const [applyToBalance, setApplyToBalance] = useState(false);
+
+  const sourceAccount = (accountsQuery.data ?? []).find((a) => a.id === transaction.accountId);
+  const manualLoans = useMemo(
+    () =>
+      (accountsQuery.data ?? []).filter((a) => a.source === 'manual' && isLiabilityType(a.type) && !a.hidden),
+    [accountsQuery.data],
+  );
+  const canLinkLoan = sourceAccount?.type === 'depository' && transaction.amount > 0 && manualLoans.length > 0;
+  const loanOptions = useMemo(
+    () => [
+      { value: NO_LOAN, label: 'None' },
+      ...manualLoans.map((l) => ({ value: l.id, label: accountDisplayName(l) })),
+    ],
+    [manualLoans],
+  );
+
+  const categoryChanged = category !== transaction.category || subcategory !== transaction.subcategory;
+  const loanChanged = canLinkLoan && linkedLoanId !== initialLoanId;
   // Saving an unchanged category accepts it as correct.
-  const verifies = !changed && !transaction.categoryVerified;
-  const canSave = !!category && (changed || makeRule || verifies) && (!makeRule || pattern.trim().length >= 2);
+  const verifies = !categoryChanged && !loanChanged && !transaction.categoryVerified;
+  const canSave =
+    (Boolean(category) || loanChanged) &&
+    (categoryChanged || loanChanged || makeRule || verifies) &&
+    (!makeRule || (Boolean(category) && pattern.trim().length >= 2));
   const saving = update.isPending || saveRule.isPending;
   const error = update.error ?? saveRule.error;
 
   // mutate (not mutateAsync): failures surface via `error` below instead of throwing.
   function save() {
-    if (!category) return;
     const createRule = () =>
-      saveRule.mutate(
-        { pattern: pattern.trim(), category, subcategory, applyToExisting },
-        { onSuccess: onClose },
-      );
-    if (!changed && !verifies) return createRule();
+      category
+        ? saveRule.mutate(
+            { pattern: pattern.trim(), category, subcategory, applyToExisting },
+            { onSuccess: onClose },
+          )
+        : onClose();
+    if (!categoryChanged && !verifies && !loanChanged) return createRule();
     update.mutate(
-      changed ? { id: transaction.id, category, subcategory } : { id: transaction.id, categoryVerified: true },
-      { onSuccess: () => (makeRule ? createRule() : onClose()) },
+      {
+        id: transaction.id,
+        ...(categoryChanged ? { category, subcategory } : verifies ? { categoryVerified: true } : {}),
+        ...(loanChanged
+          ? {
+              linkedLoanAccountId: linkedLoanId,
+              ...(linkedLoanId !== null && applyToBalance ? { applyToLoanBalance: true } : {}),
+            }
+          : {}),
+      },
+      { onSuccess: () => (makeRule && category ? createRule() : onClose()) },
     );
   }
 
@@ -103,6 +140,31 @@ function EditorBody({ transaction, onClose }: { transaction: Transaction; onClos
           setSubcategory(sub);
         }}
       />
+
+      {canLinkLoan && (
+        <View style={[styles.rule, { borderColor: theme.border }]}>
+          <ThemedText type="small" themeColor="textSecondary">
+            Mark as payment on a manual loan
+          </ThemedText>
+          <Dropdown
+            accessibilityLabel="Linked manual loan"
+            value={linkedLoanId ?? NO_LOAN}
+            onChange={(v) => {
+              const next = v === NO_LOAN ? null : v;
+              setLinkedLoanId(next);
+              if (next === null || next === initialLoanId) setApplyToBalance(false);
+            }}
+            options={loanOptions}
+          />
+          {loanChanged && linkedLoanId !== null && (
+            <Toggle
+              label="Also reduce loan balance by estimated principal"
+              value={applyToBalance}
+              onChange={setApplyToBalance}
+            />
+          )}
+        </View>
+      )}
 
       <View style={[styles.rule, { borderColor: theme.border }]}>
         <Toggle label="Always categorize matching transactions this way" value={makeRule} onChange={setMakeRule} />

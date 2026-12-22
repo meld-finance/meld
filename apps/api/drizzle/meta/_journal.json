@@ -225,6 +225,13 @@
       "when": 1797900508941,
       "tag": "0031_flippant_firelord",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797912536956,
+      "tag": "0032_great_hairball",
+      "breakpoints": true
     }
   ]
 }

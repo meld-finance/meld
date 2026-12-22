@@ -213,8 +213,10 @@ export const RetirementMortgage = z.object({
   /** Your share of what's owed. */
   balance: z.number(),
   interestRatePct: z.number().nullable(),
-  /** Your share of the monthly payment; may include escrow. */
+  /** Your share of the monthly payment; P&I when escrow is tracked separately, else may include escrow. */
   monthlyPayment: z.number().nullable(),
+  /** Manual home asset this mortgage is linked to, if any. */
+  linkedManualAssetId: z.string().uuid().nullable().default(null),
 });
 export type RetirementMortgage = z.infer<typeof RetirementMortgage>;
 

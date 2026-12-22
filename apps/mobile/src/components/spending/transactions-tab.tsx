@@ -562,6 +562,20 @@ function TransactionRow({
           <Icon name={expanded ? 'chevronUp' : 'chevronDown'} size={14} color={accents.blue.fg} />
         </View>
       )}
+
+      {t.linkedLoanPayment && (
+        <Pressable
+          onPress={(e) => {
+            e.stopPropagation();
+            router.push({ pathname: '/account/[id]', params: { id: t.linkedLoanPayment!.accountId } });
+          }}
+          style={[styles.cardPill, { backgroundColor: accents.teal.bg }]}>
+          <Icon name="home" size={14} color={accents.teal.fg} />
+          <ThemedText type="small" style={[styles.cardPillText, { color: accents.teal.fg }]} numberOfLines={1}>
+            Loan payment · {accountDisplayName(fromAccountRef(t.linkedLoanPayment))} →
+          </ThemedText>
+        </Pressable>
+      )}
     </Pressable>
   );
 }

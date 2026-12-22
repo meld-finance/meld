@@ -172,6 +172,12 @@ function SettingsForm({ initial }: { initial: AlertSettings }) {
         value={s.equityVest}
         onChange={(equityVest) => set({ equityVest })}
       />
+      <Toggle
+        label="Manual loan balance reminders"
+        detail="Periodic reminders to confirm or update the balance on loans you track by hand. Shown in the app, not pushed unless you push everything."
+        value={s.manualBalanceReminder}
+        onChange={(manualBalanceReminder) => set({ manualBalanceReminder })}
+      />
 
       <Section
         label="Push to your phone"

@@ -4,6 +4,7 @@ import {
   ownedBalance,
   ownedValue,
   partnerEarnedIncome,
+  principalAndInterestPayment,
   resolvePlan,
   RetirementPlan,
   EMPTY_RETIREMENT_PLAN,
@@ -187,6 +188,7 @@ export async function getRetirement(db: Db, today = localDate(), scenarioId?: st
   const mortgages: RetirementMortgage[] = mortgageAccounts.map((a) => {
     const share = (a.ownershipPercent ?? 100) / 100;
     const t = terms.get(a.id);
+    const pi = principalAndInterestPayment(t);
     return {
       id: a.id,
       name: a.name,
@@ -195,7 +197,8 @@ export async function getRetirement(db: Db, today = localDate(), scenarioId?: st
       mask: a.mask,
       balance: ownedBalance(a),
       interestRatePct: t?.interestRatePct ?? null,
-      monthlyPayment: t?.minimumPayment == null ? null : Math.round(t.minimumPayment * share * 100) / 100,
+      monthlyPayment: pi == null ? null : Math.round(pi * share * 100) / 100,
+      linkedManualAssetId: t?.linkedManualAssetId ?? null,
     };
   });
 

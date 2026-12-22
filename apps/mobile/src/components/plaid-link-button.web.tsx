@@ -6,13 +6,13 @@ import { Button } from '@/components/button';
 import { api } from '@/lib/api';
 import { useExchangePublicToken, useSyncItem } from '@/lib/queries';
 
-import type { PlaidLinkButtonProps } from './plaid-link-button';
+import type { PlaidLinkButtonProps, PlaidLinkLauncherOptions } from './plaid-link-button';
 
 /**
- * Opens Plaid Link. With `itemId`, runs Link in update mode to repair a
- * connection (no token exchange needed; the item keeps its access token).
+ * Imperatively fetches a Plaid link token and opens Plaid Link. With `itemId`, runs Link in
+ * update mode to repair a connection (the item keeps its access token).
  */
-export function PlaidLinkButton({ itemId, consentAuth, label, variant, size, onLinked, onError }: PlaidLinkButtonProps) {
+export function usePlaidLinkLauncher({ itemId, consentAuth, onLinked, onError }: PlaidLinkLauncherOptions = {}) {
   const [linkToken, setLinkToken] = useState<string | null>(null);
   const [fetching, setFetching] = useState(false);
   const exchange = useExchangePublicToken();
@@ -57,12 +57,24 @@ export function PlaidLinkButton({ itemId, consentAuth, label, variant, size, onL
     }
   }
 
+  return {
+    start,
+    loading: fetching || exchange.isPending || (itemId ? sync.isPending : false),
+  };
+}
+
+/**
+ * Opens Plaid Link. With `itemId`, runs Link in update mode to repair a
+ * connection (no token exchange needed; the item keeps its access token).
+ */
+export function PlaidLinkButton({ itemId, consentAuth, label, variant, size, onLinked, onError }: PlaidLinkButtonProps) {
+  const { start, loading } = usePlaidLinkLauncher({ itemId, consentAuth, onLinked, onError });
   return (
     <Button
       label={label ?? (itemId ? 'Reconnect' : 'Link account')}
       variant={variant}
       size={size}
-      loading={fetching || exchange.isPending || (itemId ? sync.isPending : false)}
+      loading={loading}
       onPress={start}
     />
   );

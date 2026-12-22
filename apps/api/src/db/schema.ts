@@ -151,9 +151,15 @@ export const transactions = pgTable(
     categoryVerified: boolean('category_verified').notNull().default(false),
     pending: boolean('pending').notNull().default(false),
     notes: text('notes'),
+    /** Manual loan account this bank payment has been marked as paying. */
+    linkedLoanAccountId: uuid('linked_loan_account_id').references(() => accounts.id, { onDelete: 'set null' }),
     ...timestamps,
   },
-  (t) => [index('transactions_account_date_idx').on(t.accountId, t.date), index('transactions_date_idx').on(t.date)],
+  (t) => [
+    index('transactions_account_date_idx').on(t.accountId, t.date),
+    index('transactions_date_idx').on(t.date),
+    index('transactions_linked_loan_idx').on(t.linkedLoanAccountId),
+  ],
 );
 
 /** "Always categorize transactions matching `pattern` as …", applied as new transactions sync. */
@@ -323,25 +329,47 @@ export const equityVestDismissals = pgTable('equity_vest_dismissals', {
 
 // --- Liabilities ------------------------------------------------------------
 
-export const liabilities = pgTable('liabilities', {
-  id: id(),
-  accountId: uuid('account_id')
-    .notNull()
-    .unique()
-    .references(() => accounts.id, { onDelete: 'cascade' }),
-  /** credit | mortgage | student */
-  kind: text('kind').notNull(),
-  interestRatePct: numeric('interest_rate_pct', { precision: 7, scale: 4, mode: 'number' }),
-  minimumPayment: money('minimum_payment'),
-  nextPaymentDueDate: date('next_payment_due_date'),
-  originationDate: date('origination_date'),
-  originationPrincipal: money('origination_principal'),
-  maturityDate: date('maturity_date'),
-  escrowBalance: money('escrow_balance'),
-  /** Full Plaid liability payload for fields not modeled above. */
-  details: jsonb('details'),
-  ...timestamps,
-});
+export const liabilities = pgTable(
+  'liabilities',
+  {
+    id: id(),
+    accountId: uuid('account_id')
+      .notNull()
+      .unique()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    /** credit | mortgage | student | loan | line_of_credit */
+    kind: text('kind').notNull(),
+    /** Manual loan category: mortgage | auto | student | personal | heloc | other. */
+    loanType: text('loan_type'),
+    interestRatePct: numeric('interest_rate_pct', { precision: 7, scale: 4, mode: 'number' }),
+    /** fixed | variable */
+    interestRateType: text('interest_rate_type'),
+    minimumPayment: money('minimum_payment'),
+    /** Monthly escrow included in `minimumPayment` when tracked separately. */
+    monthlyEscrow: money('monthly_escrow'),
+    nextPaymentDueDate: date('next_payment_due_date'),
+    originationDate: date('origination_date'),
+    originationPrincipal: money('origination_principal'),
+    termMonths: integer('term_months'),
+    maturityDate: date('maturity_date'),
+    escrowBalance: money('escrow_balance'),
+    /** Optional linked manual asset (e.g. home for a mortgage/HELOC, vehicle for an auto loan). */
+    linkedManualAssetId: uuid('linked_manual_asset_id').references(() => manualAssets.id, { onDelete: 'set null' }),
+    /** When the user last confirmed/updated the principal balance by hand. */
+    balanceAsOf: date('balance_as_of'),
+    /** Step down principal monthly from rate & P&I payment. */
+    autoAmortize: boolean('auto_amortize').notNull().default(false),
+    /** Most recent balance confirmation or auto-amortization date. */
+    lastAmortizedDate: date('last_amortized_date'),
+    /** Remind to confirm balance after this many days; null disables reminders. */
+    balanceUpdateReminderDays: integer('balance_update_reminder_days'),
+    notes: text('notes'),
+    /** Full Plaid liability payload for fields not modeled above. */
+    details: jsonb('details'),
+    ...timestamps,
+  },
+  (t) => [index('liabilities_linked_asset_idx').on(t.linkedManualAssetId)],
+);
 
 // --- Insurance & documents --------------------------------------------------
 

@@ -82,6 +82,7 @@ const ALERT_AREAS: Record<AlertType, Area> = {
   connection: 'accounts',
   estate: 'estate',
   equity_vest: 'accounts',
+  manual_balance: 'accounts',
 };
 
 const task = (

@@ -1,7 +1,17 @@
-import { CASH_PROFILE, taxTreatment, type Account, type Holding, type LiabilityDetails, type LiabilityKind, type LiabilitySummary } from '@meld/shared';
+import {
+  CASH_PROFILE,
+  taxTreatment,
+  type Account,
+  type Holding,
+  type InterestRateType,
+  type LiabilityDetails,
+  type LiabilityKind,
+  type LiabilitySummary,
+  type ManualLoanType,
+} from '@meld/shared';
 import { and, asc, desc, eq, isNotNull, sql, type SQL } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { accounts, holdings, institutions, liabilities, securities } from '../db/schema';
+import { accounts, holdings, institutions, liabilities, manualAssets, securities } from '../db/schema';
 
 /** Effective account subtype: user override wins over Plaid's reported subtype. */
 export const effectiveAccountSubtype = sql<string | null>`coalesce(${accounts.subtypeOverride}, ${accounts.subtype})`;
@@ -124,13 +134,23 @@ type LiabilityRow = typeof liabilities.$inferSelect;
 function toLiabilityDetails(l: LiabilityRow): LiabilityDetails {
   return {
     kind: l.kind as LiabilityKind,
+    loanType: (l.loanType as ManualLoanType | null) ?? null,
     interestRatePct: l.interestRatePct,
+    interestRateType: (l.interestRateType as InterestRateType | null) ?? null,
     minimumPayment: l.minimumPayment,
+    monthlyEscrow: l.monthlyEscrow,
     nextPaymentDueDate: l.nextPaymentDueDate,
     originationDate: l.originationDate,
     originationPrincipal: l.originationPrincipal,
+    termMonths: l.termMonths,
     maturityDate: l.maturityDate,
     escrowBalance: l.escrowBalance,
+    linkedManualAssetId: l.linkedManualAssetId,
+    balanceAsOf: l.balanceAsOf,
+    autoAmortize: l.autoAmortize,
+    lastAmortizedDate: l.lastAmortizedDate,
+    balanceUpdateReminderDays: l.balanceUpdateReminderDays,
+    notes: l.notes,
   };
 }
 
@@ -145,24 +165,31 @@ export async function listLiabilities(db: Db): Promise<LiabilitySummary[]> {
     .select({
       liability: liabilities,
       accountId: accounts.id,
+      source: accounts.source,
       accountName: accounts.name,
       accountOfficialName: accounts.officialName,
       institutionName: institutions.name,
       accountMask: accounts.mask,
       balance: accounts.currentBalance,
+      ownershipPercent: accounts.ownershipPercent,
+      linkedManualAssetName: manualAssets.name,
     })
     .from(liabilities)
     .innerJoin(accounts, eq(accounts.id, liabilities.accountId))
     .leftJoin(institutions, eq(institutions.id, accounts.institutionId))
+    .leftJoin(manualAssets, eq(manualAssets.id, liabilities.linkedManualAssetId))
     .where(eq(accounts.hidden, false))
     .orderBy(asc(accounts.name));
   return rows.map((r) => ({
     accountId: r.accountId,
+    source: r.source,
     accountName: r.accountName,
     accountOfficialName: r.accountOfficialName,
     institutionName: r.institutionName,
     accountMask: r.accountMask,
     balance: r.balance,
+    ownershipPercent: r.ownershipPercent,
+    linkedManualAssetName: r.linkedManualAssetName ?? null,
     ...toLiabilityDetails(r.liability),
   }));
 }

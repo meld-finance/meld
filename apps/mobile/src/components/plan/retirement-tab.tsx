@@ -177,12 +177,13 @@ function RetirementPlanner({
     Object.fromEntries(
       summary.properties.map((p) => {
         const saved = summary.plan.properties.find((s) => s.assetId === p.id);
+        const linkedMortgage = summary.mortgages.find((m) => m.linkedManualAssetId === p.id);
         return [
           p.id,
           {
             on: !!saved,
             sellAge: str(saved?.sellAge ?? null),
-            mortgageAccountId: saved?.mortgageAccountId ?? null,
+            mortgageAccountId: saved ? saved.mortgageAccountId : (linkedMortgage?.id ?? null),
             rent: str(saved?.netRentAnnual ?? null),
             open: false,
           },

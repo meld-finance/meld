@@ -9,6 +9,7 @@ export const AlertType = z.enum([
   'connection',
   'estate',
   'equity_vest',
+  'manual_balance',
 ]);
 export type AlertType = z.infer<typeof AlertType>;
 
@@ -60,6 +61,8 @@ export const AlertSettings = z.object({
   estate: z.boolean(),
   /** Scheduled RSU vests to confirm, and new share deliveries that look like vests. */
   equityVest: z.boolean(),
+  /** Periodic reminders to confirm or update manually tracked loan balances. */
+  manualBalanceReminder: z.boolean(),
   /** Push notifications through ntfy (https://ntfy.sh or your own server): the full topic URL, or null for in-app only. */
   ntfyUrl: z.url({ protocol: /^https?$/ }).nullable(),
   /** Only push alerts at or above this severity. */
@@ -78,6 +81,7 @@ export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
   connection: true,
   estate: true,
   equityVest: true,
+  manualBalanceReminder: true,
   ntfyUrl: null,
   pushMinSeverity: 'warning',
 };

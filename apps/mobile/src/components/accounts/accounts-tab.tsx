@@ -1,19 +1,22 @@
 import {
   accountDisplayName,
   accountTitle,
+  computeAssetEquity,
   isLiabilityType,
   needsAccountSubtypeReview,
   netCashValue,
   ownedBalance,
   ownedValue,
   type Account,
+  type AccountDetail,
   type BalanceSnapshot,
+  type LiabilitySummary,
   type ManualAsset,
   type PlaidItemSummary,
 } from '@meld/shared';
 import { router } from 'expo-router';
-import { useState, type ReactNode } from 'react';
-import { Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { AccountBreakdown } from '@/components/accounts/account-breakdown';
 import { AccountTiles } from '@/components/accounts/account-tiles';
@@ -27,9 +30,11 @@ import { Chip } from '@/components/chip';
 import { AskMeldPanel } from '@/components/home/ask-meld-panel';
 import { Icon, type IconName } from '@/components/icon';
 import { AssetForm, manualAssetDetail } from '@/components/manual-assets';
-import { PlaidLinkButton } from '@/components/plaid-link-button';
+import { ManualLiabilityForm } from '@/components/manual-liability-form';
+import { PlaidLinkButton, usePlaidLinkLauncher } from '@/components/plaid-link-button';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
+import { ThemedView } from '@/components/themed-view';
 import { Tooltip } from '@/components/tooltip';
 import { Spacing } from '@/constants/theme';
 import { useAccents } from '@/hooks/use-accents';
@@ -37,13 +42,14 @@ import { useTheme } from '@/hooks/use-theme';
 import { useContentWidth } from '@/lib/chat-panel';
 import { confirm } from '@/lib/confirm';
 import { useSetupStatus, useSwitchDemoMode } from '@/lib/setup';
-import { formatCurrency, formatDate, formatRelativeTime } from '@/lib/format';
+import { formatCurrency, formatDate, formatRelativeTime, formatWholeCurrency } from '@/lib/format';
 import { POLICY_TYPE_LABELS } from '@/lib/insurance';
 import {
   useAccounts,
   useBalanceComparison,
   useInsurancePolicies,
   useItems,
+  useLiabilities,
   useManualAssets,
   useNetWorth,
   useRemoveItem,
@@ -63,6 +69,11 @@ const SUGGESTIONS = [
 ];
 
 type Message = { text: string; error?: boolean };
+type AccountModalState =
+  | { kind: 'loan-choose' }
+  | { kind: 'loan-manual' }
+  | { kind: 'asset'; asset?: ManualAsset }
+  | null;
 
 type Row = {
   key: string;
@@ -91,38 +102,53 @@ export function AccountsTab({ header }: { header: (actions: ReactNode) => ReactN
   const comparison = useBalanceComparison(COMPARE_DAYS);
   const policies = useInsurancePolicies();
   const assets = useManualAssets();
+  const liabilities = useLiabilities();
   const [message, setMessage] = useState<Message | null>(null);
   const [filter, setFilter] = useState<AccountFilter>('all');
-  const [editing, setEditing] = useState<ManualAsset | 'new' | null>(null);
+  const [modal, setModal] = useState<AccountModalState>(null);
   const status = useSetupStatus().data;
   const demo = status?.demo ?? false;
   const plaidReady = status?.plaidReady ?? false;
   const switchDemo = useSwitchDemoMode();
+  const plaidLauncher = usePlaidLinkLauncher({
+    onLinked: () => setMessage({ text: 'Account linked. Transaction history may take a minute to arrive.' }),
+    onError: (text) => setMessage({ text, error: true }),
+  });
 
-  const queries = [accounts, items, netWorth, comparison, policies, assets];
+  const queries = [accounts, items, netWorth, comparison, policies, assets, liabilities];
   const refreshing = queries.some((q) => q.isRefetching);
   const onRefresh = () => void Promise.all(queries.map((q) => q.refetch()));
   const sidePanel = width >= SIDE_PANEL_MIN_WIDTH;
 
+  const connectWithPlaid = () => {
+    setModal(null);
+    if (demo || !plaidReady) router.push('/connect');
+    else void plaidLauncher.start();
+  };
+
+  const openManualLoan = () => setModal({ kind: 'loan-manual' });
+  const openManualAsset = (asset?: ManualAsset) => setModal({ kind: 'asset', asset });
+
   const headerEl = header(
-    // Demo data has nothing to link to; return to real accounts if Plaid is ready, else guide setup.
-    demo ? (
-      plaidReady ? (
+    <View style={styles.headerActions}>
+      {demo && plaidReady && (
         <Button
           label="Back to my accounts"
           variant="secondary"
           loading={switchDemo.isPending}
           onPress={() => switchDemo.mutate({ enabled: false })}
         />
-      ) : (
-        <Button label="Connect my banks" onPress={() => router.push('/connect')} />
-      )
-    ) : (
-      <PlaidLinkButton
-        onLinked={() => setMessage({ text: 'Account linked. Transaction history may take a minute to arrive.' })}
-        onError={(text) => setMessage({ text, error: true })}
+      )}
+      <AddAccountMenu
+        loading={plaidLauncher.loading}
+        demo={demo}
+        plaidReady={plaidReady}
+        onConnectPlaid={connectWithPlaid}
+        onAddManualLoan={openManualLoan}
+        onAddManualAsset={openManualAsset}
+        onAddInsurance={() => router.push('/insurance/new')}
       />
-    ),
+    </View>,
   );
   const messageEl = message && (
     <ThemedText type="small" themeColor={message.error ? 'negative' : 'textSecondary'}>
@@ -155,11 +181,14 @@ export function AccountsTab({ header }: { header: (actions: ReactNode) => ReactN
       items={items.data}
       policies={policies.data ?? []}
       assets={assets.data ?? []}
+      liabilities={liabilities.data ?? []}
       comparison={comparison.data}
       filter={filter}
       onFilter={setFilter}
-      editing={editing}
-      onEdit={setEditing}
+      onEditAsset={(asset) => openManualAsset(asset)}
+      onOpenLoanChooser={() => setModal({ kind: 'loan-choose' })}
+      onOpenManualLoan={openManualLoan}
+      onConnectPlaid={connectWithPlaid}
       onMessage={setMessage}
     />
   );
@@ -189,6 +218,19 @@ export function AccountsTab({ header }: { header: (actions: ReactNode) => ReactN
           {side}
         </>
       )}
+      <AccountFormModal
+        modal={modal}
+        demo={demo}
+        plaidReady={plaidReady}
+        plaidLoading={plaidLauncher.loading}
+        onClose={() => setModal(null)}
+        onConnectPlaid={connectWithPlaid}
+        onChooseManualLoan={() => setModal({ kind: 'loan-manual' })}
+        onSavedLoan={(saved) => {
+          setModal(null);
+          if (saved) setMessage({ text: `Added ${saved.account.name}.` });
+        }}
+      />
     </Screen>
   );
 }
@@ -198,22 +240,28 @@ function AllAccounts({
   items,
   policies,
   assets,
+  liabilities,
   comparison,
   filter,
   onFilter,
-  editing,
-  onEdit,
+  onEditAsset,
+  onOpenLoanChooser,
+  onOpenManualLoan,
+  onConnectPlaid,
   onMessage,
 }: {
   accounts: Account[];
   items: PlaidItemSummary[];
   policies: NonNullable<ReturnType<typeof useInsurancePolicies>['data']>;
   assets: ManualAsset[];
+  liabilities: LiabilitySummary[];
   comparison: BalanceSnapshot | null | undefined;
   filter: AccountFilter;
   onFilter: (f: AccountFilter) => void;
-  editing: ManualAsset | 'new' | null;
-  onEdit: (e: ManualAsset | 'new' | null) => void;
+  onEditAsset: (asset?: ManualAsset) => void;
+  onOpenLoanChooser: () => void;
+  onOpenManualLoan: () => void;
+  onConnectPlaid: () => void;
   onMessage: (m: Message) => void;
 }) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -221,15 +269,27 @@ function AllAccounts({
   const [showConnections, setShowConnections] = useState<boolean | null>(null);
   const before = (id: string) => comparison?.balances?.[id];
 
+  const liabilityByAccount = new Map(liabilities.map((l) => [l.accountId, l]));
+  const debtByAsset = new Map<string, number[]>();
+  for (const l of liabilities) {
+    if (!l.linkedManualAssetId) continue;
+    const list = debtByAsset.get(l.linkedManualAssetId) ?? [];
+    list.push(ownedBalance({ currentBalance: l.balance, ownershipPercent: l.ownershipPercent }));
+    debtByAsset.set(l.linkedManualAssetId, list);
+  }
+
   const accountRow = (a: Account): Row => {
     const shared = a.ownershipPercent !== null;
     // Shared accounts show your share, matching the section total.
     const value = shared ? ownedBalance(a) : (a.currentBalance ?? 0);
+    const liab = liabilityByAccount.get(a.id);
     return {
       key: a.id,
       name: accountTitle(a),
       detail: [
         a.institutionName,
+        a.source === 'manual' && 'Manual',
+        a.source === 'manual' && liab?.interestRatePct != null && `${liab.interestRatePct}%${liab.interestRateType ? ` ${liab.interestRateType}` : ''}`,
         a.mask && `•••• ${a.mask}`,
         shared && `${a.ownershipPercent}% of ${formatCurrency(a.currentBalance, a.currency)}`,
       ]
@@ -237,7 +297,7 @@ function AllAccounts({
         .join('  ·  '),
       tooltip: accountDisplayName(a),
       institution: a.institutionName,
-      icon: 'wallet',
+      icon: a.type === 'mortgage' ? 'home' : 'wallet',
       value,
       currency: a.currency,
       percent: a.hidden ? null : percentChange(ownedBalance(a), before(a.id)),
@@ -271,18 +331,27 @@ function AllAccounts({
     }
     if (section.key === 'property') {
       return [
-        ...assets.map((a) => ({
-          key: a.id,
-          name: a.name,
-          detail: manualAssetDetail(a),
-          institution: null,
-          icon: (a.kind === 'home' ? 'home' : 'wallet') as IconName,
-          value: ownedValue(a),
-          percent: percentChange(ownedValue(a), before(a.id)),
-          onPress: () => onEdit(a),
-          hint: 'Edit asset',
-          asset: a,
-        })),
+        ...assets.map((a) => {
+          const linkedDebts = debtByAsset.get(a.id);
+          const myVal = ownedValue(a);
+          const eq = linkedDebts?.length ? computeAssetEquity(myVal, linkedDebts) : null;
+          const baseDetail = manualAssetDetail(a);
+          const equityNote = eq
+            ? `${formatWholeCurrency(eq.equity)} equity${eq.equityPct !== null ? ` (${eq.equityPct}%)` : ''}`
+            : null;
+          return {
+            key: a.id,
+            name: a.name,
+            detail: [baseDetail, equityNote].filter(Boolean).join(' · '),
+            institution: null,
+            icon: (a.kind === 'home' ? 'home' : 'wallet') as IconName,
+            value: myVal,
+            percent: percentChange(myVal, before(a.id)),
+            onPress: () => onEditAsset(a),
+            hint: 'Edit asset',
+            asset: a,
+          };
+        }),
         ...plaid,
       ];
     }
@@ -291,12 +360,9 @@ function AllAccounts({
 
   const sections = SECTIONS.map((s) => ({ section: s, rows: rowsFor(s) }));
   const hidden = accounts.filter((a) => a.hidden).map(accountRow);
-  const addingAsset = editing === 'new';
-  // Empty sections stay out of the list, unless picked or being added to.
+  // Empty sections stay out of the list, unless picked.
   const visible = sections.filter(
-    ({ section, rows }) =>
-      (filter === 'all' || filter === section.key) &&
-      (rows.length > 0 || filter === section.key || (section.key === 'property' && addingAsset)),
+    ({ section, rows }) => (filter === 'all' || filter === section.key) && (rows.length > 0 || filter === section.key),
   );
   const chips = sections.filter(({ section, rows }) => rows.length > 0 || filter === section.key);
 
@@ -313,11 +379,16 @@ function AllAccounts({
 
   const menu = [
     {
+      label: 'Link bank or loan via Plaid',
+      onPress: onConnectPlaid,
+    },
+    {
+      label: 'Add manual loan or mortgage',
+      onPress: onOpenManualLoan,
+    },
+    {
       label: 'Add property or vehicle',
-      onPress: () => {
-        onFilter('property');
-        onEdit('new');
-      },
+      onPress: () => onEditAsset(),
     },
     { label: 'Add insurance policy', onPress: () => router.push('/insurance/new') },
     { label: connectionsOpen ? 'Hide connections' : 'Manage connections', onPress: () => setShowConnections(!connectionsOpen) },
@@ -353,33 +424,26 @@ function AllAccounts({
           collapsed={collapsed.has(section.key)}
           onToggle={() => toggle(section.key)}
           action={
-            section.key === 'property' ? (
-              <Button label="Add" variant="secondary" size="small" onPress={() => onEdit('new')} />
+            section.key === 'loans' ? (
+              <Button label="Add" variant="secondary" size="small" onPress={onOpenLoanChooser} />
+            ) : section.key === 'property' ? (
+              <Button label="Add" variant="secondary" size="small" onPress={() => onEditAsset()} />
             ) : section.key === 'insurance' ? (
               <Button label="Add policy" variant="secondary" size="small" onPress={() => router.push('/insurance/new')} />
             ) : undefined
           }>
-          {rows.map((r) =>
-            r.asset && editing !== 'new' && editing?.id === r.asset.id ? (
-              <View key={r.key} style={styles.form}>
-                <AssetForm asset={r.asset} onDone={() => onEdit(null)} />
-              </View>
-            ) : (
-              <AccountRow key={r.key} row={r} />
-            ),
-          )}
-          {section.key === 'property' && addingAsset && (
-            <View style={styles.form}>
-              <AssetForm onDone={() => onEdit(null)} />
-            </View>
-          )}
-          {rows.length === 0 && !(section.key === 'property' && addingAsset) && (
+          {rows.map((r) => (
+            <AccountRow key={r.key} row={r} />
+          ))}
+          {rows.length === 0 && (
             <ThemedText type="small" themeColor="textSecondary" style={styles.empty}>
               {section.key === 'insurance'
                 ? 'Whole and universal life policies build cash value that counts toward net worth. Term and disability policies are under Plan.'
                 : section.key === 'property'
                   ? 'Add your home, car and the like. Enter an address or a car’s details to look up its value.'
-                  : 'No accounts of this kind yet.'}
+                  : section.key === 'loans'
+                    ? 'Connect a lender through Plaid, or add a mortgage, auto, student, personal loan, or HELOC by hand.'
+                    : 'No accounts of this kind yet.'}
             </ThemedText>
           )}
         </Section>
@@ -405,6 +469,335 @@ function AllAccounts({
       />
       {connectionsOpen && items.map((item) => <ConnectionRow key={item.id} item={item} onMessage={onMessage} />)}
     </Card>
+  );
+}
+
+const MENU_EDGE = Spacing.three;
+const MENU_GAP = Spacing.one + Spacing.half;
+const MENU_WIDTH = 310;
+
+type AddMenuOption = {
+  key: string;
+  icon: IconName;
+  accent: 'blue' | 'orange' | 'teal' | 'purple';
+  title: string;
+  subtitle: string;
+  onPress: () => void;
+};
+
+/** Unified "Add account" primary dropdown in the Accounts header for Plaid links, manual loans, assets, and insurance. */
+function AddAccountMenu({
+  loading,
+  demo,
+  plaidReady,
+  onConnectPlaid,
+  onAddManualLoan,
+  onAddManualAsset,
+  onAddInsurance,
+}: {
+  loading: boolean;
+  demo: boolean;
+  plaidReady: boolean;
+  onConnectPlaid: () => void;
+  onAddManualLoan: () => void;
+  onAddManualAsset: () => void;
+  onAddInsurance: () => void;
+}) {
+  const theme = useTheme();
+  const accents = useAccents();
+  const window = useWindowDimensions();
+  const anchor = useRef<ComponentRef<typeof Pressable>>(null);
+  const [at, setAt] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
+  const open = Boolean(at);
+
+  const close = () => setAt(null);
+  const toggle = () => {
+    if (at) {
+      close();
+      return;
+    }
+    anchor.current?.measureInWindow((x, y, width, height) => setAt({ x, y, width, height }));
+  };
+
+  const options: AddMenuOption[] = [
+    {
+      key: 'plaid',
+      icon: 'bank',
+      accent: 'blue',
+      title: 'Bank, card, brokerage, or loan',
+      subtitle:
+        demo || !plaidReady
+          ? 'Set up Plaid to sync balances & transactions'
+          : 'Connect automatically via Plaid',
+      onPress: onConnectPlaid,
+    },
+    {
+      key: 'manual-loan',
+      icon: 'home',
+      accent: 'orange',
+      title: 'Mortgage or loan (manual)',
+      subtitle: 'Mortgage, auto, student, personal loan, or HELOC',
+      onPress: onAddManualLoan,
+    },
+    {
+      key: 'manual-asset',
+      icon: 'wallet',
+      accent: 'teal',
+      title: 'Home, vehicle, or property',
+      subtitle: 'Track real estate, cars, or other manual assets',
+      onPress: onAddManualAsset,
+    },
+    {
+      key: 'insurance',
+      icon: 'shield',
+      accent: 'purple',
+      title: 'Insurance policy',
+      subtitle: 'Life or disability coverage and cash value',
+      onPress: onAddInsurance,
+    },
+  ];
+
+  const menuWidth = Math.min(MENU_WIDTH, window.width - MENU_EDGE * 2);
+  const right = at ? Math.max(MENU_EDGE, window.width - (at.x + at.width)) : MENU_EDGE;
+  const top = at ? at.y + at.height + MENU_GAP : 0;
+
+  return (
+    <>
+      <Pressable
+        ref={anchor}
+        disabled={loading}
+        onPress={toggle}
+        accessibilityRole="button"
+        accessibilityLabel="Add account"
+        accessibilityState={{ expanded: open }}
+        style={({ hovered, pressed }) => [
+          styles.addBtn,
+          { backgroundColor: theme.tint },
+          hovered && styles.addBtnHover,
+          (pressed || loading) && styles.pressed,
+        ]}>
+        {loading ? (
+          <ActivityIndicator size="small" color="#ffffff" />
+        ) : (
+          <>
+            <ThemedText type="default" style={styles.addBtnText}>
+              Add account
+            </ThemedText>
+            <View style={open && styles.flipped}>
+              <Icon name="chevronDown" size={16} color="#ffffff" strokeWidth={2.5} />
+            </View>
+          </>
+        )}
+      </Pressable>
+      <Modal visible={open} transparent animationType="none" onRequestClose={close}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel="Close add account menu">
+          {at && (
+            <View
+              style={[
+                styles.addMenu,
+                {
+                  width: menuWidth,
+                  right,
+                  top,
+                  backgroundColor: theme.backgroundElement,
+                  borderColor: theme.border,
+                },
+              ]}>
+              {options.map((opt, idx) => {
+                const a = accents[opt.accent];
+                return (
+                  <Pressable
+                    key={opt.key}
+                    onPress={() => {
+                      close();
+                      opt.onPress();
+                    }}
+                    style={({ hovered, pressed }) => [
+                      styles.addMenuItem,
+                      idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border },
+                      hovered && { backgroundColor: theme.backgroundSelected },
+                      pressed && styles.pressed,
+                    ]}>
+                    <View style={[styles.addMenuBadge, { backgroundColor: a.bg }]}>
+                      <Icon name={opt.icon} size={17} color={a.fg} />
+                    </View>
+                    <View style={styles.grow}>
+                      <ThemedText type="smallBold">{opt.title}</ThemedText>
+                      <ThemedText type="small" themeColor="textSecondary">
+                        {opt.subtitle}
+                      </ThemedText>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+        </Pressable>
+      </Modal>
+    </>
+  );
+}
+
+/** Centered scrollable modal for adding/editing manual loans, choosing Plaid vs. manual, and adding/editing manual assets. */
+function AccountFormModal({
+  modal,
+  demo,
+  plaidReady,
+  plaidLoading,
+  onClose,
+  onConnectPlaid,
+  onChooseManualLoan,
+  onSavedLoan,
+}: {
+  modal: AccountModalState;
+  demo: boolean;
+  plaidReady: boolean;
+  plaidLoading: boolean;
+  onClose: () => void;
+  onConnectPlaid: () => void;
+  onChooseManualLoan: () => void;
+  onSavedLoan: (saved?: AccountDetail) => void;
+}) {
+  const theme = useTheme();
+  const visible = modal !== null;
+  const title =
+    modal?.kind === 'loan-choose'
+      ? 'Add a loan or mortgage'
+      : modal?.kind === 'loan-manual'
+        ? 'Add mortgage or loan'
+        : modal?.kind === 'asset'
+          ? modal.asset
+            ? `Edit ${modal.asset.name}`
+            : 'Add property or vehicle'
+          : '';
+  const subtitle =
+    modal?.kind === 'loan-choose'
+      ? 'Connect automatically if your lender supports Plaid, or track it by hand if not.'
+      : modal?.kind === 'loan-manual'
+        ? 'Enter your loan’s basics now — hover or tap any ⓘ for plain-English help.'
+        : modal?.kind === 'asset'
+          ? 'Count your home, vehicle, or other manual asset toward net worth.'
+          : '';
+  const isChooser = modal?.kind === 'loan-choose';
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable style={styles.modalBackdrop} onPress={onClose} accessibilityLabel="Close dialog">
+        <Pressable style={[styles.modalWrap, isChooser && styles.modalWrapCompact]} onPress={() => {}}>
+          <ThemedView
+            type="backgroundElement"
+            style={[styles.modalSheet, { borderColor: theme.workspaceTrayBorder }]}>
+            <View style={[styles.modalHeader, { borderBottomColor: theme.border }]}>
+              <View style={styles.modalTitleBlock}>
+                <ThemedText type="cardTitle">{title}</ThemedText>
+                {!!subtitle && (
+                  <View style={styles.subtitleRow}>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      {subtitle}
+                    </ThemedText>
+                    {modal?.kind === 'loan-manual' && (
+                      <Pressable onPress={onConnectPlaid} accessibilityRole="button">
+                        <ThemedText type="smallBold" themeColor="tint">
+                          Connect via Plaid instead →
+                        </ThemedText>
+                      </Pressable>
+                    )}
+                  </View>
+                )}
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close dialog"
+                onPress={onClose}
+                hitSlop={8}
+                style={({ hovered, pressed }) => [
+                  styles.closeBtn,
+                  hovered && { backgroundColor: theme.backgroundSelected },
+                  pressed && styles.pressed,
+                ]}>
+                <Icon name="close" size={18} themeColor="textSecondary" />
+              </Pressable>
+            </View>
+
+            <ScrollView style={styles.modalScroll} contentContainerStyle={styles.modalScrollContent}>
+              {modal?.kind === 'loan-choose' && (
+                <LoanAddChooser
+                  demo={demo}
+                  plaidReady={plaidReady}
+                  plaidLoading={plaidLoading}
+                  onConnectPlaid={onConnectPlaid}
+                  onChooseManual={onChooseManualLoan}
+                />
+              )}
+              {modal?.kind === 'loan-manual' && <ManualLiabilityForm onDone={onSavedLoan} />}
+              {modal?.kind === 'asset' && <AssetForm asset={modal.asset} onDone={onClose} />}
+            </ScrollView>
+          </ThemedView>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
+/** Lets users pick Plaid or manual tracking when clicking "Add" inside Loans & mortgages. */
+function LoanAddChooser({
+  demo,
+  plaidReady,
+  plaidLoading,
+  onConnectPlaid,
+  onChooseManual,
+}: {
+  demo: boolean;
+  plaidReady: boolean;
+  plaidLoading: boolean;
+  onConnectPlaid: () => void;
+  onChooseManual: () => void;
+}) {
+  const theme = useTheme();
+  const accents = useAccents();
+  return (
+    <View style={styles.chooserOptions}>
+      <Pressable
+        disabled={plaidLoading}
+        onPress={onConnectPlaid}
+        style={({ hovered, pressed }) => [
+          styles.chooserCard,
+          { backgroundColor: theme.background, borderColor: hovered ? accents.blue.fg : theme.border },
+          (pressed || plaidLoading) && styles.pressed,
+        ]}>
+        <View style={[styles.addMenuBadge, { backgroundColor: accents.blue.bg }]}>
+          <Icon name="link" size={17} color={accents.blue.fg} />
+        </View>
+        <View style={styles.grow}>
+          <ThemedText type="smallBold">Connect lender via Plaid</ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            {demo || !plaidReady
+              ? 'Set up Plaid to sync loan balances, rates, and due dates automatically.'
+              : 'Sync balance, interest rate, monthly payment, and due dates automatically.'}
+          </ThemedText>
+        </View>
+        <Icon name="chevronRight" size={16} themeColor="textSecondary" />
+      </Pressable>
+
+      <Pressable
+        onPress={onChooseManual}
+        style={({ hovered, pressed }) => [
+          styles.chooserCard,
+          { backgroundColor: theme.background, borderColor: hovered ? accents.orange.fg : theme.border },
+          pressed && styles.pressed,
+        ]}>
+        <View style={[styles.addMenuBadge, { backgroundColor: accents.orange.bg }]}>
+          <Icon name="home" size={17} color={accents.orange.fg} />
+        </View>
+        <View style={styles.grow}>
+          <ThemedText type="smallBold">Track manually</ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            For servicers not on Plaid — enter balance, rate, P&I, escrow, and link to your home.
+          </ThemedText>
+        </View>
+        <Icon name="chevronRight" size={16} themeColor="textSecondary" />
+      </Pressable>
+    </View>
   );
 }
 
@@ -686,6 +1079,115 @@ function ConnectionRow({ item, onMessage }: { item: PlaidItemSummary; onMessage:
 }
 
 const styles = StyleSheet.create({
+  headerActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
+  addBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.one + Spacing.half,
+    paddingHorizontal: Spacing.three + Spacing.half,
+    paddingVertical: Spacing.two + Spacing.one,
+    borderRadius: Spacing.two,
+    minHeight: 44,
+  },
+  addBtnText: { color: '#ffffff' },
+  addBtnHover: { opacity: 0.92 },
+  addMenu: {
+    position: 'absolute',
+    borderWidth: 1,
+    borderRadius: Spacing.three,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOpacity: 0.14,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 8,
+  },
+  addMenuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two + Spacing.one,
+  },
+  addMenuBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: Spacing.two,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(4, 8, 18, 0.68)',
+    justifyContent: 'center',
+    padding: Spacing.three,
+  },
+  modalWrap: {
+    width: '100%',
+    maxWidth: 760,
+    maxHeight: '90%',
+    alignSelf: 'center',
+  },
+  modalWrapCompact: {
+    maxWidth: 560,
+  },
+  modalSheet: {
+    borderRadius: Spacing.four,
+    borderWidth: 1,
+    padding: Spacing.four,
+    gap: Spacing.three,
+    maxHeight: '100%',
+    shadowColor: '#000',
+    shadowOpacity: 0.35,
+    shadowRadius: 32,
+    shadowOffset: { width: 0, height: 12 },
+    elevation: 12,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.three,
+    paddingBottom: Spacing.three,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  modalTitleBlock: {
+    flex: 1,
+    gap: Spacing.one,
+  },
+  subtitleRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  closeBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalScroll: {
+    flexGrow: 0,
+    flexShrink: 1,
+    minHeight: 0,
+  },
+  modalScrollContent: {
+    paddingTop: Spacing.one,
+    paddingBottom: Spacing.two,
+  },
+  chooserOptions: {
+    gap: Spacing.two + Spacing.half,
+  },
+  chooserCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+    borderWidth: 1,
+    borderRadius: Spacing.two + Spacing.half,
+    padding: Spacing.three,
+  },
   split: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.four },
   main: { flex: 1, minWidth: 0, gap: Spacing.three },
   side: { width: 380, gap: Spacing.three },
@@ -731,7 +1233,6 @@ const styles = StyleSheet.create({
   reviewPillText: { fontSize: 11, lineHeight: 15, fontWeight: 600 },
   tabular: { fontVariant: ['tabular-nums'], textAlign: 'right' },
   change: { width: 52 },
-  form: { padding: Spacing.three },
   empty: { padding: Spacing.three },
   more: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   raised: { zIndex: 10 },

@@ -15,6 +15,7 @@ import { pruneOrphanDocuments } from './services/documents';
 import type { SettingsDeps } from './routes/setup';
 import { buildServer, buildSetupServer } from './server';
 import { evaluateAlerts } from './services/alerts';
+import { applyAutoAmortization } from './services/manual-liabilities';
 import { recordSnapshot } from './services/overview';
 import { PhoneAccessService } from './services/tailscale';
 import { createIpcUpdater } from './services/updater';
@@ -106,12 +107,15 @@ async function startMeld() {
     // Demo data has nothing to sync; it's rebuilt once it's a couple of days old.
     if (isDemo) await refreshDemo(db).catch((err) => app.log.error({ err }, 'Refreshing demo data failed'));
     else await syncAllItems({ ...sync, db }, (msg) => app.log.warn(msg));
+    await applyAutoAmortization(db).catch((err) => app.log.error({ err }, 'Manual loan amortization failed'));
     await recordSnapshot(db).catch((err) => app.log.error({ err }, 'Net worth snapshot failed'));
     // Due dates come closer without any new data, so check even when nothing synced.
     await evaluateAlerts(db, isDemo ? async () => {} : undefined).catch((err) => app.log.error({ err }, 'Alert check failed'));
     await pruneOrphanDocuments(db, storage).catch((err) => app.log.error({ err }, 'Document cleanup failed'));
   }
-  void recordSnapshot(runtime.getDb()).catch((err) => app.log.error({ err }, 'Net worth snapshot failed'));
+  void applyAutoAmortization(runtime.getDb())
+    .then(() => recordSnapshot(runtime.getDb()))
+    .catch((err) => app.log.error({ err }, 'Startup amortization or snapshot failed'));
   void (async () => {
     const db = runtime.getDb();
     // Documents uploaded before encryption was added are encrypted once, on the next start.
