@@ -5,6 +5,7 @@ import {
   computeStPresets,
   EMPTY_TAX_SETTINGS,
   formatRealizedAccountsSummary,
+  getDetectedWagesInputState,
   NO_INCOME_TAX_STATES,
   summarizeRealizedSalesByAccount,
   US_STATES,
@@ -1423,5 +1424,159 @@ describe('summarizeRealizedSalesByAccount & formatRealizedAccountsSummary', () =
     expect(formatRealizedAccountsSummary(four, 3)).toBe(
       'Unlinked ••3333 (2), Fidelity · Brokerage ••2222 (1), Vanguard · Brokerage ••1111 (1), and 1 more account',
     );
+  });
+});
+
+describe('getDetectedWagesInputState', () => {
+  const base = {
+    estimatedGrossWages: 200_000,
+    paychecks: 120_000,
+    projectedPaychecks: 120_000,
+    profileWages: null,
+    savedWagesOverride: null,
+    draftWagesOverride: null,
+    draftInvalid: false,
+  };
+
+  it('returns inactive state when no paychecks produce a gross estimate', () => {
+    expect(
+      getDetectedWagesInputState({
+        ...base,
+        estimatedGrossWages: 0,
+        paychecks: 0,
+        projectedPaychecks: 0,
+        savedWagesOverride: 0,
+        draftWagesOverride: 0,
+      }),
+    ).toEqual({
+      estimatedGross: 0,
+      overrideValue: null,
+      usingDetected: false,
+      usingMode: null,
+      belowDetectedPaychecks: false,
+    });
+  });
+
+  it('reports auto mode when no Profile baseline exists and override is blank', () => {
+    expect(getDetectedWagesInputState(base)).toEqual({
+      estimatedGross: 200_000,
+      overrideValue: null,
+      usingDetected: true,
+      usingMode: 'auto',
+      belowDetectedPaychecks: false,
+    });
+  });
+
+  it('flags $0 override without Profile baseline and clears override to restore auto-estimation', () => {
+    expect(
+      getDetectedWagesInputState({
+        ...base,
+        savedWagesOverride: 0,
+        draftWagesOverride: 0,
+      }),
+    ).toEqual({
+      estimatedGross: 200_000,
+      overrideValue: null,
+      usingDetected: false,
+      usingMode: null,
+      belowDetectedPaychecks: true,
+    });
+  });
+
+  it('offers detected gross override when Profile baseline differs and field is blank', () => {
+    expect(
+      getDetectedWagesInputState({
+        ...base,
+        profileWages: 280_000,
+      }),
+    ).toEqual({
+      estimatedGross: 200_000,
+      overrideValue: 200_000,
+      usingDetected: false,
+      usingMode: null,
+      belowDetectedPaychecks: false,
+    });
+  });
+
+  it('flags $0 override with Profile baseline and offers detected gross value', () => {
+    expect(
+      getDetectedWagesInputState({
+        ...base,
+        profileWages: 280_000,
+        savedWagesOverride: 0,
+        draftWagesOverride: 0,
+      }),
+    ).toEqual({
+      estimatedGross: 200_000,
+      overrideValue: 200_000,
+      usingDetected: false,
+      usingMode: null,
+      belowDetectedPaychecks: true,
+    });
+  });
+
+  it('reports pinned mode when saved and draft overrides match detected gross', () => {
+    expect(
+      getDetectedWagesInputState({
+        ...base,
+        profileWages: 280_000,
+        savedWagesOverride: 200_000.4,
+        draftWagesOverride: 200_000,
+      }),
+    ).toEqual({
+      estimatedGross: 200_000,
+      overrideValue: 200_000,
+      usingDetected: true,
+      usingMode: 'pinned',
+      belowDetectedPaychecks: false,
+    });
+  });
+
+  it('keeps button available when saved value is 0 even if unsaved draft matches detected gross', () => {
+    expect(
+      getDetectedWagesInputState({
+        ...base,
+        profileWages: 280_000,
+        savedWagesOverride: 0,
+        draftWagesOverride: 200_000,
+      }),
+    ).toEqual({
+      estimatedGross: 200_000,
+      overrideValue: 200_000,
+      usingDetected: false,
+      usingMode: null,
+      belowDetectedPaychecks: false,
+    });
+  });
+
+  it('reports profile mode when Profile baseline matches detected gross and override is blank', () => {
+    expect(
+      getDetectedWagesInputState({
+        ...base,
+        profileWages: 200_000,
+      }),
+    ).toEqual({
+      estimatedGross: 200_000,
+      overrideValue: 200_000,
+      usingDetected: true,
+      usingMode: 'profile',
+      belowDetectedPaychecks: false,
+    });
+  });
+
+  it('suppresses below-paychecks warning when draft input is invalid', () => {
+    expect(
+      getDetectedWagesInputState({
+        ...base,
+        draftWagesOverride: -1,
+        draftInvalid: true,
+      }),
+    ).toEqual({
+      estimatedGross: 200_000,
+      overrideValue: null,
+      usingDetected: false,
+      usingMode: null,
+      belowDetectedPaychecks: false,
+    });
   });
 });

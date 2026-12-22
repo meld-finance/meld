@@ -38,7 +38,7 @@ The **Tax brackets & capital gains** explorer shows how income stacks across fed
 
 **Income** is strictly additive across your sources:
 
-- **W-2 cash pay:** Uses your per-year **W-2 cash pay** override in **Tax inputs** if set, else your **Cash Flow → Income** gross baseline. If both are blank and paycheck deposits are synced, Meld automatically estimates your annual gross W-2 pay from your net take-home paychecks (grossing up for estimated federal/state/FICA taxes plus detected 401(k) and HSA deferrals). If your entered W-2 gross is lower than detected take-home paychecks, Meld highlights the mismatch with a 1-click button to apply the gross estimate.
+- **W-2 cash pay:** Uses your per-year **W-2 cash pay** override in **Tax inputs** if set, else your **Cash Flow → Income** gross baseline. Entering `$0` explicitly overrides W-2 pay to `$0`; leave the field blank to use your Income baseline or auto-estimated gross. If both are blank and paycheck deposits are synced, Meld automatically estimates your annual gross W-2 pay from your net take-home paychecks (grossing up for estimated federal/state/FICA taxes plus detected 401(k) and HSA deferrals). When paychecks are detected, a 1-click button to apply the detected gross estimate is available directly in **Tax inputs** (as well as on **Overview** if your entered W-2 gross is lower than detected take-home paychecks).
 - **RSU vesting:** Tracked RSU vests for the year from **Accounts → Investments → Equity** (vested YTD plus remaining scheduled tranches) are always added as their own `RSU vesting` line item. Meld also matches synced brokerage deliveries to past-due vests and flags unrecorded vest-like activity in Equity for confirmation before counting it as income.
 - **Self-employment profit:** Uses your per-year **Self-employment profit** override in **Tax inputs** if set, else your **Cash Flow → Income** self-employment baseline, added on top of W-2 pay (never subtracted). When contractor deposits (`INCOME_CONTRACTOR`) are detected in synced bank accounts, Meld does not add them automatically (since business expenses aren't visible) and shows a 1-click **Use detected** button to apply the annualized total or pre-fill it for editing.
 - **Pre-tax savings & investment income:** Pre-tax 401(k) deferrals and HSA contributions are projected from what your 401(k) and HSA accounts report. Dividends, interest and fund distributions come from taxable accounts and bank interest. Account classification uses Plaid's reported subtype or any **Account type** override set on the account's page, and Meld flags imported investment accounts whose plan type isn't clear. The year is projected as this year so far plus whatever came in over the rest of last year, so December distributions count. A dividend's qualified share comes from what the fund holds: its stocks, apart from REITs.
@@ -55,7 +55,7 @@ The **Tax brackets & capital gains** explorer shows how income stacks across fed
 
 **Tax inputs** (per year, in `tax_settings`) let you override Profile baselines for one year and enter what Meld can't see:
 
-- W-2 cash pay override for that year
+- W-2 cash pay override for that year (with a 1-click **Use detected gross** button when paychecks are detected, and a warning when `$0` or an amount below detected net paychecks is entered)
 - self-employment profit for that year (with a **Fill detected** button when contractor deposits are seen)
 - other income
 - pre-tax 401(k) and HSA contribution overrides
