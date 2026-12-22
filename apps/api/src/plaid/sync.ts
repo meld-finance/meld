@@ -81,6 +81,7 @@ async function runSync({ db, plaid, encryptionKey }: SyncDeps, itemId: string): 
             categoryRuleId: transactions.categoryRuleId,
             categoryVerified: transactions.categoryVerified,
             notes: transactions.notes,
+            linkedLoanAccountId: transactions.linkedLoanAccountId,
           })
           .from(transactions)
           .where(inArray(transactions.plaidTransactionId, pendingIds));

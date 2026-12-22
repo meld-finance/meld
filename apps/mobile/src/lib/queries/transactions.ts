@@ -10,7 +10,7 @@ import type {
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 
 import { api } from '../api';
-import { keys, PAGE_SIZE, useInvalidateCategories } from './keys';
+import { keys, PAGE_SIZE, useInvalidate, useInvalidateCategories } from './keys';
 
 export function useCategories() {
   return useQuery({ queryKey: keys.categories, queryFn: () => api<string[]>('/transactions/categories') });
@@ -68,11 +68,15 @@ export function useCardPaymentBreakdown(id: string | null, range?: { from?: stri
 }
 
 export function useUpdateTransaction() {
-  const invalidate = useInvalidateCategories();
+  const invalidateCategories = useInvalidateCategories();
+  const invalidateAccounts = useInvalidate([keys.accounts, ['networth'], keys.alerts, keys.retirement]);
   return useMutation({
     mutationFn: ({ id, ...update }: TransactionUpdate & { id: string }) =>
       api(`/transactions/${id}`, { method: 'PATCH', body: JSON.stringify(update) }),
-    onSuccess: invalidate,
+    onSuccess: async (_data, vars) => {
+      await invalidateCategories();
+      if (vars.linkedLoanAccountId !== undefined) await invalidateAccounts();
+    },
   });
 }
 

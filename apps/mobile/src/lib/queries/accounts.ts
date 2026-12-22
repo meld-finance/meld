@@ -10,6 +10,9 @@ import type {
   InvestmentTransactionPage,
   InvestmentTransactionQuery,
   LiabilitySummary,
+  LoanPaymentCandidate,
+  ManualLiabilityBalanceUpdate,
+  ManualLiabilityInput,
   PlaidItemSummary,
   ProfileResult,
   SyncResult,
@@ -86,6 +89,49 @@ export function useUpdateAccount() {
     mutationFn: ({ id, ...update }: AccountUpdate & { id: string }) =>
       api(`/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(update) }),
     onSuccess: invalidate,
+  });
+}
+
+export function useCreateManualLiability() {
+  const invalidate = useInvalidateFinancialData();
+  return useMutation({
+    mutationFn: (input: ManualLiabilityInput) =>
+      api<AccountDetail>('/manual-liabilities', { method: 'POST', body: JSON.stringify(input) }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useUpdateManualLiability() {
+  const invalidate = useInvalidateFinancialData();
+  return useMutation({
+    mutationFn: ({ id, ...input }: ManualLiabilityInput & { id: string }) =>
+      api<AccountDetail>(`/manual-liabilities/${id}`, { method: 'PATCH', body: JSON.stringify(input) }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useUpdateManualLiabilityBalance() {
+  const invalidate = useInvalidateFinancialData();
+  return useMutation({
+    mutationFn: ({ id, ...input }: ManualLiabilityBalanceUpdate & { id: string }) =>
+      api<AccountDetail>(`/manual-liabilities/${id}/balance`, { method: 'POST', body: JSON.stringify(input) }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeleteManualLiability() {
+  const invalidate = useInvalidateFinancialData();
+  return useMutation({
+    mutationFn: (id: string) => api(`/manual-liabilities/${id}`, { method: 'DELETE' }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useLoanPaymentCandidates(id: string, enabled = true) {
+  return useQuery({
+    enabled: enabled && Boolean(id),
+    queryKey: [...keys.accounts, 'payment-candidates', id],
+    queryFn: () => api<LoanPaymentCandidate[]>(`/manual-liabilities/${id}/payment-candidates`),
   });
 }
 

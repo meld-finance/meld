@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { TaxTreatment, taxTreatment } from './account-subtypes';
 import { Account as AccountSchema } from './accounts';
 import { LiabilityDetails as LiabilityDetailsSchema } from './liabilities';
-import { Month } from './overview';
+import { ManualAssetKind, Month } from './overview';
 
 export const PassiveTaxBucket = z.enum(['taxable', 'retirement']);
 export type PassiveTaxBucket = z.infer<typeof PassiveTaxBucket>;
@@ -117,10 +117,31 @@ export const Holding = z.object({
 });
 export type Holding = z.infer<typeof Holding>;
 
+export const LinkedManualAssetSummary = z.object({
+  id: z.string().uuid(),
+  kind: ManualAssetKind,
+  name: z.string(),
+  address: z.string().nullable(),
+  /** Full current asset value (before ownership share). */
+  value: z.number(),
+  ownershipPercent: z.number().nullable(),
+  /** Your ownership share of the asset's current value. */
+  ownedValue: z.number(),
+  /** Sum of your ownership share of all visible loans linked to this asset. */
+  totalLinkedDebt: z.number(),
+  /** Your equity share (`ownedValue - totalLinkedDebt`). */
+  equity: z.number(),
+  equityPct: z.number().nullable(),
+  ltvPct: z.number().nullable(),
+});
+export type LinkedManualAssetSummary = z.infer<typeof LinkedManualAssetSummary>;
+
 export const AccountDetail = z.object({
   account: AccountSchema,
   liability: LiabilityDetailsSchema.nullable(),
   holdings: z.array(Holding),
+  /** Linked manual asset (e.g. home) and equity breakdown when a loan is secured against one. */
+  linkedAsset: LinkedManualAssetSummary.nullable().optional().default(null),
 });
 
 export type AccountDetail = z.infer<typeof AccountDetail>;

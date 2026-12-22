@@ -1,4 +1,10 @@
-import { AccountUpdate, InvestmentTransactionQuery, type AccountDetail } from '@meld/shared';
+import {
+  AccountUpdate,
+  InvestmentTransactionQuery,
+  ManualLiabilityBalanceUpdate,
+  ManualLiabilityInput,
+  type AccountDetail,
+} from '@meld/shared';
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -7,6 +13,14 @@ import { accounts, holdings } from '../db/schema';
 import { HttpError, IdParams, parse } from '../lib/http';
 import { getLiability, listAccounts, listLiabilities, listHoldings } from '../services/accounts';
 import { getInvestmentIncome, getInvestmentsSummary, profileSecurities, queryInvestmentTransactions } from '../services/investments';
+import {
+  createManualLiability,
+  deleteManualLiability,
+  getLinkedAssetSummary,
+  suggestLoanPaymentTransactions,
+  updateManualLiability,
+  updateManualLiabilityBalance,
+} from '../services/manual-liabilities';
 import { recordSnapshot } from '../services/overview';
 import { getInvestmentPerformance } from '../services/performance';
 import type { RouteDeps } from '../server';
@@ -24,10 +38,15 @@ export async function registerAccountRoutes(app: FastifyInstance, { ai, runtime,
     const { id } = parse(IdParams, req.params);
     const [account] = await listAccounts(db, eq(accounts.id, id));
     if (!account) throw new HttpError(404, 'Account not found');
+    const [liability, accountHoldings] = await Promise.all([
+      getLiability(db, id),
+      listHoldings(db, eq(holdings.accountId, id)),
+    ]);
     return {
       account,
-      liability: await getLiability(db, id),
-      holdings: await listHoldings(db, eq(holdings.accountId, id)),
+      liability,
+      holdings: accountHoldings,
+      linkedAsset: await getLinkedAssetSummary(db, liability?.linkedManualAssetId),
     };
   });
   app.patch('/accounts/:id', async (req) => {
@@ -62,4 +81,39 @@ export async function registerAccountRoutes(app: FastifyInstance, { ai, runtime,
   app.post('/investments/profile', () => profileSecurities(getDb(), requireAI(ai)));
 
   app.get('/liabilities', () => listLiabilities(getDb()));
+
+  app.post('/manual-liabilities', async (req) => {
+    const db = getDb();
+    const detail = await createManualLiability(db, parse(ManualLiabilityInput, req.body));
+    recheckAlerts(db);
+    return detail;
+  });
+
+  app.patch('/manual-liabilities/:id', async (req) => {
+    const db = getDb();
+    const { id } = parse(IdParams, req.params);
+    const detail = await updateManualLiability(db, id, parse(ManualLiabilityInput, req.body));
+    recheckAlerts(db);
+    return detail;
+  });
+
+  app.post('/manual-liabilities/:id/balance', async (req) => {
+    const db = getDb();
+    const { id } = parse(IdParams, req.params);
+    const detail = await updateManualLiabilityBalance(db, id, parse(ManualLiabilityBalanceUpdate, req.body));
+    recheckAlerts(db);
+    return detail;
+  });
+
+  app.delete('/manual-liabilities/:id', async (req) => {
+    const db = getDb();
+    const { id } = parse(IdParams, req.params);
+    await deleteManualLiability(db, id);
+    recheckAlerts(db);
+    return { ok: true };
+  });
+
+  app.get('/manual-liabilities/:id/payment-candidates', (req) =>
+    suggestLoanPaymentTransactions(getDb(), parse(IdParams, req.params).id),
+  );
 }

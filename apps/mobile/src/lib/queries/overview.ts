@@ -105,7 +105,7 @@ export function useManualAssets() {
 }
 
 function useInvalidateManualAssets() {
-  return useInvalidate([keys.manualAssets, ['networth']]);
+  return useInvalidate([keys.manualAssets, ['networth'], keys.accounts, keys.retirement, keys.estate]);
 }
 
 export function useSaveManualAsset() {

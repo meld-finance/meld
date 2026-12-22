@@ -113,7 +113,7 @@
         <h1>Investments &amp; loans</h1>
         <p class="doc-summary">Holdings, performance, exposure, income, loan payoff estimates, and hidden accounts.</p>
         <div class="doc-meta">
-          <span class="doc-meta-pill">3 min read</span>
+          <span class="doc-meta-pill">4 min read</span>
           <a class="edit-link" href="https://github.com/meld-finance/meld/blob/main/docs/features/investments.md">View docs/features/investments.md on GitHub ↗</a>
         </div>
       </div>
@@ -125,6 +125,7 @@
           <a class="depth-2" href="#investment-views">Investment views</a>
           <a class="depth-2" href="#look-through-exposure">Look-through exposure</a>
           <a class="depth-2" href="#loans-cards-and-hiding-accounts">Loans, cards, and hiding accounts</a>
+          <a class="depth-3" href="#manual-loans--mortgages">Manual loans &amp; mortgages</a>
         </nav>
       </details>
       <div class="prose">
@@ -168,6 +169,18 @@
 
 <p>Tap any account for details. Investment accounts let you set or override the <strong>Account type</strong> (e.g. 401(k), 403(b), 457(b), Roth, IRA, brokerage) when Plaid doesn't report a specific plan type, and loans and cards show a payoff estimate at the current payment.</p>
 
+<h3 id="manual-loans--mortgages">Manual loans &amp; mortgages<a class="heading-anchor" href="#manual-loans--mortgages" aria-label="Link to Manual loans &amp; mortgages">#</a></h3>
+
+<p>When a mortgage servicer or lender can't be connected through Plaid, add it by hand from <strong>Accounts → Add account → Mortgage or loan (manual)</strong> (or <strong>Loans &amp; mortgages → Add → Track manually</strong>, which also offers connecting via Plaid first). Supported types are <strong>Mortgage</strong>, <strong>Auto</strong>, <strong>Student</strong>, <strong>Personal</strong>, <strong>HELOC</strong>, and <strong>Other</strong>, with plain-language hovercards explaining every loan term.</p>
+
+<ul>
+<li><strong>Terms &amp; payoff</strong>: track current principal balance, fixed or variable APR, monthly principal &amp; interest separately from optional monthly escrow, origination date and term (or maturity date), original amount, and your ownership share. Payoff estimates and retirement planning use the P&amp;I portion rather than escrow.</li>
+<li><strong>Linked property &amp; equity</strong>: link a mortgage, HELOC, or auto loan to a manually added home or vehicle to see combined equity and loan-to-value (LTV) on both the Accounts list and the loan's detail page. Linked mortgages are pre-selected for their home under <strong>Plan → Retirement → Properties</strong>.</li>
+<li><strong>Auto-amortize &amp; balance reminders</strong>: optionally auto-amortize principal each month from your rate and P&amp;I payment, with one-tap manual balance overrides anytime, plus optional monthly or quarterly reminders to confirm the balance against your statement.</li>
+<li><strong>Linked bank payments</strong>: mark outgoing payments from a linked checking account as payments on a manual loan (from the loan's detail page or from any bank transaction in <strong>Cash Flow → Transactions</strong>), optionally reducing the principal balance by the estimated principal share without double-counting with auto-amortization.</li>
+<li><strong>Net worth, estate &amp; Ask Meld</strong>: manual loans count in net worth, historical snapshots, autopay tracking, the estate family packet (under <strong>Debts</strong>, where you can also save the full encrypted loan number), and Ask Meld / MCP tools.</li>
+</ul>
+
 <p><strong>Hide from totals</strong> on an account's page excludes it from net worth, cash flow, budgets and lists (e.g. a closed or duplicate account). Hidden accounts are listed at the bottom of the Accounts tab.</p>
 
 <p>Full account numbers that Plaid returns for loans are dropped before storage.</p>
@@ -192,6 +205,7 @@
           <li><a class="toc-link depth-2" href="#investment-views">Investment views</a></li>
           <li><a class="toc-link depth-2" href="#look-through-exposure">Look-through exposure</a></li>
           <li><a class="toc-link depth-2" href="#loans-cards-and-hiding-accounts">Loans, cards, and hiding accounts</a></li>
+          <li><a class="toc-link depth-3" href="#manual-loans--mortgages">Manual loans &amp; mortgages</a></li>
     </ul>
   </aside>
 </div>

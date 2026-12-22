@@ -118,7 +118,10 @@ export function AssetForm({ asset, onDone }: { asset?: ManualAsset; onDone: () =
   const valid = nameValid && shareValid && depreciationValid && (valueValid || lookUpOnSave);
   const looking = estimate.isPending || vehicleEstimate.isPending;
   const lookupResult = home ? estimate.data : isVehicle ? vehicleEstimate.data : undefined;
-  const inputStyle = [styles.input, { color: theme.text, backgroundColor: theme.background }];
+  const inputStyle = [
+    styles.input,
+    { color: theme.text, backgroundColor: theme.background, borderColor: theme.border, borderWidth: 1 },
+  ];
 
   // mutate (not mutateAsync): failures surface via isError below instead of throwing.
   // `defaultName` names the asset when the name is left blank.

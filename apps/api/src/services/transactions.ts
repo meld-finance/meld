@@ -6,6 +6,7 @@ import {
   type CardPaymentBreakdown,
   type CardPaymentBreakdownQuery,
   type LinkedCardPayment,
+  type LinkedLoanPayment,
   type Transaction,
   type TransactionPage,
   type TransactionSort,
@@ -60,7 +61,18 @@ export function escapeLike(s: string) {
 type TransactionFilters = Partial<
   Pick<
     z.output<typeof TransactionQuery>,
-    'accountId' | 'from' | 'to' | 'category' | 'subcategory' | 'cashflow' | 'verified' | 'search' | 'flow' | 'minAmount' | 'maxAmount'
+    | 'accountId'
+    | 'linkedLoanAccountId'
+    | 'from'
+    | 'to'
+    | 'category'
+    | 'subcategory'
+    | 'cashflow'
+    | 'verified'
+    | 'search'
+    | 'flow'
+    | 'minAmount'
+    | 'maxAmount'
   >
 >;
 
@@ -69,6 +81,7 @@ function transactionFilters(q: TransactionFilters) {
   return and(
     eq(accounts.hidden, false),
     q.accountId ? eq(transactions.accountId, q.accountId) : undefined,
+    q.linkedLoanAccountId ? eq(transactions.linkedLoanAccountId, q.linkedLoanAccountId) : undefined,
     q.from ? gte(transactions.date, q.from) : undefined,
     q.to ? lte(transactions.date, q.to) : undefined,
     q.category ? eq(categoryKey, q.category) : undefined,
@@ -108,14 +121,36 @@ const transactionColumns = {
   notes: transactions.notes,
 };
 
-type RawTransactionRow = Omit<Transaction, 'linkedCardPayment'> & {
+type RawTransactionRow = Omit<Transaction, 'linkedCardPayment' | 'linkedLoanPayment'> & {
   plaidCategoryPrimary: string | null;
   plaidCategoryDetailed: string | null;
+  linkedLoanAccountId?: string | null;
 };
 
-function toTransactionDto(row: RawTransactionRow, linkedCardPayment: LinkedCardPayment | null): Transaction {
-  const { plaidCategoryPrimary: _p, plaidCategoryDetailed: _d, ...rest } = row;
-  return { ...rest, linkedCardPayment };
+function toTransactionDto(
+  row: RawTransactionRow,
+  linkedCardPayment: LinkedCardPayment | null,
+  linkedLoanPayment: LinkedLoanPayment | null = null,
+): Transaction {
+  const { plaidCategoryPrimary: _p, plaidCategoryDetailed: _d, linkedLoanAccountId: _l, ...rest } = row;
+  return { ...rest, linkedCardPayment, linkedLoanPayment };
+}
+
+async function resolveLinkedLoanPayments(db: Db, loanIds: string[]): Promise<Map<string, LinkedLoanPayment>> {
+  const unique = [...new Set(loanIds)];
+  if (!unique.length) return new Map();
+  const rows = await db
+    .select({
+      accountId: accounts.id,
+      accountName: accounts.name,
+      accountOfficialName: accounts.officialName,
+      institutionName: institutions.name,
+      accountMask: accounts.mask,
+    })
+    .from(accounts)
+    .leftJoin(institutions, eq(institutions.id, accounts.institutionId))
+    .where(inArray(accounts.id, unique));
+  return new Map(rows.map((r) => [r.accountId, r]));
 }
 
 async function resolveLinkedCardPayments(db: Db, bankPayments: PaymentTxnLike[]): Promise<Map<string, LinkedCardPayment>> {
@@ -213,6 +248,7 @@ export async function queryTransactions(
         accountType: accounts.type,
         plaidCategoryPrimary: transactions.plaidCategoryPrimary,
         plaidCategoryDetailed: transactions.plaidCategoryDetailed,
+        linkedLoanAccountId: transactions.linkedLoanAccountId,
       })
       .from(transactions)
       .innerJoin(accounts, eq(accounts.id, transactions.accountId))
@@ -233,10 +269,16 @@ export async function queryTransactions(
   ]);
 
   const candidates = rows.filter((r) => r.accountType === 'depository' && isBankPaymentOutflow(r));
-  const matches = candidates.length ? await resolveLinkedCardPayments(db, candidates) : new Map<string, LinkedCardPayment>();
+  const loanIds = rows.map((r) => r.linkedLoanAccountId).filter((id): id is string => Boolean(id));
+  const [matches, loanMap] = await Promise.all([
+    candidates.length ? resolveLinkedCardPayments(db, candidates) : Promise.resolve(new Map<string, LinkedCardPayment>()),
+    loanIds.length ? resolveLinkedLoanPayments(db, loanIds) : Promise.resolve(new Map<string, LinkedLoanPayment>()),
+  ]);
 
   return {
-    transactions: rows.map(({ accountType: _t, ...rest }) => toTransactionDto(rest, matches.get(rest.id) ?? null)),
+    transactions: rows.map(({ accountType: _t, ...rest }) =>
+      toTransactionDto(rest, matches.get(rest.id) ?? null, rest.linkedLoanAccountId ? (loanMap.get(rest.linkedLoanAccountId) ?? null) : null),
+    ),
     total: totalRow?.total ?? 0,
     summary: {
       outflows: round2(totalRow?.outflows ?? 0),

@@ -38,6 +38,16 @@ All count only your ownership share of joint accounts.
 
 Tap any account for details. Investment accounts let you set or override the **Account type** (e.g. 401(k), 403(b), 457(b), Roth, IRA, brokerage) when Plaid doesn't report a specific plan type, and loans and cards show a payoff estimate at the current payment.
 
+### Manual loans & mortgages
+
+When a mortgage servicer or lender can't be connected through Plaid, add it by hand from **Accounts → Add account → Mortgage or loan (manual)** (or **Loans & mortgages → Add → Track manually**, which also offers connecting via Plaid first). Supported types are **Mortgage**, **Auto**, **Student**, **Personal**, **HELOC**, and **Other**, with plain-language hovercards explaining every loan term.
+
+- **Terms & payoff**: track current principal balance, fixed or variable APR, monthly principal & interest separately from optional monthly escrow, origination date and term (or maturity date), original amount, and your ownership share. Payoff estimates and retirement planning use the P&I portion rather than escrow.
+- **Linked property & equity**: link a mortgage, HELOC, or auto loan to a manually added home or vehicle to see combined equity and loan-to-value (LTV) on both the Accounts list and the loan's detail page. Linked mortgages are pre-selected for their home under **Plan → Retirement → Properties**.
+- **Auto-amortize & balance reminders**: optionally auto-amortize principal each month from your rate and P&I payment, with one-tap manual balance overrides anytime, plus optional monthly or quarterly reminders to confirm the balance against your statement.
+- **Linked bank payments**: mark outgoing payments from a linked checking account as payments on a manual loan (from the loan's detail page or from any bank transaction in **Cash Flow → Transactions**), optionally reducing the principal balance by the estimated principal share without double-counting with auto-amortization.
+- **Net worth, estate & Ask Meld**: manual loans count in net worth, historical snapshots, autopay tracking, the estate family packet (under **Debts**, where you can also save the full encrypted loan number), and Ask Meld / MCP tools.
+
 **Hide from totals** on an account's page excludes it from net worth, cash flow, budgets and lists (e.g. a closed or duplicate account). Hidden accounts are listed at the bottom of the Accounts tab.
 
 Full account numbers that Plaid returns for loans are dropped before storage.

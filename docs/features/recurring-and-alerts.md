@@ -35,6 +35,7 @@ Subscriptions and bills detected from your history, autopay coverage against the
 - a new recurring charge (shown in the app only, by default)
 - a bank connection that needs you to sign in again
 - stock vests to confirm: past-due scheduled RSU vests and Plaid-detected vest deliveries or vested-share increases awaiting review (shown in the app only, by default; clears automatically once confirmed or dismissed)
+- manual loan balance reminders: a prompt when a manually tracked loan's balance hasn't been confirmed within your chosen cadence (e.g. monthly or quarterly; shown in the app only, by default, and clears automatically once you confirm or update the balance)
 
 Alerts about a state clear themselves once it's fixed; a dismissed one comes back only if it gets worse. Settings are on the Alerts page (`alert_settings`).
 

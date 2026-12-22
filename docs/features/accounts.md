@@ -14,7 +14,9 @@ Meld pulls balances, transactions, investments and loans through [Plaid](https:/
 
 ## Syncing
 
-Use **Accounts → Link account**. Accounts and balances sync immediately; transaction history (up to 2 years) arrives over the next minute or so and is fetched automatically. Every linked connection also re-syncs every 6 hours while the API is running, or on demand with **Refresh**.
+Use **Accounts → Add account → Bank, card, brokerage, or loan** (Plaid). Accounts and balances sync immediately; transaction history (up to 2 years) arrives over the next minute or so and is fetched automatically. Every linked connection also re-syncs every 6 hours while the API is running, or on demand with **Refresh**.
+
+From the same **Add account** menu (or **Loans & mortgages → Add**), you can also track a mortgage or loan by hand when a servicer isn't supported by Plaid, add a home or vehicle, or add an insurance policy (see [Investments & loans](investments.md#manual-loans--mortgages)).
 
 ### Account labels
 

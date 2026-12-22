@@ -238,8 +238,10 @@ const OTHER_SUBTYPE_LABELS: Record<string, string> = {
   auto: 'Auto loan',
   student: 'Student loan',
   'home equity': 'Home equity',
+  heloc: 'HELOC',
   personal: 'Personal loan',
   'line of credit': 'Line of credit',
+  other: 'Loan',
   paypal: 'PayPal',
 };
 

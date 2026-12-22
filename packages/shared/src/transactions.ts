@@ -11,6 +11,15 @@ export const LinkedCardPayment = z.object({
 });
 export type LinkedCardPayment = z.infer<typeof LinkedCardPayment>;
 
+export const LinkedLoanPayment = z.object({
+  accountId: z.string().uuid(),
+  accountName: z.string(),
+  accountOfficialName: z.string().nullable().default(null),
+  institutionName: z.string().nullable().default(null),
+  accountMask: z.string().nullable().default(null),
+});
+export type LinkedLoanPayment = z.infer<typeof LinkedLoanPayment>;
+
 export const Transaction = z.object({
   id: z.string().uuid(),
   accountId: z.string().uuid(),
@@ -37,6 +46,8 @@ export const Transaction = z.object({
   notes: z.string().nullable(),
   /** Linked credit card when this bank outflow looks like a card payment. */
   linkedCardPayment: LinkedCardPayment.nullable().optional().default(null),
+  /** Manual loan account this bank payment has been marked as paying. */
+  linkedLoanPayment: LinkedLoanPayment.nullable().optional().default(null),
 });
 export type Transaction = z.infer<typeof Transaction>;
 
@@ -95,6 +106,8 @@ export type TransactionSort = z.infer<typeof TransactionSort>;
 export const TransactionQuery = z
   .object({
     accountId: z.string().uuid().optional(),
+    /** Only transactions marked as payments on this manual loan account. */
+    linkedLoanAccountId: z.string().uuid().optional(),
     search: z.string().trim().min(1).optional(),
     category: z.string().optional(),
     subcategory: z.string().optional(),
@@ -132,6 +145,10 @@ export const TransactionUpdate = z.object({
   /** true accepts the current category as correct; setting a category verifies it too. */
   categoryVerified: z.boolean().optional(),
   notes: z.string().nullable().optional(),
+  /** Mark this bank outflow as a payment on a manually tracked loan; null unlinks it. */
+  linkedLoanAccountId: z.string().uuid().nullable().optional(),
+  /** When linking to a manual loan, also reduce the loan's principal balance by the estimated principal portion. */
+  applyToLoanBalance: z.boolean().optional(),
 });
 export type TransactionUpdate = z.infer<typeof TransactionUpdate>;
 
