@@ -2,6 +2,7 @@ import {
   accountDisplayName,
   EMPTY_TAX_SETTINGS,
   formatRealizedAccountsSummary,
+  getDetectedWagesInputState,
   stateName,
   summarizeRealizedSalesByAccount,
   type TaxPlan,
@@ -920,7 +921,12 @@ function IncomeCard({
               variant="secondary"
               size="small"
               loading={save.isPending}
-              onPress={() => save.mutate({ ...plan.settings, wagesOverride: d.estimatedGrossWages })}
+              onPress={() =>
+                save.mutate({
+                  ...plan.settings,
+                  wagesOverride: plan.incomeSources.profileWages === null ? null : Math.round(d.estimatedGrossWages),
+                })
+              }
             />
             <Button label="Edit gross income" variant="secondary" size="small" onPress={onShowIncome} />
           </View>
@@ -1088,6 +1094,7 @@ function TaxInputs({
   const [longTerm, setLongTerm] = useState(str(initial.realizedGainsOverride?.longTerm ?? null));
   const [carrySt, setCarrySt] = useState(str(initial.capitalLossCarryforward?.shortTerm ?? null));
   const [carryLt, setCarryLt] = useState(str(initial.capitalLossCarryforward?.longTerm ?? null));
+  const [savingAction, setSavingAction] = useState<'submit' | 'detectedWages' | 'clearGains' | null>(null);
 
   const values = Object.fromEntries(MONEY_FIELDS.map((f) => [f.key, num(text[f.key])])) as Record<MoneyField, number | null>;
   const invalid = Object.fromEntries(
@@ -1108,6 +1115,17 @@ function TaxInputs({
   const estimatedAccountsLabel =
     estimatedByAccount.length === 1 ? estimatedByAccount[0]!.label : formatRealizedAccountsSummary(estimatedByAccount);
   const contractorProjected = Math.round(d.projectedContractorDeposits);
+  const wagesDetected = getDetectedWagesInputState({
+    estimatedGrossWages: d.estimatedGrossWages,
+    paychecks: d.paychecks,
+    projectedPaychecks: d.projectedPaychecks,
+    profileWages: plan.incomeSources.profileWages,
+    savedWagesOverride: plan.settings.wagesOverride,
+    draftWagesOverride: values.wagesOverride,
+    draftInvalid: invalid.wagesOverride,
+  });
+  const paycheckPace =
+    plan.elapsed < 1 ? `~${formatWholeCurrency(Math.round(d.projectedPaychecks))}/yr` : formatWholeCurrency(d.paychecks);
   const placeholders: Partial<Record<MoneyField, string>> = {
     wagesOverride:
       plan.incomeSources.profileWages !== null
@@ -1130,11 +1148,9 @@ function TaxInputs({
           : '%',
   };
 
-  function submit() {
-    if (!valid) return;
-    onSaved(false);
-    const settings: TaxSettings = {
-      ...values,
+  function buildSettings(nextValues: Record<MoneyField, number | null> = values): TaxSettings {
+    return {
+      ...nextValues,
       hsaCoverage,
       coveredByWorkplacePlan: covered,
       realizedGainsOverride:
@@ -1144,7 +1160,32 @@ function TaxInputs({
           ? null
           : { shortTerm: carry.shortTerm ?? 0, longTerm: carry.longTerm ?? 0 },
     };
-    save.mutate(settings, { onSuccess: () => onSaved(true) });
+  }
+
+  function applyDetectedWages() {
+    if (wagesDetected.estimatedGross <= 0) return;
+    const nextWages = wagesDetected.overrideValue;
+    const nextText = nextWages === null ? '' : String(nextWages);
+    onSaved(false);
+    setText((all) => ({ ...all, wagesOverride: nextText }));
+    const otherMoneyInvalid = MONEY_FIELDS.some((f) => f.key !== 'wagesOverride' && invalid[f.key]);
+    if (!otherMoneyInvalid && !invalidGains && !invalidCarry) {
+      setSavingAction('detectedWages');
+      save.mutate(buildSettings({ ...values, wagesOverride: nextWages }), {
+        onSuccess: () => onSaved(true),
+        onSettled: () => setSavingAction(null),
+      });
+    }
+  }
+
+  function submit() {
+    if (!valid) return;
+    onSaved(false);
+    setSavingAction('submit');
+    save.mutate(buildSettings(), {
+      onSuccess: () => onSaved(true),
+      onSettled: () => setSavingAction(null),
+    });
   }
 
   const fields = (group: 'earned' | 'pretax' | 'paid' | 'deductions') => (
@@ -1161,6 +1202,39 @@ function TaxInputs({
             keyboardType="decimal-pad"
             inputMode="decimal"
           />
+          {f.key === 'wagesOverride' && wagesDetected.estimatedGross > 0 && (
+            <View style={styles.fieldMeta}>
+              {wagesDetected.belowDetectedPaychecks && (
+                <ThemedText type="small" themeColor="warning">
+                  {values.wagesOverride === 0
+                    ? `$0 sets W-2 wages to $0 — below detected net paychecks (${paycheckPace}).`
+                    : `Below detected net paychecks (${paycheckPace}).`}
+                </ThemedText>
+              )}
+              {wagesDetected.usingDetected ? (
+                <ThemedText type="small" themeColor="textSecondary">
+                  {wagesDetected.usingMode === 'auto'
+                    ? `Using auto-estimated gross (~${formatWholeCurrency(wagesDetected.estimatedGross)}) from paychecks.`
+                    : wagesDetected.usingMode === 'pinned' && plan.incomeSources.profileWages !== null
+                      ? `Using detected gross (~${formatWholeCurrency(wagesDetected.estimatedGross)}). Leave blank for Income baseline (${formatWholeCurrency(plan.incomeSources.profileWages)}).`
+                      : wagesDetected.usingMode === 'pinned'
+                        ? `Using detected gross (~${formatWholeCurrency(wagesDetected.estimatedGross)}). Leave blank to auto-update from paychecks.`
+                        : `Matches detected gross (~${formatWholeCurrency(wagesDetected.estimatedGross)}) from paychecks.`}
+                </ThemedText>
+              ) : (
+                <View style={styles.fieldActions}>
+                  <Button
+                    label={`Use detected gross (~${formatWholeCurrency(wagesDetected.estimatedGross)})`}
+                    variant="secondary"
+                    size="small"
+                    loading={save.isPending && savingAction === 'detectedWages'}
+                    onPress={applyDetectedWages}
+                    style={styles.fieldButton}
+                  />
+                </View>
+              )}
+            </View>
+          )}
           {f.key === 'selfEmploymentIncome' && d.contractorDeposits > 0 && (
             <Pressable
               accessibilityRole="button"
@@ -1231,12 +1305,16 @@ function TaxInputs({
                 label="Clear manual override"
                 variant="secondary"
                 size="small"
-                loading={save.isPending}
+                loading={save.isPending && savingAction === 'clearGains'}
                 onPress={() => {
                   onSaved(false);
                   setShortTerm('');
                   setLongTerm('');
-                  save.mutate({ ...plan.settings, realizedGainsOverride: null }, { onSuccess: () => onSaved(true) });
+                  setSavingAction('clearGains');
+                  save.mutate(
+                    { ...plan.settings, realizedGainsOverride: null },
+                    { onSuccess: () => onSaved(true), onSettled: () => setSavingAction(null) },
+                  );
                 }}
               />
             )}
@@ -1323,7 +1401,7 @@ function TaxInputs({
           </Row>
           {save.isError && <ThemedText themeColor="negative">{save.error.message}</ThemedText>}
           <View style={styles.buttons}>
-            <Button label="Save and update estimate" disabled={!valid} loading={save.isPending} onPress={submit} />
+            <Button label="Save and update estimate" disabled={!valid} loading={save.isPending && savingAction === 'submit'} onPress={submit} />
             {saved && (
               <ThemedText type="small" themeColor="textSecondary">
                 Saved.
@@ -1458,6 +1536,9 @@ const styles = StyleSheet.create({
   lineLabel: { flex: 1, minWidth: 0, gap: Spacing.half },
   num: { minWidth: 84, textAlign: 'right', fontVariant: ['tabular-nums'] },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  fieldMeta: { gap: Spacing.one, marginTop: Spacing.half },
+  fieldActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
+  fieldButton: { alignSelf: 'flex-start', maxWidth: '100%' },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.three },
   unclearBanner: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.two + Spacing.half },
   unclearIcon: { width: 32, height: 32, borderRadius: Spacing.two, alignItems: 'center', justifyContent: 'center', marginTop: 1 },

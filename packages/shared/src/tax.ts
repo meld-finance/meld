@@ -562,3 +562,70 @@ export function formatRealizedAccountsSummary(accounts: readonly RealizedSalesAc
   const rest = accounts.length - maxNamed;
   return `${head.join(', ')}, and ${rest} more account${rest === 1 ? '' : 's'}`;
 }
+
+export type DetectedWagesInputState = {
+  /** Rounded detected gross W-2 estimate from paychecks (0 if no paychecks detected). */
+  estimatedGross: number;
+  /** Value to save for `TaxSettings.wagesOverride` to use detected gross (`null` restores live auto-estimation when no Profile W-2 baseline exists). */
+  overrideValue: number | null;
+  /** True when the saved and draft inputs already resolve to the detected gross estimate. */
+  usingDetected: boolean;
+  /** Which mode currently resolves to detected gross, for status copy. */
+  usingMode: 'auto' | 'pinned' | 'profile' | null;
+  /** True when a valid non-null draft W-2 override is lower than detected annualized net paychecks. */
+  belowDetectedPaychecks: boolean;
+};
+
+/** Determines whether the W-2 gross input already uses detected paychecks, what override value applies detected gross, and whether the draft is below net paychecks. */
+export function getDetectedWagesInputState(params: {
+  estimatedGrossWages: number;
+  paychecks: number;
+  projectedPaychecks: number;
+  profileWages: number | null;
+  savedWagesOverride: number | null;
+  draftWagesOverride: number | null;
+  draftInvalid?: boolean;
+}): DetectedWagesInputState {
+  const estimatedGross = Math.round(params.estimatedGrossWages);
+  if (estimatedGross <= 0) {
+    return {
+      estimatedGross: 0,
+      overrideValue: null,
+      usingDetected: false,
+      usingMode: null,
+      belowDetectedPaychecks: false,
+    };
+  }
+  const overrideValue = params.profileWages === null ? null : estimatedGross;
+  const usingAuto =
+    params.profileWages === null && params.savedWagesOverride === null && params.draftWagesOverride === null;
+  const usingPinned =
+    params.savedWagesOverride !== null &&
+    Math.round(params.savedWagesOverride) === estimatedGross &&
+    params.draftWagesOverride !== null &&
+    Math.round(params.draftWagesOverride) === estimatedGross;
+  const usingProfile =
+    params.profileWages !== null &&
+    Math.round(params.profileWages) === estimatedGross &&
+    params.savedWagesOverride === null &&
+    params.draftWagesOverride === null;
+  const usingMode: DetectedWagesInputState['usingMode'] = usingAuto
+    ? 'auto'
+    : usingPinned
+      ? 'pinned'
+      : usingProfile
+        ? 'profile'
+        : null;
+  const belowDetectedPaychecks =
+    params.paychecks > 0 &&
+    params.draftWagesOverride !== null &&
+    !params.draftInvalid &&
+    params.draftWagesOverride < params.projectedPaychecks;
+  return {
+    estimatedGross,
+    overrideValue,
+    usingDetected: usingMode !== null,
+    usingMode,
+    belowDetectedPaychecks,
+  };
+}
