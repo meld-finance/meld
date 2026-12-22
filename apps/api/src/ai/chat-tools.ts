@@ -204,12 +204,14 @@ export async function buildOverview(db: Db, today = localDate()) {
       ...(m.ownershipPercent !== null && { ownershipPercent: m.ownershipPercent }),
     })),
     insuranceTotals: insuranceTotals(policies, today),
-    ...(equity.grants.length > 0 && {
+    ...((equity.grants.length > 0 || equity.detectedVests.length > 0) && {
       unvestedEquity: {
         grants: equity.grants.length,
         grossValue: round(equity.totalUnvestedGross),
         netValue: round(equity.totalUnvestedNet),
         nextVestDate: equity.nextVest?.vestDate ?? null,
+        pendingConfirmation: equity.grants.reduce((n, g) => n + g.vests.filter((v) => v.needsConfirmation).length, 0),
+        detectedVests: equity.detectedVests.length,
       },
     }),
     openAlertsCount: openAlertsRow?.n ?? 0,
@@ -886,6 +888,7 @@ export function createChatTools(db: Db): ChatTool[] {
           nextVest: summary.nextVest,
           byTicker: summary.byTicker,
           yearlyTimeline: summary.yearlyTimeline,
+          detectedVests: summary.detectedVests,
           grants: summary.grants.map(({ documentId: _d, documentFilename: _f, vests, ...g }) => ({
             ...g,
             ...(includeVests ? { vests } : {}),

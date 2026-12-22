@@ -6,12 +6,13 @@ import { dollars } from '../lib/format';
 import { localDate } from '../lib/networth';
 import { effectiveAccountSubtype } from './accounts';
 import { getAlertSettings } from './alert-settings';
+import { getEquitySummary } from './equity';
 import { getEstateSummary } from './estate';
 import { getAutopayStatuses, getRecurringSeries } from './recurring';
 import { countsTowardCashflow } from './transactions';
 
 /** Alerts about a state that can clear on its own; the rest are about one event and stay until dismissed. */
-const CONDITIONS = new Set<AlertType>(['autopay_short', 'low_balance', 'connection', 'estate']);
+const CONDITIONS = new Set<AlertType>(['autopay_short', 'low_balance', 'connection', 'estate', 'equity_vest']);
 const SEVERITY_RANK: Record<AlertSeverity, number> = { info: 0, warning: 1, critical: 2 };
 /** Charges this recent can raise a large-transaction alert; older history arriving from a new link can't. */
 const LARGE_TXN_DAYS = 3;
@@ -152,6 +153,7 @@ export async function alertCandidates(db: Db, settings: AlertSettings, today = l
   }
 
   if (settings.estate) out.push(...(await estateCandidates(db, today)));
+  if (settings.equityVest) out.push(...(await equityVestCandidates(db, today)));
 
   for (const s of series) {
     if (s.status !== 'active' || s.kind === 'income') continue;
@@ -211,6 +213,60 @@ async function estateCandidates(db: Db, today: string): Promise<AlertCandidate[]
       href: '/plan?tab=estate',
     });
   }
+  return out;
+}
+
+/** Past-due tracked vests and Plaid-detected unrecorded vests awaiting confirmation: informational, in-app by default. */
+async function equityVestCandidates(db: Db, today: string): Promise<AlertCandidate[]> {
+  const out: AlertCandidate[] = [];
+  const summary = await getEquitySummary(db, async () => null, today, { refresh: 'none' });
+
+  const pendingTracked = summary.grants.flatMap((g) =>
+    g.vests.filter((v) => v.needsConfirmation).map((v) => ({ grant: g, vest: v })),
+  );
+  if (pendingTracked.length > 0) {
+    const matched = pendingTracked.filter((p) => p.vest.suggestedMatch !== null).length;
+    const single = pendingTracked.length === 1 ? pendingTracked[0]! : null;
+    const label = single ? (single.grant.ticker ?? single.grant.employer) : null;
+    const matchNote =
+      matched > 0
+        ? matched === pendingTracked.length
+          ? ' Matched brokerage activity is pre-filled.'
+          : ` ${matched} matched brokerage activity.`
+        : '';
+    out.push({
+      type: 'equity_vest',
+      severity: 'info',
+      key: 'equity:confirm_tracked',
+      title:
+        single
+          ? `Confirm ${label} RSU vest (${shortDate(single.vest.vestDate)})`
+          : `Confirm ${pendingTracked.length} recent RSU vests`,
+      body:
+        single
+          ? `${single.vest.shares.toLocaleString('en-US', { maximumFractionDigits: 2 })} shares vested on ${shortDate(single.vest.vestDate)}. Confirm the vest-date price and tax withheld so Plan → Tax stays accurate.${matchNote}`
+          : `${pendingTracked.length} scheduled vest dates have passed. Confirm vest prices and tax withheld in Accounts → Investments → Equity so Plan → Tax stays accurate.${matchNote}`,
+      href: '/accounts?tab=investments&view=equity',
+    });
+  }
+
+  if (summary.detectedVests.length > 0) {
+    const single = summary.detectedVests.length === 1 ? summary.detectedVests[0]! : null;
+    const tickers = [...new Set(summary.detectedVests.map((d) => d.ticker ?? d.securityName ?? 'stock'))];
+    out.push({
+      type: 'equity_vest',
+      severity: 'info',
+      key: 'equity:detected_unrecorded',
+      title: single
+        ? `Possible ${single.ticker ?? single.securityName ?? 'stock'} vest detected`
+        : `${summary.detectedVests.length} possible stock vests detected`,
+      body: single
+        ? `${single.sharesDelivered.toLocaleString('en-US', { maximumFractionDigits: 2 })} shares in ${accountDisplayName(fromAccountRef(single))} on ${shortDate(single.date)}. Confirm gross shares and tax withheld to count it in Plan → Tax, or mark it as not a vest.`
+        : `Spotted vest-like share activity for ${tickers.slice(0, 3).join(', ')}${tickers.length > 3 ? ` and ${tickers.length - 3} more` : ''}. Review in Accounts → Investments → Equity to record as RSU income or dismiss.`,
+      href: '/accounts?tab=investments&view=equity',
+    });
+  }
+
   return out;
 }
 

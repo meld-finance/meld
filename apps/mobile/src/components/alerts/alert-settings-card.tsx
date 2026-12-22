@@ -166,6 +166,12 @@ function SettingsForm({ initial }: { initial: AlertSettings }) {
         value={s.estate}
         onChange={(estate) => set({ estate })}
       />
+      <Toggle
+        label="Stock vests to confirm"
+        detail="Scheduled RSU vests whose date has passed, or new brokerage share deliveries that look like vests. Shown in the app, not pushed unless you push everything."
+        value={s.equityVest}
+        onChange={(equityVest) => set({ equityVest })}
+      />
 
       <Section
         label="Push to your phone"

@@ -1,4 +1,6 @@
 import type {
+  EquityDetectedVestConfirmInput,
+  EquityDetectedVestDismissInput,
   EquityGrant,
   EquityGrantExtraction,
   EquityGrantInput,
@@ -23,7 +25,7 @@ export function useEquityGrant(id: string | undefined) {
 }
 
 function useInvalidateEquity() {
-  return useInvalidate([keys.equity, keys.tax, ['investments']]);
+  return useInvalidate([keys.equity, keys.tax, keys.alerts, ['investments']]);
 }
 
 export function useSaveEquityGrant() {
@@ -51,6 +53,24 @@ export function useConfirmEquityVest() {
   return useMutation({
     mutationFn: ({ vestId, input }: { vestId: string; input: EquityVestConfirmInput }) =>
       api<EquityGrant>(`/equity/vests/${vestId}`, { method: 'PATCH', body: JSON.stringify(input) }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useConfirmDetectedVest() {
+  const invalidate = useInvalidateEquity();
+  return useMutation({
+    mutationFn: (input: EquityDetectedVestConfirmInput) =>
+      api<EquityGrant>('/equity/detected/confirm', { method: 'POST', body: JSON.stringify(input) }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useDismissDetectedVest() {
+  const invalidate = useInvalidateEquity();
+  return useMutation({
+    mutationFn: (input: EquityDetectedVestDismissInput) =>
+      api<{ ok: boolean }>('/equity/detected/dismiss', { method: 'POST', body: JSON.stringify(input) }),
     onSuccess: invalidate,
   });
 }

@@ -6,6 +6,8 @@ import {
   defaultSupplementalStateRate,
   MEDICARE_RATE,
   shiftYears,
+  type EquityDetectedVestConfirmInput,
+  type EquityDetectedVestDismissInput,
   type EquityGrant,
   type EquityGrantInput,
   type EquityGrantStatus,
@@ -19,13 +21,27 @@ import {
   type EquityVestStatus,
   type WithholdingMethod,
 } from '@meld/shared';
-import { asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, lte, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { accounts, documents, equityGrants, equityVests, institutions, investmentTransactions, priceHistory, securities } from '../db/schema';
+import {
+  accounts,
+  documents,
+  equityGrants,
+  equityVestDismissals,
+  equityVests,
+  holdings,
+  holdingVestedSnapshots,
+  institutions,
+  investmentTransactions,
+  priceHistory,
+  securities,
+} from '../db/schema';
+import { detectEquityVests } from '../lib/equity-detection';
 import { pushMap, round2 } from '../lib/format';
 import { HttpError } from '../lib/http';
 import { localDate } from '../lib/networth';
 import { fetchYahooCloses, type FetchCloses, type PriceRefreshMode } from '../lib/prices';
+import { effectiveAccountSubtype } from './accounts';
 import { assertDocumentExists } from './documents';
 import { refreshPrices } from './performance';
 import { getProfile } from './profile';
@@ -170,6 +186,7 @@ function enrichGrant(
       estimatedWithholding,
       estimatedNetValue,
       needsConfirmation: grantStatus !== 'forfeited' && vestStatus === 'scheduled' && v.vestDate <= today,
+      suggestedMatch: null,
     };
   });
 
@@ -353,7 +370,15 @@ async function loadAndEnrichGrants(
     getProfile(db),
   ]);
 
-  if (grantId && grantRows.length === 0) return { grants: [] as EquityGrant[], vestRowsByGrant: new Map<string, VestRow[]>(), closesByTicker: new Map<string, Record<string, number>>(), defaultStateRate: defaultSupplementalStateRate(profile.state) };
+  if (grantId && grantRows.length === 0) {
+    return {
+      grants: [] as EquityGrant[],
+      vestRowsByGrant: new Map<string, VestRow[]>(),
+      closesByTicker: new Map<string, Record<string, number>>(),
+      securityFallbackByTicker: new Map<string, { price: number; asOf: string | null }>(),
+      defaultStateRate: defaultSupplementalStateRate(profile.state),
+    };
+  }
 
   const tickers = [...new Set(grantRows.map((r) => normalizeTicker(r.grant.ticker)).filter((t): t is string => t !== null))];
   const twoYearsAgo = shiftYears(today, -2);
@@ -410,7 +435,58 @@ async function loadAndEnrichGrants(
       today,
     ),
   );
-  return { grants, vestRowsByGrant, closesByTicker, defaultStateRate, rawGrants: grantRows.map((r) => r.grant) };
+  return {
+    grants,
+    vestRowsByGrant,
+    closesByTicker,
+    securityFallbackByTicker,
+    defaultStateRate,
+    rawGrants: grantRows.map((r) => r.grant),
+  };
+}
+
+/** Upserts today's per-holding vested quantity snapshot for visible investment accounts reporting `vested_quantity`. */
+export async function recordHoldingVestedSnapshots(db: Db, today = localDate()): Promise<number> {
+  const rows = await db
+    .select({
+      accountId: holdings.accountId,
+      securityId: holdings.securityId,
+      quantity: holdings.quantity,
+      vestedQuantity: holdings.vestedQuantity,
+      vestedValue: holdings.vestedValue,
+      institutionPrice: holdings.institutionPrice,
+    })
+    .from(holdings)
+    .innerJoin(accounts, eq(accounts.id, holdings.accountId))
+    .where(and(eq(accounts.hidden, false), eq(accounts.type, 'investment'), isNotNull(holdings.vestedQuantity)));
+
+  if (!rows.length) return 0;
+
+  const now = new Date();
+  await db
+    .insert(holdingVestedSnapshots)
+    .values(
+      rows.map((r) => ({
+        date: today,
+        accountId: r.accountId,
+        securityId: r.securityId,
+        quantity: r.quantity,
+        vestedQuantity: r.vestedQuantity!,
+        vestedValue: r.vestedValue,
+        institutionPrice: r.institutionPrice,
+      })),
+    )
+    .onConflictDoUpdate({
+      target: [holdingVestedSnapshots.date, holdingVestedSnapshots.accountId, holdingVestedSnapshots.securityId],
+      set: {
+        quantity: sql`excluded.quantity`,
+        vestedQuantity: sql`excluded.vested_quantity`,
+        vestedValue: sql`excluded.vested_value`,
+        institutionPrice: sql`excluded.institution_price`,
+        updatedAt: now,
+      },
+    });
+  return rows.length;
 }
 
 export async function getEquitySummary(
@@ -419,7 +495,135 @@ export async function getEquitySummary(
   today = localDate(),
   options: EquityOptions = {},
 ): Promise<EquitySummary> {
-  const { grants } = await loadAndEnrichGrants(db, fetchCloses, today, options);
+  const { grants, closesByTicker, securityFallbackByTicker } = await loadAndEnrichGrants(db, fetchCloses, today, options);
+
+  // Load recent investment transactions, holding vested-quantity snapshots, and dismissals for auto-matching & detection.
+  let detectionStart = addDays(today, -400);
+  for (const g of grants) {
+    for (const v of g.vests) {
+      if (v.needsConfirmation) {
+        const windowStart = addDays(v.vestDate, -10);
+        if (windowStart < detectionStart) detectionStart = windowStart;
+      }
+    }
+  }
+
+  const [invTxns, snapshots, dismissalRows] = await Promise.all([
+    db
+      .select({
+        id: investmentTransactions.id,
+        accountId: investmentTransactions.accountId,
+        accountName: accounts.name,
+        accountOfficialName: accounts.officialName,
+        institutionName: institutions.name,
+        accountMask: accounts.mask,
+        accountSubtype: effectiveAccountSubtype,
+        securityId: investmentTransactions.securityId,
+        ticker: securities.tickerSymbol,
+        securityName: securities.name,
+        securityType: securities.type,
+        date: investmentTransactions.date,
+        name: investmentTransactions.name,
+        type: investmentTransactions.type,
+        subtype: investmentTransactions.subtype,
+        quantity: investmentTransactions.quantity,
+        price: investmentTransactions.price,
+        amount: investmentTransactions.amount,
+        fees: investmentTransactions.fees,
+      })
+      .from(investmentTransactions)
+      .innerJoin(accounts, eq(accounts.id, investmentTransactions.accountId))
+      .leftJoin(institutions, eq(institutions.id, accounts.institutionId))
+      .leftJoin(securities, eq(securities.id, investmentTransactions.securityId))
+      .where(
+        and(
+          eq(accounts.hidden, false),
+          eq(accounts.type, 'investment'),
+          gte(investmentTransactions.date, detectionStart),
+          lte(investmentTransactions.date, addDays(today, 7)),
+        ),
+      ),
+    db
+      .select({
+        date: holdingVestedSnapshots.date,
+        accountId: holdingVestedSnapshots.accountId,
+        accountName: accounts.name,
+        accountOfficialName: accounts.officialName,
+        institutionName: institutions.name,
+        accountMask: accounts.mask,
+        accountSubtype: effectiveAccountSubtype,
+        securityId: holdingVestedSnapshots.securityId,
+        ticker: securities.tickerSymbol,
+        securityName: securities.name,
+        securityType: securities.type,
+        quantity: holdingVestedSnapshots.quantity,
+        vestedQuantity: holdingVestedSnapshots.vestedQuantity,
+        vestedValue: holdingVestedSnapshots.vestedValue,
+        institutionPrice: holdingVestedSnapshots.institutionPrice,
+      })
+      .from(holdingVestedSnapshots)
+      .innerJoin(accounts, eq(accounts.id, holdingVestedSnapshots.accountId))
+      .leftJoin(institutions, eq(institutions.id, accounts.institutionId))
+      .innerJoin(securities, eq(securities.id, holdingVestedSnapshots.securityId))
+      .where(
+        and(
+          eq(accounts.hidden, false),
+          eq(accounts.type, 'investment'),
+          gte(holdingVestedSnapshots.date, addDays(today, -400)),
+          lte(holdingVestedSnapshots.date, today),
+        ),
+      ),
+    db.select({ key: equityVestDismissals.key }).from(equityVestDismissals),
+  ]);
+
+  // Load any cached price history / security close fallbacks for detected tickers not already in tracked grants.
+  const extraTickers = [
+    ...new Set(
+      [...invTxns, ...snapshots]
+        .map((r) => normalizeTicker(r.ticker))
+        .filter((t): t is string => t !== null && !closesByTicker.has(t)),
+    ),
+  ];
+  if (extraTickers.length) {
+    const [extraPrices, extraSecs] = await Promise.all([
+      db.select().from(priceHistory).where(inArray(priceHistory.ticker, extraTickers)),
+      db
+        .select({ ticker: securities.tickerSymbol, closePrice: securities.closePrice, closePriceAsOf: securities.closePriceAsOf })
+        .from(securities)
+        .where(isNotNull(securities.closePrice)),
+    ]);
+    for (const p of extraPrices) {
+      if (p.closes) closesByTicker.set(p.ticker.toUpperCase(), p.closes);
+    }
+    for (const s of extraSecs) {
+      const t = normalizeTicker(s.ticker);
+      if (!t || !s.closePrice || s.closePrice <= 0) continue;
+      const prev = securityFallbackByTicker.get(t);
+      if (!prev || (s.closePriceAsOf ?? '') > (prev.asOf ?? '')) {
+        securityFallbackByTicker.set(t, { price: s.closePrice, asOf: s.closePriceAsOf });
+      }
+    }
+  }
+
+  const { matchedByVestId, detectedVests } = detectEquityVests({
+    grants,
+    investmentTxns: invTxns,
+    vestedSnapshots: snapshots,
+    dismissedKeys: new Set(dismissalRows.map((d) => d.key)),
+    closesByTicker,
+    securityFallbackByTicker,
+    today,
+  });
+
+  if (matchedByVestId.size > 0) {
+    for (const g of grants) {
+      for (const v of g.vests) {
+        const m = matchedByVestId.get(v.id);
+        if (m) v.suggestedMatch = m;
+      }
+    }
+  }
+
   const currentYear = today.slice(0, 4);
   const next12End = addMonthsUtc(today, 12);
 
@@ -505,6 +709,7 @@ export async function getEquitySummary(
     quarterlyTimeline,
     yearlyTimeline,
     grants,
+    detectedVests,
   };
 }
 
@@ -667,6 +872,126 @@ export async function confirmVest(
   });
 
   return getGrant(db, vest.grantId, fetchCloses, today, options);
+}
+
+/** Confirms a Plaid-detected unrecorded vest by attaching it to an existing grant or creating a one-off grant. */
+export async function confirmDetectedVest(
+  db: Db,
+  input: EquityDetectedVestConfirmInput,
+  fetchCloses: FetchCloses = fetchYahooCloses,
+  today = localDate(),
+  options: EquityOptions = { refresh: 'background' },
+): Promise<EquityGrant> {
+  if (input.matchedTxnId) {
+    const txn = await db.query.investmentTransactions.findFirst({ where: eq(investmentTransactions.id, input.matchedTxnId) });
+    if (!txn) throw new HttpError(400, 'Matched investment transaction not found');
+  }
+  if (input.accountId) {
+    const acct = await db.query.accounts.findFirst({ where: eq(accounts.id, input.accountId) });
+    if (!acct) throw new HttpError(400, 'Linked account not found');
+  }
+
+  const grantId = await db.transaction(async (tx) => {
+    let targetGrantId: string;
+    if (input.action === 'attach_grant') {
+      const existing = await tx.query.equityGrants.findFirst({ where: eq(equityGrants.id, input.grantId!) });
+      if (!existing) throw new HttpError(404, 'Grant not found');
+      targetGrantId = existing.id;
+
+      const [vestRow] = await tx
+        .insert(equityVests)
+        .values({
+          grantId: targetGrantId,
+          vestDate: input.vestDate,
+          shares: input.shares,
+          status: 'vested',
+          vestPrice: input.vestPrice,
+          sharesWithheld: input.sharesWithheld,
+          taxWithheld: input.taxWithheld,
+          matchedTxnId: input.matchedTxnId,
+        })
+        .returning({ id: equityVests.id });
+
+      const allVests = await tx
+        .select({ shares: equityVests.shares, status: equityVests.status })
+        .from(equityVests)
+        .where(eq(equityVests.grantId, targetGrantId));
+      const nonForfeitedTotal = round4(allVests.filter((v) => v.status !== 'forfeited').reduce((s, v) => s + v.shares, 0));
+      if (nonForfeitedTotal > existing.totalShares) {
+        await tx.update(equityGrants).set({ totalShares: nonForfeitedTotal }).where(eq(equityGrants.id, targetGrantId));
+      }
+
+      await tx
+        .insert(equityVestDismissals)
+        .values({ key: input.key, status: 'confirmed', reason: null, vestId: vestRow!.id })
+        .onConflictDoUpdate({
+          target: equityVestDismissals.key,
+          set: { status: 'confirmed', reason: null, vestId: vestRow!.id, updatedAt: new Date() },
+        });
+    } else {
+      const ticker = normalizeTicker(input.ticker);
+      const employer = input.employer!;
+      const name = input.grantName?.trim() || `${input.vestDate.slice(0, 4)} ${ticker ?? employer} vest`;
+      const [grantRow] = await tx
+        .insert(equityGrants)
+        .values({
+          kind: 'rsu',
+          employer,
+          name,
+          ticker,
+          manualPrice: null,
+          priceAsOf: null,
+          grantDate: input.vestDate,
+          grantNumberMask: null,
+          totalShares: input.shares,
+          linkedAccountId: input.accountId ?? null,
+          withholdingMethod: input.sharesWithheld && input.sharesWithheld > 0 ? 'sell_to_cover' : 'net_share',
+          federalWithholdingRate: null,
+          stateWithholdingRate: null,
+          status: 'completed',
+          documentId: null,
+          notes: 'Recorded from detected brokerage vest.',
+        })
+        .returning({ id: equityGrants.id });
+      targetGrantId = grantRow!.id;
+
+      const [vestRow] = await tx
+        .insert(equityVests)
+        .values({
+          grantId: targetGrantId,
+          vestDate: input.vestDate,
+          shares: input.shares,
+          status: 'vested',
+          vestPrice: input.vestPrice,
+          sharesWithheld: input.sharesWithheld,
+          taxWithheld: input.taxWithheld,
+          matchedTxnId: input.matchedTxnId,
+        })
+        .returning({ id: equityVests.id });
+
+      await tx
+        .insert(equityVestDismissals)
+        .values({ key: input.key, status: 'confirmed', reason: null, vestId: vestRow!.id })
+        .onConflictDoUpdate({
+          target: equityVestDismissals.key,
+          set: { status: 'confirmed', reason: null, vestId: vestRow!.id, updatedAt: new Date() },
+        });
+    }
+    return targetGrantId;
+  });
+
+  return getGrant(db, grantId, fetchCloses, today, options);
+}
+
+/** Dismisses a Plaid-detected vest candidate so it is not flagged again. */
+export async function dismissDetectedVest(db: Db, input: EquityDetectedVestDismissInput): Promise<void> {
+  await db
+    .insert(equityVestDismissals)
+    .values({ key: input.key, status: 'dismissed', reason: input.reason ?? null, vestId: null })
+    .onConflictDoUpdate({
+      target: equityVestDismissals.key,
+      set: { status: 'dismissed', reason: input.reason ?? null, vestId: null, updatedAt: new Date() },
+    });
 }
 
 /** RSU income and income-tax withholding figures for a given tax year (excluding Medicare/FICA). */

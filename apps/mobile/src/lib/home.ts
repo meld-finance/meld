@@ -81,6 +81,7 @@ const ALERT_AREAS: Record<AlertType, Area> = {
   new_recurring: 'spending',
   connection: 'accounts',
   estate: 'estate',
+  equity_vest: 'accounts',
 };
 
 const task = (
