@@ -1,10 +1,11 @@
-import { accountDisplayName, type EquityGrant, type EquityTimelineBucket, type EquityVest } from '@meld/shared';
+import { accountDisplayName, fromAccountRef, type DetectedEquityVest, type EquityGrant, type EquityTimelineBucket, type EquityVest } from '@meld/shared';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
+import { Chip } from '@/components/chip';
 import { Segmented } from '@/components/cashflow/segmented';
 import { niceMax } from '@/components/charts/scale';
 import { StackedColumnChart } from '@/components/charts/stacked-columns';
@@ -18,7 +19,7 @@ import { useAccents } from '@/hooks/use-accents';
 import { useTheme } from '@/hooks/use-theme';
 import { useVizColors } from '@/hooks/use-viz-colors';
 import { formatCompactCurrency, formatCurrency, formatDate, formatWholeCurrency } from '@/lib/format';
-import { useConfirmEquityVest, useEquity } from '@/lib/queries';
+import { useConfirmDetectedVest, useConfirmEquityVest, useDismissDetectedVest, useEquity } from '@/lib/queries';
 
 type TimelineMode = 'quarterly' | 'yearly';
 type ValueMode = 'gross' | 'net';
@@ -60,10 +61,13 @@ export function EquityTab() {
     );
   }
 
+  const detectedVests = data?.detectedVests ?? [];
+
   if (!data || data.grants.length === 0) {
     return (
       <>
         {heading}
+        {detectedVests.length > 0 && <DetectedVestsCard items={detectedVests} grants={[]} />}
         <Card title="No RSU grants yet">
           <ThemedText type="small" themeColor="textSecondary">
             Track your unvested RSU grants and vesting calendar here without inflating today’s net worth. Meld prices public
@@ -131,6 +135,7 @@ export function EquityTab() {
       </TileRow>
 
       {pendingVests.length > 0 && <ConfirmVestsCard items={pendingVests} />}
+      {detectedVests.length > 0 && <DetectedVestsCard items={detectedVests} grants={activeGrants} />}
 
       {(data.quarterlyTimeline.length > 0 || data.yearlyTimeline.length > 0) && (
         <VestingScheduleCard quarterly={data.quarterlyTimeline} yearly={data.yearlyTimeline} grants={activeGrants} />
@@ -149,14 +154,20 @@ export function EquityTab() {
 
 function ConfirmVestsCard({ items }: { items: { grant: EquityGrant; vest: EquityVest }[] }) {
   const theme = useTheme();
-  const accent = useAccents().orange;
+  const accents = useAccents();
+  const accent = accents.orange;
+  const matchAccent = accents.teal;
   const confirm = useConfirmEquityVest();
   const [drafts, setDrafts] = useState<Record<string, { price: string; tax: string }>>({});
 
-  const getDraft = (v: EquityVest) => ({
-    price: drafts[v.id]?.price ?? (v.price !== null ? String(Math.round(v.price * 100) / 100) : ''),
-    tax: drafts[v.id]?.tax ?? (v.estimatedWithholding !== null ? String(Math.round(v.estimatedWithholding * 100) / 100) : ''),
-  });
+  const getDraft = (v: EquityVest) => {
+    const prefillPrice = v.suggestedMatch?.vestPrice ?? v.price;
+    const prefillTax = v.suggestedMatch?.taxWithheld ?? v.estimatedWithholding;
+    return {
+      price: drafts[v.id]?.price ?? (prefillPrice !== null ? String(Math.round(prefillPrice * 100) / 100) : ''),
+      tax: drafts[v.id]?.tax ?? (prefillTax !== null ? String(Math.round(prefillTax * 100) / 100) : ''),
+    };
+  };
 
   const setDraft = (id: string, patch: Partial<{ price: string; tax: string }>) => {
     setDrafts((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } as { price: string; tax: string } }));
@@ -172,8 +183,9 @@ function ConfirmVestsCard({ items }: { items: { grant: EquityGrant; vest: Equity
       input: {
         status,
         vestPrice: price && price > 0 ? price : null,
-        sharesWithheld: null,
+        sharesWithheld: status === 'vested' ? (v.suggestedMatch?.sharesWithheld ?? null) : null,
         taxWithheld: tax ?? null,
+        matchedTxnId: status === 'vested' ? (v.suggestedMatch?.txnId ?? null) : null,
       },
     });
   };
@@ -190,6 +202,7 @@ function ConfirmVestsCard({ items }: { items: { grant: EquityGrant; vest: Equity
       )}
       {items.map(({ grant, vest }, idx) => {
         const d = getDraft(vest);
+        const match = vest.suggestedMatch;
         const priceNum = parseAmount(d.price);
         const taxNum = parseAmount(d.tax);
         const invalid = priceNum === undefined || taxNum === undefined || (priceNum !== null && priceNum <= 0);
@@ -205,6 +218,13 @@ function ConfirmVestsCard({ items }: { items: { grant: EquityGrant; vest: Equity
               <ThemedText type="small" themeColor="textSecondary">
                 {formatDate(vest.vestDate)} · {formatShares(vest.shares)} shares
               </ThemedText>
+              {match && (
+                <View style={[styles.matchPill, { backgroundColor: matchAccent.bg }]}>
+                  <ThemedText type="small" style={{ color: matchAccent.fg }}>
+                    Matched {accountDisplayName(fromAccountRef(match))} · {match.reason}
+                  </ThemedText>
+                </View>
+              )}
             </View>
             <View style={styles.confirmInputs}>
               <View style={styles.miniField}>
@@ -246,6 +266,198 @@ function ConfirmVestsCard({ items }: { items: { grant: EquityGrant; vest: Equity
                   size="small"
                   disabled={confirm.isPending}
                   onPress={() => submitVest(vest, 'forfeited')}
+                />
+              </View>
+            </View>
+          </View>
+        );
+      })}
+    </Card>
+  );
+}
+
+type DetectedDraft = {
+  shares: string;
+  price: string;
+  tax: string;
+  employer: string;
+  targetGrantId: string | null;
+};
+
+function DetectedVestsCard({ items, grants }: { items: DetectedEquityVest[]; grants: EquityGrant[] }) {
+  const theme = useTheme();
+  const accent = useAccents().blue;
+  const confirmDetected = useConfirmDetectedVest();
+  const dismissDetected = useDismissDetectedVest();
+  const [drafts, setDrafts] = useState<Record<string, DetectedDraft>>({});
+
+  const defaultEmployer = (d: DetectedEquityVest) => d.securityName?.trim() || d.ticker || 'Employer';
+
+  const getDraft = (d: DetectedEquityVest): DetectedDraft => ({
+    shares: drafts[d.key]?.shares ?? String(d.suggestedGrossShares),
+    price: drafts[d.key]?.price ?? (d.price !== null ? String(Math.round(d.price * 100) / 100) : ''),
+    tax: drafts[d.key]?.tax ?? (d.taxWithheld !== null ? String(Math.round(d.taxWithheld * 100) / 100) : ''),
+    employer: drafts[d.key]?.employer ?? defaultEmployer(d),
+    targetGrantId: drafts[d.key] !== undefined ? drafts[d.key]!.targetGrantId : d.suggestedGrantId,
+  });
+
+  const setDraft = (d: DetectedEquityVest, patch: Partial<DetectedDraft>) => {
+    setDrafts((prev) => ({ ...prev, [d.key]: { ...getDraft(d), ...patch } }));
+  };
+
+  const busy = confirmDetected.isPending || dismissDetected.isPending;
+
+  return (
+    <Card
+      title="Possible vests detected"
+      subtitle="Spotted from synced brokerage activity and vested-share changes. Verify gross shares (before tax withholding) and record as RSU income, or dismiss if it wasn’t a vest."
+      style={{ borderColor: accent.fg }}>
+      {(confirmDetected.error || dismissDetected.error) && (
+        <ThemedText type="small" themeColor="negative">
+          {(confirmDetected.error ?? dismissDetected.error)!.message}
+        </ThemedText>
+      )}
+      {items.map((item, idx) => {
+        const draft = getDraft(item);
+        const sharesNum = parseAmount(draft.shares);
+        const priceNum = parseAmount(draft.price);
+        const taxNum = parseAmount(draft.tax);
+        const employerTrim = draft.employer.trim();
+        const attaching = draft.targetGrantId !== null;
+        const invalid =
+          sharesNum === undefined ||
+          sharesNum === null ||
+          sharesNum <= 0 ||
+          priceNum === undefined ||
+          (priceNum !== null && priceNum <= 0) ||
+          taxNum === undefined ||
+          (!attaching && !employerTrim);
+
+        const itemTicker = item.ticker?.trim().toUpperCase() || null;
+        const matchingGrants = grants.filter((g) => {
+          const grantTicker = g.ticker?.trim().toUpperCase() || null;
+          if (itemTicker && grantTicker) return itemTicker === grantTicker;
+          return g.linkedAccountId === item.accountId;
+        });
+        const acctLabel = accountDisplayName(fromAccountRef(item));
+
+        const record = () => {
+          if (invalid || sharesNum === null || sharesNum === undefined) return;
+          confirmDetected.mutate({
+            key: item.key,
+            action: attaching ? 'attach_grant' : 'create_grant',
+            grantId: attaching ? draft.targetGrantId : null,
+            employer: attaching ? undefined : employerTrim,
+            grantName: attaching ? undefined : `${item.date.slice(0, 4)} ${item.ticker ?? employerTrim} vest`,
+            ticker: item.ticker,
+            accountId: item.accountId,
+            vestDate: item.date,
+            shares: sharesNum,
+            vestPrice: priceNum && priceNum > 0 ? priceNum : null,
+            sharesWithheld: item.sharesWithheld,
+            taxWithheld: taxNum ?? null,
+            matchedTxnId: item.matchedTxnId,
+          });
+        };
+
+        return (
+          <View
+            key={item.key}
+            style={[
+              styles.confirmRow,
+              idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border, paddingTop: Spacing.three },
+            ]}>
+            <View style={styles.confirmMeta}>
+              <ThemedText type="smallBold">
+                {item.ticker ? `${item.ticker}${item.securityName ? ` · ${item.securityName}` : ''}` : item.securityName ?? 'Stock delivery'}
+              </ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                {formatDate(item.date)} · {formatShares(item.sharesDelivered)} sh delivered · {acctLabel}
+              </ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                {item.reason}
+              </ThemedText>
+            </View>
+
+            {matchingGrants.length > 0 && (
+              <View style={styles.chipRow}>
+                {matchingGrants.map((g) => (
+                  <Chip
+                    key={g.id}
+                    label={`Add to ${g.employer} · ${g.name}`}
+                    selected={draft.targetGrantId === g.id}
+                    onPress={() => setDraft(item, { targetGrantId: g.id })}
+                  />
+                ))}
+                <Chip
+                  label="New grant"
+                  selected={draft.targetGrantId === null}
+                  onPress={() => setDraft(item, { targetGrantId: null })}
+                />
+              </View>
+            )}
+
+            <View style={styles.confirmInputs}>
+              {!attaching && (
+                <View style={styles.employerField}>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    Employer
+                  </ThemedText>
+                  <Input
+                    value={draft.employer}
+                    onChangeText={(employer) => setDraft(item, { employer })}
+                    placeholder="Employer"
+                    style={styles.miniInput}
+                  />
+                </View>
+              )}
+              <View style={styles.miniField}>
+                <ThemedText type="small" themeColor="textSecondary">
+                  Gross shares
+                </ThemedText>
+                <Input
+                  value={draft.shares}
+                  onChangeText={(shares) => setDraft(item, { shares })}
+                  placeholder="Shares"
+                  keyboardType="decimal-pad"
+                  inputMode="decimal"
+                  style={styles.miniInput}
+                />
+              </View>
+              <View style={styles.miniField}>
+                <ThemedText type="small" themeColor="textSecondary">
+                  Price / sh
+                </ThemedText>
+                <Input
+                  value={draft.price}
+                  onChangeText={(price) => setDraft(item, { price })}
+                  placeholder="$"
+                  keyboardType="decimal-pad"
+                  inputMode="decimal"
+                  style={styles.miniInput}
+                />
+              </View>
+              <View style={styles.miniField}>
+                <ThemedText type="small" themeColor="textSecondary">
+                  Tax withheld
+                </ThemedText>
+                <Input
+                  value={draft.tax}
+                  onChangeText={(tax) => setDraft(item, { tax })}
+                  placeholder="$"
+                  keyboardType="decimal-pad"
+                  inputMode="decimal"
+                  style={styles.miniInput}
+                />
+              </View>
+              <View style={styles.confirmButtons}>
+                <Button label="Record vest" size="small" disabled={invalid || busy} onPress={record} />
+                <Button
+                  label="Not a vest"
+                  variant="secondary"
+                  size="small"
+                  disabled={busy}
+                  onPress={() => dismissDetected.mutate({ key: item.key, reason: 'not_a_vest' })}
                 />
               </View>
             </View>
@@ -517,7 +729,16 @@ const styles = StyleSheet.create({
   emptyActions: { flexDirection: 'row', gap: Spacing.two },
   confirmRow: { gap: Spacing.two },
   confirmMeta: { gap: 2 },
+  matchPill: {
+    alignSelf: 'flex-start',
+    paddingVertical: Spacing.half,
+    paddingHorizontal: Spacing.two,
+    borderRadius: Spacing.one + Spacing.half,
+    marginTop: Spacing.half,
+  },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   confirmInputs: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', gap: Spacing.two },
+  employerField: { gap: Spacing.one, width: 168 },
   miniField: { gap: Spacing.one, width: 112 },
   miniInput: { paddingVertical: Spacing.one + Spacing.half, paddingHorizontal: Spacing.two },
   confirmButtons: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, marginLeft: 'auto' },

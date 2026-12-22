@@ -4,8 +4,8 @@
  * Sections:
  *   - Institutions & Plaid (institutions, plaidItems)
  *   - Accounts & transactions (accounts, transactions, categoryRules)
- *   - Investments (securities, priceHistory, holdings, investmentTransactions)
- *   - Equity grants & vesting (equityGrants, equityVests)
+ *   - Investments (securities, priceHistory, holdings, holdingVestedSnapshots, investmentTransactions)
+ *   - Equity grants & vesting (equityGrants, equityVests, equityVestDismissals)
  *   - Liabilities (liabilities)
  *   - Insurance & documents (documents, insurancePolicies)
  *   - Manual assets, snapshots, budgets, profile (manualAssets, balanceSnapshots, budgets, userProfile, taxSettings, realizedGainImports, realizedGainLots, cashSettings, retirementScenarios, retirementSimulations)
@@ -221,6 +221,30 @@ export const holdings = pgTable(
   (t) => [uniqueIndex('holdings_account_security_idx').on(t.accountId, t.securityId)],
 );
 
+/** Daily snapshot of Plaid-reported vested quantities per holding, used to detect vests when brokers omit vest transactions. */
+export const holdingVestedSnapshots = pgTable(
+  'holding_vested_snapshots',
+  {
+    id: id(),
+    date: date('date').notNull(),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    securityId: uuid('security_id')
+      .notNull()
+      .references(() => securities.id, { onDelete: 'cascade' }),
+    quantity: numeric('quantity', { precision: 24, scale: 8, mode: 'number' }).notNull(),
+    vestedQuantity: numeric('vested_quantity', { precision: 24, scale: 8, mode: 'number' }).notNull(),
+    vestedValue: money('vested_value'),
+    institutionPrice: numeric('institution_price', { precision: 18, scale: 6, mode: 'number' }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('holding_vested_snapshots_date_acct_sec_idx').on(t.date, t.accountId, t.securityId),
+    index('holding_vested_snapshots_acct_sec_date_idx').on(t.accountId, t.securityId, t.date),
+  ],
+);
+
 export const investmentTransactions = pgTable('investment_transactions', {
   id: id(),
   accountId: uuid('account_id')
@@ -285,6 +309,17 @@ export const equityVests = pgTable(
   },
   (t) => [index('equity_vests_grant_date_idx').on(t.grantId, t.vestDate), index('equity_vests_date_idx').on(t.vestDate)],
 );
+
+/** Detected vest candidates that the user dismissed ("not a vest") or confirmed into a vest record. */
+export const equityVestDismissals = pgTable('equity_vest_dismissals', {
+  key: text('key').primaryKey(),
+  /** dismissed | confirmed */
+  status: text('status').notNull().default('dismissed'),
+  reason: text('reason'),
+  /** When confirmed into a vest row, deleting that vest re-enables detection; NULL for dismissals stays dismissed. */
+  vestId: uuid('vest_id').references(() => equityVests.id, { onDelete: 'cascade' }),
+  ...timestamps,
+});
 
 // --- Liabilities ------------------------------------------------------------
 

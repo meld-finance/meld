@@ -218,6 +218,13 @@
       "when": 1796186667172,
       "tag": "0030_high_dracula",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797900508941,
+      "tag": "0031_flippant_firelord",
+      "breakpoints": true
     }
   ]
 }

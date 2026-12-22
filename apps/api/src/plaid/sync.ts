@@ -8,6 +8,7 @@ import { decrypt } from '../lib/crypto';
 import { HttpError } from '../lib/http';
 import { evaluateAlerts } from '../services/alerts';
 import { categorizeNewRows, loadRules } from '../services/category-rules';
+import { recordHoldingVestedSnapshots } from '../services/equity';
 import { recordSnapshot } from '../services/overview';
 import { getPlaidError } from './client';
 import { toAccountRow, toTransactionRow } from './mappers';
@@ -134,6 +135,11 @@ async function runSync({ db, plaid, encryptionKey }: SyncDeps, itemId: string): 
     const investments = types.has('investment')
       ? await syncInvestments(ctx)
       : { holdings: 0, investmentTransactions: 0 };
+    if (types.has('investment')) {
+      await recordHoldingVestedSnapshots(db).catch((err) =>
+        console.warn(`[equity] vested snapshot failed: ${(err as Error).message}`),
+      );
+    }
     const liabilityCount =
       types.has('credit') || types.has('loan') || types.has('mortgage') ? await syncLiabilities(ctx) : 0;
 

@@ -34,6 +34,7 @@ Subscriptions and bills detected from your history, autopay coverage against the
 - a subscription or bill whose steady price went up
 - a new recurring charge (shown in the app only, by default)
 - a bank connection that needs you to sign in again
+- stock vests to confirm: past-due scheduled RSU vests and Plaid-detected vest deliveries or vested-share increases awaiting review (shown in the app only, by default; clears automatically once confirmed or dismissed)
 
 Alerts about a state clear themselves once it's fixed; a dismissed one comes back only if it gets worse. Settings are on the Alerts page (`alert_settings`).
 

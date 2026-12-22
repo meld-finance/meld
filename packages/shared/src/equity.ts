@@ -30,6 +30,12 @@ export type VestSchedulePreset = z.infer<typeof VestSchedulePreset>;
 export const EquityPriceSource = z.enum(['recorded', 'market', 'manual', 'none']);
 export type EquityPriceSource = z.infer<typeof EquityPriceSource>;
 
+export const DetectedVestSource = z.enum(['transaction', 'holding_delta']);
+export type DetectedVestSource = z.infer<typeof DetectedVestSource>;
+
+export const DetectionConfidence = z.enum(['high', 'medium']);
+export type DetectionConfidence = z.infer<typeof DetectionConfidence>;
+
 export const DEFAULT_FEDERAL_SUPPLEMENTAL_RATE = 22;
 export const MEDICARE_RATE = 1.45;
 
@@ -133,6 +139,82 @@ export const EquityTableExtractRequest = z.object({
 });
 export type EquityTableExtractRequest = z.infer<typeof EquityTableExtractRequest>;
 
+export const EquityVestSuggestedMatch = z.object({
+  txnId: z.string().uuid(),
+  date: z.iso.date(),
+  accountId: z.string().uuid(),
+  accountName: z.string(),
+  accountOfficialName: z.string().nullable().default(null),
+  institutionName: z.string().nullable().default(null),
+  accountMask: z.string().nullable().default(null),
+  txnName: z.string(),
+  sharesDelivered: z.number(),
+  vestPrice: z.number().nullable(),
+  sharesWithheld: z.number().nullable(),
+  taxWithheld: z.number().nullable(),
+  withholdingTxnId: z.string().uuid().nullable(),
+  confidence: DetectionConfidence,
+  reason: z.string(),
+});
+export type EquityVestSuggestedMatch = z.infer<typeof EquityVestSuggestedMatch>;
+
+export const DetectedEquityVest = z.object({
+  key: z.string(),
+  source: DetectedVestSource,
+  date: z.iso.date(),
+  accountId: z.string().uuid(),
+  accountName: z.string(),
+  accountOfficialName: z.string().nullable().default(null),
+  institutionName: z.string().nullable().default(null),
+  accountMask: z.string().nullable().default(null),
+  ticker: z.string().nullable(),
+  securityName: z.string().nullable(),
+  sharesDelivered: z.number(),
+  suggestedGrossShares: z.number(),
+  price: z.number().nullable(),
+  sharesWithheld: z.number().nullable(),
+  taxWithheld: z.number().nullable(),
+  grossValue: z.number().nullable(),
+  matchedTxnId: z.string().uuid().nullable(),
+  txnName: z.string().nullable(),
+  confidence: DetectionConfidence,
+  reason: z.string(),
+  suggestedGrantId: z.string().uuid().nullable(),
+});
+export type DetectedEquityVest = z.infer<typeof DetectedEquityVest>;
+
+export const EquityDetectedVestConfirmInput = z
+  .object({
+    key: z.string().trim().min(1).max(200),
+    action: z.enum(['create_grant', 'attach_grant']),
+    grantId: z.string().uuid().nullable().default(null),
+    employer: z.string().trim().min(1).max(120).optional(),
+    grantName: z.string().trim().min(1).max(120).optional(),
+    ticker: z.string().trim().max(12).nullable().optional(),
+    accountId: z.string().uuid().nullable().optional(),
+    vestDate: z.iso.date(),
+    shares: z.number().positive(),
+    vestPrice: z.number().positive().nullable().default(null),
+    sharesWithheld: z.number().nonnegative().nullable().default(null),
+    taxWithheld: z.number().nonnegative().nullable().default(null),
+    matchedTxnId: z.string().uuid().nullable().default(null),
+  })
+  .superRefine((v, ctx) => {
+    if (v.action === 'attach_grant' && !v.grantId) {
+      ctx.addIssue({ code: 'custom', path: ['grantId'], message: 'Select a grant to attach this vest to.' });
+    }
+    if (v.action === 'create_grant' && !v.employer) {
+      ctx.addIssue({ code: 'custom', path: ['employer'], message: 'Employer name is required.' });
+    }
+  });
+export type EquityDetectedVestConfirmInput = z.infer<typeof EquityDetectedVestConfirmInput>;
+
+export const EquityDetectedVestDismissInput = z.object({
+  key: z.string().trim().min(1).max(200),
+  reason: z.string().trim().max(200).nullable().optional(),
+});
+export type EquityDetectedVestDismissInput = z.infer<typeof EquityDetectedVestDismissInput>;
+
 export const EquityVest = z.object({
   id: z.string().uuid(),
   grantId: z.string().uuid(),
@@ -149,6 +231,7 @@ export const EquityVest = z.object({
   estimatedWithholding: z.number().nullable(),
   estimatedNetValue: z.number().nullable(),
   needsConfirmation: z.boolean(),
+  suggestedMatch: EquityVestSuggestedMatch.nullable().default(null),
 });
 export type EquityVest = z.infer<typeof EquityVest>;
 
@@ -236,6 +319,7 @@ export const EquitySummary = z.object({
   quarterlyTimeline: z.array(EquityTimelineBucket),
   yearlyTimeline: z.array(EquityTimelineBucket),
   grants: z.array(EquityGrant),
+  detectedVests: z.array(DetectedEquityVest).default([]),
 });
 export type EquitySummary = z.infer<typeof EquitySummary>;
 
