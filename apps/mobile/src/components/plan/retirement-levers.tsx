@@ -22,6 +22,7 @@ import { useAccents } from '@/hooks/use-accents';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useTheme } from '@/hooks/use-theme';
 import { formatCompactCurrency, formatWholeCurrency, plural } from '@/lib/format';
+import { leversCache, useCachedCompute } from '@/lib/retirement-cache';
 
 export type LeverPatch = Partial<
   Pick<
@@ -287,34 +288,72 @@ export function RetirementLevers({ inputs, plan, defaults, appliedTry, onTry, on
     ),
   );
 
-  // Follow the same 250ms debounce as the headline Monte Carlo tile so typing never stutters.
+  // Follow the same 250ms debounce as the headline Monte Carlo tile, cache across tab switches,
+  // and defer cold computations slightly so the tab + Monte Carlo KPI paint first.
   const debouncedKey = useDebouncedValue(JSON.stringify({ inputs, plan }), 250);
-  const { parsedInputs, levers } = useMemo(() => {
-    const parsed = JSON.parse(debouncedKey) as { inputs: RetirementInputs; plan: LeverPlanContext };
-    const effectiveTargetAge = Math.min(
-      120,
-      Math.max(
-        parsed.inputs.retirementAge + 1,
-        parsed.inputs.partner ? parsed.inputs.partner.retirementAgeInYours + 1 : 0,
-        parsed.inputs.currentAge + 1,
-        targetAge,
-      ),
-    );
-    const target: RetirementTarget =
-      goal === 'base' ? { kind: 'base' } : { kind: 'confidence', rate: Number(goal) / 100 };
-    return {
-      parsedInputs: parsed.inputs,
-      levers: retirementLevers(parsed.inputs, {
-        target,
-        targetAge: effectiveTargetAge,
-        context: {
-          socialSecurityFor: socialSecurityResolver(parsed.plan, defaults),
-          simulation: SIMULATION_DEFAULTS,
-        },
-      }),
-    };
-  }, [debouncedKey, goal, targetAge, defaults]);
+  const ssDefaults = useMemo(
+    () => ({
+      birthYear: defaults.birthYear,
+      annualIncome: defaults.annualIncome,
+      married: defaults.married,
+      yourIncome: defaults.yourIncome ?? null,
+      partner: defaults.partner ?? null,
+    }),
+    [defaults.birthYear, defaults.annualIncome, defaults.married, defaults.yourIncome, defaults.partner],
+  );
+  const leverCacheKey = useMemo(
+    () => JSON.stringify({ debouncedKey, goal, targetAge, ssDefaults }),
+    [debouncedKey, goal, targetAge, ssDefaults],
+  );
+  const { value: cachedLevers, isPending: leversPending } = useCachedCompute(
+    leversCache,
+    leverCacheKey,
+    () => {
+      const parsed = JSON.parse(debouncedKey) as { inputs: RetirementInputs; plan: LeverPlanContext };
+      const effectiveTargetAge = Math.min(
+        120,
+        Math.max(
+          parsed.inputs.retirementAge + 1,
+          parsed.inputs.partner ? parsed.inputs.partner.retirementAgeInYours + 1 : 0,
+          parsed.inputs.currentAge + 1,
+          targetAge,
+        ),
+      );
+      const target: RetirementTarget =
+        goal === 'base' ? { kind: 'base' } : { kind: 'confidence', rate: Number(goal) / 100 };
+      return {
+        inputs: parsed.inputs,
+        levers: retirementLevers(parsed.inputs, {
+          target,
+          targetAge: effectiveTargetAge,
+          context: {
+            socialSecurityFor: socialSecurityResolver(parsed.plan, ssDefaults),
+            simulation: SIMULATION_DEFAULTS,
+          },
+        }),
+      };
+    },
+    16,
+  );
 
+  if (!cachedLevers) {
+    return (
+      <View style={[styles.card, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+        <View style={styles.summaryBar}>
+          <View style={styles.summaryLeft}>
+            <WithTip tip={TIPS.levers}>
+              <ThemedText type="smallBold">Ways to improve your plan</ThemedText>
+            </WithTip>
+            <ThemedText type="small" themeColor="textSecondary">
+              {leversPending ? 'Calculating levers…' : ''}
+            </ThemedText>
+          </View>
+        </View>
+      </View>
+    );
+  }
+
+  const { inputs: parsedInputs, levers } = cachedLevers;
   const { title, subtitle } = buildHeaderCopy(levers, parsedInputs, goal);
   const items = buildLeverItems(levers, parsedInputs, inputs.lifeExpectancy, levers.targetAge, partnerShift);
 

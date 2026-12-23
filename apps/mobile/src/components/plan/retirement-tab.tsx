@@ -7,13 +7,10 @@ import {
   mortgagePayoffAge,
   needsInvestmentSubtypeReview,
   partnerName,
-  projectRetirement,
   PropertySale,
-  resolvePlan,
   resolvePlanSocialSecurity,
   RETIREMENT_DEFAULTS,
   RetirementPlan,
-  retirementCashFlow,
   rmdStartAge,
   saleProceeds,
   socialSecurityAtFullAge,
@@ -72,6 +69,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { useContentWidth } from '@/lib/chat-panel';
 import { formatCompactCurrency, formatWholeCurrency } from '@/lib/format';
 import { useRetirement, useSaveRetirementPlan } from '@/lib/queries';
+import { resolveAndProjectCached } from '@/lib/retirement-cache';
 
 /** The plan's numbers, typed in as text; accounts, properties, life events, and detailed tax rules have their own controls. */
 const FIELDS = [
@@ -295,9 +293,7 @@ function RetirementPlanner({
     properties: validProperties,
     spendingChanges: validEvents,
   };
-  const resolved = resolvePlan(draft, summary);
-  const projection = resolved.inputs && projectRetirement(resolved.inputs);
-  const cashFlow = resolved.inputs && retirementCashFlow(resolved.inputs);
+  const { resolved, projection, cashFlow } = resolveAndProjectCached(draft, summary);
 
   const contentWidth = useContentWidth();
   const compactChartToggle = (isStudio ? containerWidth * 0.57 : contentWidth) < 520;
@@ -1340,6 +1336,7 @@ function RetirementPlanner({
               inputs={resolved.inputs}
               projection={projection}
               successRate={liveSuccessRate}
+              successPending={monteCarlo.isPending}
               trials={monteCarlo.shown?.settings.trials}
               stressActive={chartMode === 'stress'}
               onPressStress={() => setChartMode('stress')}

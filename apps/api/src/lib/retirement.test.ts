@@ -1,10 +1,15 @@
 import {
   buildRetirementNudges,
   calculateRmd,
+  calculateStateTax,
+  calculateStateTaxTotal,
   COMPARE_MODEL_TRIALS,
   compareDetailedTaxStrategies,
   compareRetirementModels,
+  federalTables,
   PARTNER_AGE_ID,
+  stateTables,
+  US_STATES,
   claimedAnnualBenefit,
   claimingFactor,
   EMPTY_RETIREMENT_PLAN,
@@ -1966,5 +1971,101 @@ describe('compareRetirementModels', () => {
     expect(withMc.simple.successRate).toBeLessThanOrEqual(1);
     expect(withMc.detailed.successRate).toBeGreaterThanOrEqual(0);
     expect(withMc.detailed.successRate).toBeLessThanOrEqual(1);
+  });
+
+  it('matches calculateStateTax.total exactly across all states, filing statuses, and incomes', () => {
+    const fed = federalTables(2026);
+    const statuses = ['single', 'married_joint', 'married_separate', 'head_of_household'] as const;
+    const incomes = [0, 18_000, 65_000, 180_000, 550_000, 1_500_000];
+    for (const st of US_STATES) {
+      const table = stateTables(st.code, 2026);
+      if (!table) continue;
+      for (const status of statuses) {
+        const fedStd = fed.standardDeduction[status];
+        for (const federalAgi of incomes) {
+          const full = calculateStateTax({ table, year: 2026, status, federalAgi }).total;
+          const fast = calculateStateTaxTotal(table, fedStd, status, federalAgi);
+          expect(fast).toBeCloseTo(full, 8);
+        }
+      }
+    }
+  });
+
+  it('solves Detailed-mode confidence levers accurately for ahead, shortfall, and pension plans', () => {
+    const sim = { trials: 300, volatility: 12, seed: 1 };
+    const summary = makeSummary(
+      [
+        acct('00000000-0000-4000-8000-000000000001', '401k', 600_000),
+        acct('00000000-0000-4000-8000-000000000002', 'roth', 150_000),
+        acct('00000000-0000-4000-8000-000000000003', 'brokerage', 250_000),
+      ],
+      { currentAge: 50, birthYear: 1976, annualSpending: 80_000, state: 'CA', filingStatus: 'married_joint', married: true },
+    );
+
+    const aheadInputs = resolvePlan(
+      {
+        ...EMPTY_RETIREMENT_PLAN,
+        planningMode: 'detailed',
+        retirementAge: 65,
+        lifeExpectancy: 95,
+        annualContribution: 30_000,
+        socialSecurityAnnual: 30_000,
+        socialSecurityAge: 67,
+        rothConversionBracket: 22,
+      },
+      summary,
+    ).inputs!;
+    const ahead = retirementLevers(aheadInputs, {
+      target: { kind: 'confidence', rate: 0.8 },
+      context: { simulation: sim },
+    });
+    expect(ahead.status).toBe('ahead');
+    expect(ahead.currentSuccessRate).toBe(simulateRetirement(aheadInputs, sim).successRate);
+    expect(ahead.spending).not.toBeNull();
+    expect(simulateRetirement({ ...aheadInputs, annualSpending: ahead.spending!.targetAnnual }, sim).successRate).toBeGreaterThanOrEqual(0.8);
+    expect(simulateRetirement({ ...aheadInputs, annualSpending: ahead.spending!.targetAnnual + 24 }, sim).successRate).toBeLessThan(0.8);
+    if (ahead.retirementAge) {
+      expect(simulateRetirement({ ...aheadInputs, retirementAge: ahead.retirementAge.targetAge }, sim).successRate).toBeGreaterThanOrEqual(0.8);
+    }
+
+    const shortSummary = makeSummary([acct('00000000-0000-4000-8000-000000000001', '401k', 250_000)], {
+      currentAge: 50,
+      birthYear: 1976,
+      annualSpending: 90_000,
+      state: 'CA',
+      filingStatus: 'single',
+    });
+    const shortInputs = resolvePlan(
+      {
+        ...EMPTY_RETIREMENT_PLAN,
+        planningMode: 'detailed',
+        retirementAge: 62,
+        lifeExpectancy: 92,
+        annualContribution: 12_000,
+        socialSecurityAnnual: 24_000,
+        socialSecurityAge: 67,
+      },
+      shortSummary,
+    ).inputs!;
+    const short = retirementLevers(shortInputs, {
+      target: { kind: 'confidence', rate: 0.8 },
+      context: { simulation: sim },
+    });
+    expect(short.status).toBe('short');
+    expect(short.currentSuccessRate).toBe(simulateRetirement(shortInputs, sim).successRate);
+    expect(short.saving).not.toBeNull();
+    expect(simulateRetirement({ ...shortInputs, annualContribution: short.saving!.targetAnnual }, sim).successRate).toBeGreaterThanOrEqual(0.8);
+    expect(short.spending).not.toBeNull();
+    expect(simulateRetirement({ ...shortInputs, annualSpending: short.spending!.targetAnnual }, sim).successRate).toBeGreaterThanOrEqual(0.8);
+    expect(short.retirementAge).not.toBeNull();
+    expect(simulateRetirement({ ...shortInputs, retirementAge: short.retirementAge!.targetAge }, sim).successRate).toBeGreaterThanOrEqual(0.8);
+
+    // Pension plan falls back to linear retirement-age scan cleanly.
+    const pensionInputs = { ...shortInputs, pensionAnnual: 40_000 };
+    const pensionLever = retirementLevers(pensionInputs, {
+      target: { kind: 'confidence', rate: 0.8 },
+      context: { simulation: sim },
+    });
+    expect(['short', 'ahead', 'on_target']).toContain(pensionLever.status);
   });
 });

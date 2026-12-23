@@ -26,6 +26,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { confirm } from '@/lib/confirm';
 import { formatCompactCurrency, formatCompactTarget } from '@/lib/format';
 import { useCreateScenario, useDeleteScenario, useUpdateScenario } from '@/lib/queries';
+import { getOrCompute, simulationCache, simulationCacheKey } from '@/lib/retirement-cache';
 
 /** Fewer runs than the main card: one simulation per scenario. */
 const COMPARE_TRIALS = 500;
@@ -184,7 +185,10 @@ export function ScenarioCompare({
       const { inputs } = resolvePlan(plan, withPlan(summary, plan));
       if (!inputs) return { scenario: s, cells: null };
       const p = projectRetirement(inputs);
-      const sim = simulateRetirement(inputs, { ...SIMULATION_DEFAULTS, trials: COMPARE_TRIALS });
+      const simSettings = { ...SIMULATION_DEFAULTS, trials: COMPARE_TRIALS };
+      const sim = getOrCompute(simulationCache, simulationCacheKey(inputs, simSettings), () =>
+        simulateRetirement(inputs, simSettings),
+      );
       const pct = Math.round(sim.successRate * 100);
       const cells: CellSpec[] = [
         {

@@ -6,7 +6,7 @@ import {
   bracketTax,
   calculateCapitalGainsTax,
   calculateNiit,
-  calculateStateTax,
+  calculateStateTaxTotal,
   federalTables,
   k401CatchUpForAge,
   NO_INCOME_TAX_STATES,
@@ -154,7 +154,7 @@ export function estimateRetirementYearTax(
   const federalTax = ordinaryTax + capitalGainsTax + niit;
 
   const stateTax = ctx.stateTable
-    ? calculateStateTax({ table: ctx.stateTable, year: 2026, status: ctx.status, federalAgi: agi }).total
+    ? calculateStateTaxTotal(ctx.stateTable, stdDed, ctx.status, agi)
     : 0;
   const earlyPenalty = 0.1 * Math.max(0, earlyPenaltyBase);
   return {
@@ -214,9 +214,11 @@ export function normalizeContributionSplit(
   return { pretax: 0.7, roth: 0.2, taxable: 0.1 };
 }
 
+const FED_2026_LIMITS = federalTables(2026).limits;
+
 /** IRS age-50 and 60–63 catch-up additions (2026 rules) for a working earner. */
 export function catchUpForAge(age: number): number {
-  return k401CatchUpForAge(federalTables(2026).limits, age);
+  return k401CatchUpForAge(FED_2026_LIMITS, age);
 }
 
 export function summarizeBuckets<
@@ -500,29 +502,53 @@ export function stepBucketYear(
   let draws = { pretax: rmd, roth: 0, taxable: 0 };
   let taxInfo: YearTaxBreakdown = { totalTax: 0, federalTax: 0, stateTax: 0, earlyPenalty: 0, ordinaryTaxable: 0 };
 
-  for (let iter = 0; iter < 24; iter++) {
-    const grossNeed = Math.max(0, effectiveSpending + taxGuess - nonPortfolioCash);
-    const extraNeed = Math.max(0, grossNeed - rmd);
-
-    // Estimate room in target ordinary bracket before pre-tax withdrawals beyond RMD.
+  if (rmd === 0 && state.pretax === 0 && state.roth === 0 && state.taxable === 0) {
+    // Empty portfolio: no withdrawals possible, so taxes are determined directly by non-portfolio income.
+    taxInfo = estimateRetirementYearTax(taxCtx, {
+      ordinaryNonSs: baseOrdinary,
+      socialSecurity,
+      longTermGains: 0,
+      earlyPenaltyBase: 0,
+    });
+  } else {
+    // Estimate room in target ordinary bracket before pre-tax withdrawals beyond RMD (invariant across iterations).
     const baseTaxSs = taxableSocialSecurity(socialSecurity, baseOrdinary + rmd, taxCtx.status);
     const baseOrdTaxable = Math.max(0, baseOrdinary + rmd + baseTaxSs - taxCtx.fed.standardDeduction[taxCtx.status]);
     const bracketRoom = Math.max(0, targetBracketCeiling - baseOrdTaxable);
 
-    draws = allocateDraws(state, rmd, extraNeed, cfg.withdrawalOrder, earlyRestricted, bracketRoom);
+    let prevGuess = 0;
+    let prevTax = 0;
+    for (let iter = 0; iter < 24; iter++) {
+      const grossNeed = Math.max(0, effectiveSpending + taxGuess - nonPortfolioCash);
+      const extraNeed = Math.max(0, grossNeed - rmd);
 
-    const earlyPenaltyBase = earlyRestricted
-      ? Math.max(0, draws.pretax - state.pretax457b) + Math.max(0, draws.roth - state.rothBasis)
-      : 0;
-    const ltg = draws.taxable * gainShare;
-    taxInfo = estimateRetirementYearTax(taxCtx, {
-      ordinaryNonSs: baseOrdinary + draws.pretax,
-      socialSecurity,
-      longTermGains: ltg,
-      earlyPenaltyBase,
-    });
-    if (Math.abs(taxInfo.totalTax - taxGuess) < 0.005) break;
-    taxGuess = taxInfo.totalTax;
+      draws = allocateDraws(state, rmd, extraNeed, cfg.withdrawalOrder, earlyRestricted, bracketRoom);
+
+      const earlyPenaltyBase = earlyRestricted
+        ? Math.max(0, draws.pretax - state.pretax457b) + Math.max(0, draws.roth - state.rothBasis)
+        : 0;
+      const ltg = draws.taxable * gainShare;
+      taxInfo = estimateRetirementYearTax(taxCtx, {
+        ordinaryNonSs: baseOrdinary + draws.pretax,
+        socialSecurity,
+        longTermGains: ltg,
+        earlyPenaltyBase,
+      });
+      const nextTax = taxInfo.totalTax;
+      if (Math.abs(nextTax - taxGuess) < 0.005) break;
+      // Secant acceleration snaps piecewise-linear tax brackets to the exact fixed point in ~2–3 iterations.
+      let nextGuess = nextTax;
+      if (iter > 0 && taxGuess !== prevGuess) {
+        const slope = (nextTax - prevTax) / (taxGuess - prevGuess);
+        if (slope > -0.5 && slope < 0.92) {
+          const accelerated = taxGuess + (nextTax - taxGuess) / (1 - slope);
+          if (Number.isFinite(accelerated) && accelerated >= 0) nextGuess = accelerated;
+        }
+      }
+      prevGuess = taxGuess;
+      prevTax = nextTax;
+      taxGuess = nextGuess;
+    }
   }
 
   let rothConversion = 0;
@@ -540,58 +566,83 @@ export function stepBucketYear(
     const room = Math.max(0, taxCtx.conversionCeiling - taxInfo.ordinaryTaxable);
     const maxConv = Math.min(room, state.pretax - draws.pretax);
     if (maxConv > 100) {
-      const earlyPenaltyBase = earlyRestricted
-        ? Math.max(0, draws.pretax - state.pretax457b) + Math.max(0, draws.roth - state.rothBasis)
-        : 0;
       const spareTaxable = Math.max(0, state.taxable - draws.taxable);
       const currentSurplus = Math.max(0, nonPortfolioCash + totalDrawBeforeConv - effectiveSpending - taxInfo.totalTax);
       const cashForConvTax = spareTaxable + currentSurplus;
 
-      const evalConversion = (conv: number) => {
-        // Solve extra taxable withdrawal needed to pay the conversion tax (including LTCG on that sale).
-        let extraTaxable = 0;
-        let finalTax = taxInfo;
-        for (let k = 0; k < 8; k++) {
-          finalTax = estimateRetirementYearTax(taxCtx, {
-            ordinaryNonSs: baseOrdinary + draws.pretax + conv,
-            socialSecurity,
-            longTermGains: (draws.taxable + extraTaxable) * gainShare,
-            earlyPenaltyBase,
-          });
-          const neededFromTaxable = Math.max(0, finalTax.totalTax - taxInfo.totalTax - currentSurplus);
-          if (Math.abs(neededFromTaxable - extraTaxable) < 0.005) {
-            extraTaxable = neededFromTaxable;
-            break;
-          }
-          extraTaxable = neededFromTaxable;
-        }
-        return { extraTaxable, finalTax };
-      };
+      // Skip when there's no spare cash to pay tax and we're already above the standard deduction (so any conversion owes tax).
+      if (cashForConvTax > 0.01 || taxInfo.ordinaryTaxable <= 0) {
+        const earlyPenaltyBase = earlyRestricted
+          ? Math.max(0, draws.pretax - state.pretax457b) + Math.max(0, draws.roth - state.rothBasis)
+          : 0;
 
-      const full = evalConversion(maxConv);
-      if (full.extraTaxable <= spareTaxable + 0.01) {
-        rothConversion = maxConv;
-        draws.taxable += Math.min(spareTaxable, full.extraTaxable);
-        taxInfo = full.finalTax;
-      } else if (cashForConvTax > 100) {
-        // Binary search largest conversion whose total tax (incl. LTCG on paying it) fits spare cash.
-        let lo = 0;
-        let hi = maxConv;
-        let best = { conv: 0, extraTaxable: 0, finalTax: taxInfo };
-        for (let k = 0; k < 12; k++) {
-          const mid = (lo + hi) / 2;
-          const res = evalConversion(mid);
-          if (res.extraTaxable <= spareTaxable + 0.005) {
-            best = { conv: mid, extraTaxable: res.extraTaxable, finalTax: res.finalTax };
-            lo = mid;
-          } else {
-            hi = mid;
+        const evalConversion = (conv: number) => {
+          if (gainShare === 0) {
+            const finalTax = estimateRetirementYearTax(taxCtx, {
+              ordinaryNonSs: baseOrdinary + draws.pretax + conv,
+              socialSecurity,
+              longTermGains: 0,
+              earlyPenaltyBase,
+            });
+            return { extraTaxable: Math.max(0, finalTax.totalTax - taxInfo.totalTax - currentSurplus), finalTax };
           }
-        }
-        if (best.conv > 100) {
-          rothConversion = best.conv;
-          draws.taxable += Math.min(spareTaxable, best.extraTaxable);
-          taxInfo = best.finalTax;
+          // Solve extra taxable withdrawal needed to pay the conversion tax (including LTCG on that sale).
+          let extraTaxable = 0;
+          let prevExtra = 0;
+          let prevNeeded = 0;
+          let finalTax = taxInfo;
+          for (let k = 0; k < 8; k++) {
+            finalTax = estimateRetirementYearTax(taxCtx, {
+              ordinaryNonSs: baseOrdinary + draws.pretax + conv,
+              socialSecurity,
+              longTermGains: (draws.taxable + extraTaxable) * gainShare,
+              earlyPenaltyBase,
+            });
+            const neededFromTaxable = Math.max(0, finalTax.totalTax - taxInfo.totalTax - currentSurplus);
+            if (Math.abs(neededFromTaxable - extraTaxable) < 0.005) {
+              extraTaxable = neededFromTaxable;
+              break;
+            }
+            let nextExtra = neededFromTaxable;
+            if (k > 0 && extraTaxable !== prevExtra) {
+              const slope = (neededFromTaxable - prevNeeded) / (extraTaxable - prevExtra);
+              if (slope > -0.5 && slope < 0.92) {
+                const accelerated = extraTaxable + (neededFromTaxable - extraTaxable) / (1 - slope);
+                if (Number.isFinite(accelerated) && accelerated >= 0) nextExtra = accelerated;
+              }
+            }
+            prevExtra = extraTaxable;
+            prevNeeded = neededFromTaxable;
+            extraTaxable = nextExtra;
+          }
+          return { extraTaxable, finalTax };
+        };
+
+        const full = evalConversion(maxConv);
+        if (full.extraTaxable <= spareTaxable + 0.01) {
+          rothConversion = maxConv;
+          draws.taxable += Math.min(spareTaxable, full.extraTaxable);
+          taxInfo = full.finalTax;
+        } else if (cashForConvTax > 100) {
+          // Binary search largest conversion whose total tax (incl. LTCG on paying it) fits spare cash.
+          let lo = 0;
+          let hi = maxConv;
+          let best = { conv: 0, extraTaxable: 0, finalTax: taxInfo };
+          for (let k = 0; k < 12; k++) {
+            const mid = (lo + hi) / 2;
+            const res = evalConversion(mid);
+            if (res.extraTaxable <= spareTaxable + 0.005) {
+              best = { conv: mid, extraTaxable: res.extraTaxable, finalTax: res.finalTax };
+              lo = mid;
+            } else {
+              hi = mid;
+            }
+          }
+          if (best.conv > 100) {
+            rothConversion = best.conv;
+            draws.taxable += Math.min(spareTaxable, best.extraTaxable);
+            taxInfo = best.finalTax;
+          }
         }
       }
     }

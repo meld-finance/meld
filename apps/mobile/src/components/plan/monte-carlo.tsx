@@ -24,6 +24,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { confirm } from '@/lib/confirm';
 import { formatCompactCurrency, formatWholeCurrency } from '@/lib/format';
 import { useDeleteSimulation, useRunSimulation, useSimulations } from '@/lib/queries';
+import { simulationCache, simulationCacheKey, useCachedCompute } from '@/lib/retirement-cache';
 
 const TRIALS = ['500', '1000', '5000'] as const;
 
@@ -75,16 +76,27 @@ export function useMonteCarloSimulation(scenarioId: string, inputs: RetirementIn
     [trials, invalidVolatility, typed],
   );
 
-  // Thousands of runs per keystroke is too many: wait for typing to pause.
-  const serialized = useDebouncedValue(inputs ? JSON.stringify({ inputs, settings }) : '', 250);
-  const live = useMemo(() => {
-    if (!serialized) return null;
-    const parsed = JSON.parse(serialized) as { inputs: RetirementInputs; settings: SimulationSettings };
-    return { ...parsed, result: simulateRetirement(parsed.inputs, parsed.settings) };
-  }, [serialized]);
+  // Thousands of runs per keystroke is too many: wait for typing to pause, reuse cross-mount cache,
+  // and defer cold computations off the initial render so switching tabs paints immediately.
+  const serialized = useDebouncedValue(inputs ? simulationCacheKey(inputs, settings) : '', 250);
+  const parsed = useMemo(
+    () => (serialized ? (JSON.parse(serialized) as { inputs: RetirementInputs; settings: SimulationSettings }) : null),
+    [serialized],
+  );
+  const simCompute = useCachedCompute(
+    simulationCache,
+    serialized || null,
+    () => simulateRetirement(parsed!.inputs, parsed!.settings),
+    0,
+  );
+  const live = useMemo(
+    () => (parsed && simCompute.value ? { ...parsed, result: simCompute.value } : null),
+    [parsed, simCompute.value],
+  );
 
   const saved = simulations.data?.find((s) => s.id === viewing) ?? null;
   const shown: { inputs: RetirementInputs; settings: SimulationSettings; result: SimulationResult } | null = saved ?? live;
+  const isPending = !saved && simCompute.isPending;
 
   return {
     volatilityText,
@@ -99,6 +111,7 @@ export function useMonteCarloSimulation(scenarioId: string, inputs: RetirementIn
     simulations,
     saved,
     shown,
+    isPending,
     run,
     remove,
   };
@@ -145,7 +158,13 @@ export function MonteCarloChart({
   highlightedSpan?: HighlightedSpan | null;
 }) {
   const theme = useTheme();
-  if (!sim.shown) return null;
+  if (!sim.shown) {
+    return sim.isPending ? (
+      <ThemedText type="small" themeColor="textSecondary">
+        Running Monte Carlo simulation…
+      </ThemedText>
+    ) : null;
+  }
   const { inputs, result } = sim.shown;
   const milestone = milestoneOf(inputs, result);
   const successTone = result.successRate >= 0.8 ? 'positive' : result.successRate >= 0.6 ? 'warning' : 'negative';

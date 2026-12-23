@@ -159,6 +159,7 @@ export function Summary({
   inputs,
   projection: p,
   successRate,
+  successPending = false,
   trials = SIMULATION_DEFAULTS.trials,
   stressActive = false,
   onPressStress,
@@ -170,6 +171,7 @@ export function Summary({
   inputs: RetirementInputs;
   projection: Projection;
   successRate: number | null;
+  successPending?: boolean;
   trials?: number;
   stressActive?: boolean;
   onPressStress: () => void;
@@ -259,17 +261,19 @@ export function Summary({
               .replace(/^./, (c) => c.toUpperCase())}
           />
         )}
-        {successPct !== null && (
+        {(successPct !== null || successPending) && (
           <StatTile
             style={tileStyle}
             label="Chance of success"
             tip={TIPS.monteCarlo}
             tone={successTone}
-            value={`${successPct}%`}
+            value={successPct !== null ? `${successPct}%` : '…'}
             caption={
-              stressActive
-                ? `Showing below · ${trials.toLocaleString()} runs`
-                : `Of ${trials.toLocaleString()} runs · Monte Carlo →`
+              successPct === null
+                ? 'Running Monte Carlo…'
+                : stressActive
+                  ? `Showing below · ${trials.toLocaleString()} runs`
+                  : `Of ${trials.toLocaleString()} runs · Monte Carlo →`
             }
             onPress={onPressStress}
           />

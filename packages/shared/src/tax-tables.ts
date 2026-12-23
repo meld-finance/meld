@@ -592,6 +592,41 @@ export function stateTables(state: string | null | undefined, year: number): Sta
   return tables ? nearest(tables, year) : null;
 }
 
+/** Fast allocation-free state income tax total for retirement projections & Monte Carlo (zero adjustments/dependents). */
+export function calculateStateTaxTotal(
+  table: StateYearTable,
+  fedStd: number,
+  status: TableStatus,
+  federalAgi: number,
+): number {
+  const stdDed = table.standardDeduction === 'federal' ? fedStd : table.standardDeduction[status];
+  const exemptions = table.personalExemption?.[status] ?? 0;
+  const taxable = Math.max(0, federalAgi - stdDed - exemptions);
+  const surcharge = table.surcharge ? table.surcharge.rate * Math.max(0, taxable - table.surcharge.from) : 0;
+
+  let credits = 0;
+  if (table.personalCredit || table.dependentCredit) {
+    if (table.creditPhaseOutFrom) {
+      const steps = Math.ceil(
+        Math.max(0, federalAgi - table.creditPhaseOutFrom[status]) / (status === 'married_separate' ? 1_250 : 2_500),
+      );
+      const people = status === 'married_joint' ? 2 : 1;
+      credits += Math.max(0, (table.personalCredit?.[status] ?? 0) - 6 * steps * people);
+    } else {
+      credits += table.personalCredit?.[status] ?? 0;
+    }
+  }
+  if (table.deductionCredit) {
+    const baseCredit = table.deductionCredit.rate * fedStd;
+    credits += Math.max(
+      0,
+      baseCredit - table.deductionCredit.phaseOutRate * Math.max(0, federalAgi - table.deductionCredit.phaseOutFrom[status]),
+    );
+  }
+
+  return Math.max(0, bracketTax(table.brackets[status], taxable) + surcharge - credits);
+}
+
 /** Computes state taxable income, tax liability, and top marginal rate from a `StateYearTable`. */
 export function calculateStateTax({
   table,
