@@ -31,6 +31,8 @@ type ChatPanel = {
   /** Resizes the docked panel; `save` remembers the width for next time (on drag end, not every move). */
   setWidth: (width: number, save?: boolean) => void;
   open: (id: string, question?: string, attachments?: ChatAttachment[]) => void;
+  /** Clears the pending initial turn once Conversation has started sending it. */
+  clearInitial: () => void;
   /** Opens the panel's start view: questions about the current page. */
   openHome: () => void;
   /** Leaves the conversation for the start view, keeping the panel open. */
@@ -61,6 +63,9 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
     setExpandedOn(null);
   }, [demo]);
   const expanded = expandedOn === pathname;
+  const clearInitial = useCallback(() => {
+    setChat((cur) => (cur?.question || cur?.attachments?.length ? { id: cur.id } : cur));
+  }, []);
   const value = useMemo<ChatPanel>(
     () => ({
       isOpen,
@@ -73,6 +78,7 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
         setIsOpen(true);
         setChat({ id, question, attachments });
       },
+      clearInitial,
       openHome: () => {
         setIsOpen(true);
         setChat(null);
@@ -85,7 +91,7 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
       },
       setExpanded: (expand) => setExpandedOn(expand ? pathname : null),
     }),
-    [isOpen, chat, expanded, canDock, width, setWidth, pathname],
+    [isOpen, chat, expanded, canDock, width, setWidth, clearInitial, pathname],
   );
   return <ChatPanelContext.Provider value={value}>{children}</ChatPanelContext.Provider>;
 }

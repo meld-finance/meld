@@ -60,6 +60,7 @@ export function ChatPanel() {
           id={chat.id}
           initialQuestion={chat.question}
           initialAttachments={chat.attachments}
+          onInitialSent={panel.clearInitial}
           header={({ title }) => header(title)}
         />
       ) : (
