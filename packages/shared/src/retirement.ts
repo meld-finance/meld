@@ -1678,29 +1678,85 @@ function precomputeReturns(expectedReturn: number, settings: SimulationSettings,
   return returns;
 }
 
-function successRateWithReturns(i: RetirementInputs, returns: Float64Array, trials: number, steps: number): number {
+function evaluateBaseConfidenceTrials(
+  i: RetirementInputs,
+  returns: Float64Array,
+  trials: number,
+  steps: number,
+  taxCtx: RetirementTaxContext | null,
+): { successRate: number; hardestOrder: Int32Array } {
   const cfg = i.detailed ?? null;
-  const taxCtx = cfg ? buildRetirementTaxContext(cfg.filingStatus, cfg.state, cfg.rothConversionBracket) : null;
+  const severity = new Float64Array(trials);
+  const hardestOrder = new Int32Array(trials);
   let failed = 0;
   for (let t = 0; t < trials; t++) {
+    hardestOrder[t] = t;
     const baseIdx = t * steps;
-    if (runMonteCarloTrial(i, i.currentAge + steps, cfg, taxCtx, (y) => returns[baseIdx + y]!, { failureMode: 'break' })) {
+    let endBalance = 0;
+    const fail = runMonteCarloTrial(i, i.currentAge + steps, cfg, taxCtx, (y) => returns[baseIdx + y]!, {
+      failureMode: 'break',
+      onBalance: (y, bal) => {
+        if (y === steps) endBalance = bal;
+      },
+    });
+    if (fail) {
       failed++;
+      // Failed trials sort ahead of survivors, earliest depletion first.
+      severity[t] = fail.age - 1e9;
+    } else {
+      severity[t] = endBalance;
     }
   }
-  return 1 - failed / trials;
+  hardestOrder.sort((a, b) => severity[a]! - severity[b]!);
+  return { successRate: 1 - failed / trials, hardestOrder };
 }
 
-/** Single-pass survival rate matching `simulateRetirement(...).successRate` RNG offsets without sorting percentiles. */
-function successRateExact(i: RetirementInputs, settings: SimulationSettings): number {
+function meetsConfidenceWithReturns(
+  i: RetirementInputs,
+  returns: Float64Array,
+  trials: number,
+  steps: number,
+  requiredSurvivors: number,
+  maxAllowedFailures: number,
+  hardestOrder: Int32Array,
+  taxCtx: RetirementTaxContext | null,
+): boolean {
+  const cfg = i.detailed ?? null;
+  let failed = 0;
+  let survived = 0;
+  for (let k = 0; k < trials; k++) {
+    const t = hardestOrder[k]!;
+    const baseIdx = t * steps;
+    if (runMonteCarloTrial(i, i.currentAge + steps, cfg, taxCtx, (y) => returns[baseIdx + y]!, { failureMode: 'break' })) {
+      if (++failed > maxAllowedFailures) return false;
+    } else if (++survived >= requiredSurvivors) {
+      return true;
+    }
+  }
+  return survived >= requiredSurvivors;
+}
+
+/** Early-exiting exact survival check matching `simulateRetirement(...).successRate >= targetRate`. */
+function meetsConfidenceExact(
+  i: RetirementInputs,
+  settings: SimulationSettings,
+  targetRate: number,
+  taxCtx: RetirementTaxContext | null,
+): boolean {
   const draw = makeReturnDrawer(i.expectedReturn, settings);
   const cfg = i.detailed ?? null;
-  const taxCtx = cfg ? buildRetirementTaxContext(cfg.filingStatus, cfg.state, cfg.rothConversionBracket) : null;
+  const requiredSurvivors = Math.ceil(targetRate * settings.trials - 1e-9);
+  const maxAllowedFailures = settings.trials - requiredSurvivors;
   let failed = 0;
+  let survived = 0;
   for (let t = 0; t < settings.trials; t++) {
-    if (runMonteCarloTrial(i, i.lifeExpectancy, cfg, taxCtx, () => draw(), { failureMode: 'skipStep' })) failed++;
+    if (runMonteCarloTrial(i, i.lifeExpectancy, cfg, taxCtx, () => draw(), { failureMode: 'skipStep' })) {
+      if (++failed > maxAllowedFailures) return false;
+    } else if (++survived >= requiredSurvivors) {
+      return true;
+    }
   }
-  return 1 - failed / settings.trials;
+  return survived >= requiredSurvivors;
 }
 
 function solveShortfallSaving(
@@ -1786,6 +1842,7 @@ function solveLongevity(
   targetAge: number,
   target: RetirementTarget,
   simSettings: SimulationSettings,
+  taxCtx: RetirementTaxContext | null,
 ): LongevityLever | null {
   if (targetAge >= 120) return null;
   let maxAge = targetAge;
@@ -1802,7 +1859,6 @@ function solveLongevity(
   } else {
     const draw = makeReturnDrawer(baseInputs.expectedReturn, simSettings);
     const cfg = baseInputs.detailed ?? null;
-    const taxCtx = cfg ? buildRetirementTaxContext(cfg.filingStatus, cfg.state, cfg.rothConversionBracket) : null;
     const failCounts = new Int32Array(122);
     for (let t = 0; t < simSettings.trials; t++) {
       const fail = runMonteCarloTrial(baseInputs, 120, cfg, taxCtx, () => draw(), { failureMode: 'skipStep' });
@@ -1817,18 +1873,18 @@ function solveLongevity(
       if (1 - cumFailed / simSettings.trials >= target.rate - 1e-9) bestAge = a;
       else break;
     }
-    // Varying lifeExpectancy shifts trial RNG offsets; verify against the exact simulation.
+    // Varying lifeExpectancy shifts trial RNG offsets; verify against the exact simulation (120 already matched).
     let verified = bestAge;
-    let passed = verified <= targetAge;
-    for (let checks = 0; checks < 3 && verified > targetAge; checks++) {
-      if (successRateExact({ ...baseInputs, lifeExpectancy: verified }, simSettings) >= target.rate - 1e-9) {
+    let passed = verified <= targetAge || verified === 120;
+    for (let checks = 0; checks < 3 && !passed && verified > targetAge; checks++) {
+      if (meetsConfidenceExact({ ...baseInputs, lifeExpectancy: verified }, simSettings, target.rate, taxCtx)) {
         passed = true;
         break;
       }
       verified--;
     }
     if (!passed && verified > targetAge) {
-      if (successRateExact({ ...baseInputs, lifeExpectancy: verified }, simSettings) < target.rate - 1e-9) {
+      if (!meetsConfidenceExact({ ...baseInputs, lifeExpectancy: verified }, simSettings, target.rate, taxCtx)) {
         verified = targetAge;
       }
     }
@@ -1868,15 +1924,37 @@ export function retirementLevers(
     const p = projectRetirement(c);
     return p.depletionAge === null && p.gap <= 0;
   };
+  const taxCtx = baseInputs.detailed
+    ? buildRetirementTaxContext(
+        baseInputs.detailed.filingStatus,
+        baseInputs.detailed.state,
+        baseInputs.detailed.rothConversionBracket,
+      )
+    : null;
 
   let currentSuccessRate: number | null = null;
   let meets = baseMeets;
+  let baseAlreadyMeets = baseProj.depletionAge === null && baseProj.gap <= 0;
   if (target.kind === 'confidence') {
     const steps = Math.max(0, targetAge - baseInputs.currentAge);
     const returns = precomputeReturns(baseInputs.expectedReturn, simSettings, steps);
-    currentSuccessRate = successRateWithReturns(baseInputs, returns, simSettings.trials, steps);
+    const evaluated = evaluateBaseConfidenceTrials(baseInputs, returns, simSettings.trials, steps, taxCtx);
+    currentSuccessRate = evaluated.successRate;
     const goalRate = target.rate;
-    meets = (c) => successRateWithReturns(c, returns, simSettings.trials, steps) >= goalRate - 1e-9;
+    const requiredSurvivors = Math.ceil(goalRate * simSettings.trials - 1e-9);
+    const maxAllowedFailures = simSettings.trials - requiredSurvivors;
+    baseAlreadyMeets = currentSuccessRate >= goalRate - 1e-9;
+    meets = (c) =>
+      meetsConfidenceWithReturns(
+        c,
+        returns,
+        simSettings.trials,
+        steps,
+        requiredSurvivors,
+        maxAllowedFailures,
+        evaluated.hardestOrder,
+        taxCtx,
+      );
   }
 
   const withRetireAge = (age: number): RetirementInputs => {
@@ -1889,16 +1967,27 @@ export function retirementLevers(
   };
 
   const retired = baseInputs.retirementAge <= baseInputs.currentAge;
+  const retireMonotonic =
+    baseInputs.pensionAnnual === 0 && !baseInputs.spendingChanges.some((c) => c.kind === 'saving' && c.annualChange < 0);
 
-  if (!meets(baseInputs)) {
+  if (!baseAlreadyMeets) {
     const saving = retired ? null : solveShortfallSaving(baseInputs, baseProj, target, meets);
     let retirementAge: RetirementAgeLever | null = null;
     if (!retired) {
       const maxRetire = Math.min(100, targetAge - 1);
-      for (let age = baseInputs.retirementAge + 1; age <= maxRetire; age++) {
-        if (meets(withRetireAge(age))) {
-          retirementAge = { targetAge: age, yearsDelta: age - baseInputs.retirementAge };
-          break;
+      if (baseInputs.retirementAge < maxRetire) {
+        if (retireMonotonic) {
+          if (meets(withRetireAge(maxRetire))) {
+            const age = findMinInt(baseInputs.retirementAge + 1, maxRetire, (a) => meets(withRetireAge(a)));
+            retirementAge = { targetAge: age, yearsDelta: age - baseInputs.retirementAge };
+          }
+        } else {
+          for (let age = baseInputs.retirementAge + 1; age <= maxRetire; age++) {
+            if (meets(withRetireAge(age))) {
+              retirementAge = { targetAge: age, yearsDelta: age - baseInputs.retirementAge };
+              break;
+            }
+          }
         }
       }
     }
@@ -1942,15 +2031,23 @@ export function retirementLevers(
   let retirementAge: RetirementAgeLever | null = null;
   if (!retired) {
     const minRetire = Math.max(18, baseInputs.currentAge);
-    let best: number | null = null;
-    for (let age = baseInputs.retirementAge - 1; age >= minRetire; age--) {
-      if (meets(withRetireAge(age))) best = age;
-      else break;
+    if (baseInputs.retirementAge > minRetire) {
+      let best: number | null = null;
+      if (retireMonotonic) {
+        if (meets(withRetireAge(baseInputs.retirementAge - 1))) {
+          best = findMinInt(minRetire, baseInputs.retirementAge - 1, (a) => meets(withRetireAge(a)));
+        }
+      } else {
+        for (let age = baseInputs.retirementAge - 1; age >= minRetire; age--) {
+          if (meets(withRetireAge(age))) best = age;
+          else break;
+        }
+      }
+      if (best !== null) retirementAge = { targetAge: best, yearsDelta: best - baseInputs.retirementAge };
     }
-    if (best !== null) retirementAge = { targetAge: best, yearsDelta: best - baseInputs.retirementAge };
   }
   const saving = retired ? null : solveAheadSaving(baseInputs, meets);
-  const longevity = solveLongevity(baseInputs, targetAge, target, simSettings);
+  const longevity = solveLongevity(baseInputs, targetAge, target, simSettings, taxCtx);
   const status = spending || retirementAge || saving || longevity ? 'ahead' : 'on_target';
 
   return {

@@ -33,6 +33,7 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useTheme } from '@/hooks/use-theme';
 import { formatCompactCurrency, formatCompactTarget, formatWholeCurrency } from '@/lib/format';
+import { modelCompareCache, summarySnapshotKey, useCachedCompute } from '@/lib/retirement-cache';
 
 type Props = {
   plan: RetirementPlan;
@@ -467,20 +468,36 @@ export function RetirementModelCompare({
   const [rate, setRate] = useState<RuleWithdrawalRate>(4);
   const [targetBasis, setTargetBasis] = useState<ModelTargetBasis>(90);
 
-  // Debounce live edits (250ms) and always evaluate the tax strategy comparison while visible.
+  // Debounce live edits (250ms), cache across drawer opens, and defer cold compute off the paint frame.
   const debouncedPlanKey = useDebouncedValue(JSON.stringify(plan), 250);
-  const comparison = useMemo(() => {
-    const parsedPlan = JSON.parse(debouncedPlanKey) as RetirementPlan;
-    return compareRetirementModels(parsedPlan, summary, {
-      withdrawalRate: rate,
-      targetBasis,
-      includeMonteCarlo: false,
-      includeOptimal: true,
-      simulation: { ...SIMULATION_DEFAULTS, trials: COMPARE_MODEL_TRIALS, volatility },
-    });
-  }, [debouncedPlanKey, summary, rate, targetBasis, volatility]);
+  const summaryKey = summarySnapshotKey(summary);
+  const compareKey = useMemo(
+    () => JSON.stringify({ debouncedPlanKey, summaryKey, rate, targetBasis, volatility }),
+    [debouncedPlanKey, summaryKey, rate, targetBasis, volatility],
+  );
+  const { value: comparison, isPending } = useCachedCompute(
+    modelCompareCache,
+    compareKey,
+    () => {
+      const parsedPlan = JSON.parse(debouncedPlanKey) as RetirementPlan;
+      return compareRetirementModels(parsedPlan, summary, {
+        withdrawalRate: rate,
+        targetBasis,
+        includeMonteCarlo: false,
+        includeOptimal: true,
+        simulation: { ...SIMULATION_DEFAULTS, trials: COMPARE_MODEL_TRIALS, volatility },
+      });
+    },
+    0,
+  );
 
-  if (!comparison) return null;
+  if (!comparison) {
+    return isPending ? (
+      <ThemedText type="small" themeColor="textSecondary">
+        Comparing models…
+      </ThemedText>
+    ) : null;
+  }
 
   const { ruleOfThumb: rule, simple, detailed, detailedOptimal, detailedAlreadyOptimal, deltas } = comparison;
   const ageLabel = comparison.firstRetireAge;

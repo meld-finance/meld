@@ -30,6 +30,7 @@ import { Spacing } from '@/constants/theme';
 import { useAccents } from '@/hooks/use-accents';
 import { useTheme } from '@/hooks/use-theme';
 import { formatCompactCurrency, formatWholeCurrency } from '@/lib/format';
+import { getOrCompute, strategyCompareCache } from '@/lib/retirement-cache';
 
 export const WITHDRAWAL_ORDER_OPTIONS: { value: WithdrawalOrder; label: string; desc: string }[] = [
   {
@@ -202,7 +203,13 @@ export function RetirementDetailedSettings({
     invalidTaxableBasis ||
     invalidRothBasis;
 
-  const comparison = useMemo(() => (inputs?.detailed ? compareDetailedTaxStrategies(inputs) : null), [inputs]);
+  const comparison = useMemo(
+    () =>
+      inputs?.detailed
+        ? getOrCompute(strategyCompareCache, JSON.stringify(inputs), () => compareDetailedTaxStrategies(inputs))
+        : null,
+    [inputs],
+  );
   const recommendation = useMemo(() => (comparison ? describeOverallRecommendation(comparison) : null), [comparison]);
   const bestConvOutcome =
     comparison?.bestConversion
