@@ -20,13 +20,15 @@ export type TaxInputs = {
   state: string | null;
   childrenUnder17: number;
   dependents: number;
-  /** Gross W-2 cash wages (salary & bonus, before 401(k)/HSA, excluding RSUs and self-employment). */
+  /** Gross W-2 cash wages (salary & bonus, before 401(k)/HSA/Sec 125 benefits, excluding RSUs and self-employment). */
   wagesGross: number;
-  /** Ordinary W-2 income from RSU vests (vested YTD + remaining scheduled). */
+  /** Ordinary W-2 income from RSU vests (vested YTD + remaining scheduled + manual untracked RSUs). */
   rsuVesting?: number;
   selfEmployment: number;
   otherIncome: number;
   pretax401k: number;
+  /** Annual Section 125 pre-tax payroll deductions (medical/dental/vision premiums, FSA, commuter). */
+  pretaxBenefits?: number;
   hsa: number;
   /** Deductible traditional IRA contributions. */
   iraDeduction: number;
@@ -182,8 +184,9 @@ export function estimateTax(inputs: TaxInputs): TaxEstimate {
   const t = federalTables(inputs.year);
   const status = tableStatus(inputs.filingStatus);
   const rsuVesting = inputs.rsuVesting ?? 0;
+  const pretaxBenefits = inputs.pretaxBenefits ?? 0;
   const totalW2Gross = inputs.wagesGross + rsuVesting;
-  const wages = Math.max(0, inputs.wagesGross - inputs.pretax401k);
+  const wages = Math.max(0, inputs.wagesGross - inputs.pretax401k - pretaxBenefits);
 
   // Self-employment tax on 92.35% of profit; half of it comes off income.
   const seEarnings = inputs.selfEmployment * 0.9235;
@@ -245,7 +248,7 @@ export function estimateTax(inputs: TaxInputs): TaxEstimate {
   const niitThreshold = t.niitThreshold[status];
   const niitTaxed = Math.min(investmentIncome, Math.max(0, agi - niitThreshold));
   const netInvestmentIncomeTax = 0.038 * niitTaxed;
-  const medicareWages = totalW2Gross;
+  const medicareWages = Math.max(0, totalW2Gross - pretaxBenefits);
   const additionalMedicareTax = 0.009 * Math.max(0, medicareWages + seEarnings - t.additionalMedicareThreshold[status]);
 
   const ctc = t.childTaxCredit;
@@ -310,6 +313,7 @@ export function estimateTax(inputs: TaxInputs): TaxEstimate {
     longTermLossCarryforwardOut: ltCarryOut,
     other: round2(inputs.otherIncome),
     pretax401k: round2(inputs.pretax401k),
+    pretaxBenefits: round2(pretaxBenefits),
     hsa: round2(inputs.hsa),
   };
   const grandTotal = total + (state?.total ?? 0);

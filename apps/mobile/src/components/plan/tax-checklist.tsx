@@ -211,7 +211,14 @@ export function TaxChecklist({
                 variant="secondary"
                 size="small"
                 loading={save.isPending}
-                onPress={() => save.mutate({ ...plan.settings, selfEmploymentIncome: contractorProjected })}
+                onPress={() =>
+                  save.mutate({
+                    ...plan.settings,
+                    selfEmploymentIncome: contractorProjected,
+                    yourSelfEmploymentIncome: null,
+                    partnerSelfEmploymentIncome: null,
+                  })
+                }
               />
             )}
           </View>

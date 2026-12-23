@@ -659,7 +659,8 @@ export async function getEquitySummary(
     }
 
     for (const v of g.vests) {
-      if (v.status === 'forfeited' || g.status === 'forfeited') continue;
+      if (v.status === 'forfeited') continue;
+      if (g.status === 'forfeited' && v.status !== 'vested') continue;
       if (v.status === 'scheduled') {
         if (v.vestDate <= next12End) {
           next12MonthsGross += v.grossValue ?? 0;
@@ -1020,7 +1021,8 @@ export async function getTaxYearEquity(
   const tickers = new Set<string>();
 
   for (const g of grants) {
-    if (g.status === 'forfeited') continue;
+    const hasVested = g.vests.some((v) => v.status === 'vested');
+    if (g.status === 'forfeited' && !hasVested) continue;
     if (g.ticker) tickers.add(g.ticker);
     const fedRate = g.federalWithholdingRate ?? DEFAULT_FEDERAL_SUPPLEMENTAL_RATE;
     const stateRate = g.stateWithholdingRate ?? (profileState ? defaultSupplementalStateRate(profileState) : defaultStateRate);
@@ -1028,6 +1030,7 @@ export async function getTaxYearEquity(
 
     for (const v of g.vests) {
       if (v.status === 'forfeited' || !v.vestDate.startsWith(yearPrefix)) continue;
+      if (g.status === 'forfeited' && v.status !== 'vested') continue;
       const gross = v.grossValue ?? 0;
       const raw = rawVests.get(v.id)!;
       const incomeTaxWithheld = incomeTaxWithholdingForVest(raw, v.price, v.grossValue, fedRate, stateRate);
@@ -1071,7 +1074,8 @@ export async function getRsuVestEventsForWashSale(
   const out: { ticker: string; date: string; kind: 'rsu_past' | 'rsu_upcoming' }[] = [];
   for (const r of rows) {
     const ticker = normalizeTicker(r.ticker);
-    if (!ticker || r.grantStatus === 'forfeited' || r.vestStatus === 'forfeited') continue;
+    if (!ticker || r.vestStatus === 'forfeited') continue;
+    if (r.grantStatus === 'forfeited' && r.vestStatus !== 'vested') continue;
     out.push({
       ticker,
       date: r.vestDate,

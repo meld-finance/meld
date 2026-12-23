@@ -63,6 +63,7 @@ export function estimateGrossFromTakeHome({
   stateFlatRate,
   dependents,
   pretax401k,
+  pretaxBenefits = 0,
   hsa,
   afterTaxPayroll = 0,
 }: {
@@ -73,6 +74,7 @@ export function estimateGrossFromTakeHome({
   stateFlatRate: number | null;
   dependents: number;
   pretax401k: number;
+  pretaxBenefits?: number;
   hsa: number;
   afterTaxPayroll?: number;
 }): number {
@@ -80,11 +82,11 @@ export function estimateGrossFromTakeHome({
   const fed = federalTables(year);
   const status = tableStatus(filingStatus);
   const netFromGross = (g: number) => {
-    const taxableWages = Math.max(0, g - pretax401k);
+    const taxableWages = Math.max(0, g - pretax401k - pretaxBenefits);
     const fedAgi = Math.max(0, taxableWages - hsa);
     const fedTaxable = Math.max(0, fedAgi - fed.standardDeduction[status]);
     const fedTax = bracketTax(fed.brackets[status], fedTaxable);
-    const fica = calculateEmployeeFica(fed, status, g);
+    const fica = calculateEmployeeFica(fed, status, Math.max(0, g - pretaxBenefits));
     const stTax =
       computeStateTax({
         year,
@@ -96,9 +98,9 @@ export function estimateGrossFromTakeHome({
         itemizedNonSalt: 0,
         dependents,
       })?.total ?? 0;
-    return g - pretax401k - hsa - afterTaxPayroll - fedTax - stTax - fica;
+    return g - pretax401k - pretaxBenefits - hsa - afterTaxPayroll - fedTax - stTax - fica;
   };
-  let lo = annualTakeHome + pretax401k + hsa + afterTaxPayroll;
+  let lo = annualTakeHome + pretax401k + pretaxBenefits + hsa + afterTaxPayroll;
   let hi = Math.max(lo * 2, 100_000);
   while (netFromGross(hi) < annualTakeHome && hi < 50_000_000) hi *= 2;
   for (let i = 0; i < 40; i++) {

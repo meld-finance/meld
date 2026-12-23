@@ -536,4 +536,100 @@ describe.skipIf(!testDatabaseUrl)('equity grants, vested guard & tax integration
     expect(plan.income?.rsuVesting).toBe(26_500);
     expect(grant.id).toBeTruthy();
   });
+
+  it('preserves already-vested tranches in Equity YTD, Tax, and wash-sale checks when a grant is marked forfeited', async () => {
+    await ctx.db.insert(userProfile).values({
+      id: 1,
+      filingStatus: 'single',
+      state: 'CA',
+      annualGrossIncome: 100_000,
+      birthYear: 1988,
+    });
+    const [brokerage] = await ctx.db
+      .insert(accounts)
+      .values({ source: 'manual', name: 'Brokerage', type: 'investment', subtype: 'brokerage', currentBalance: 18_000 })
+      .returning({ id: accounts.id });
+    const [zeroBasis, lossLot, neverVested] = await ctx.db
+      .insert(securities)
+      .values([
+        { tickerSymbol: 'OLD', name: 'Former Employer Zero Basis', type: 'equity' },
+        { tickerSymbol: 'OLD', name: 'Former Employer Loss Lot', type: 'equity' },
+        { tickerSymbol: 'NONE', name: 'Never Vested Co', type: 'equity' },
+      ])
+      .returning({ id: securities.id });
+    await ctx.db.insert(holdings).values([
+      { accountId: brokerage!.id, securityId: zeroBasis!.id, quantity: 100, institutionValue: 10_000, costBasis: 0 },
+      { accountId: brokerage!.id, securityId: lossLot!.id, quantity: 100, institutionValue: 8_000, costBasis: 12_000 },
+      { accountId: brokerage!.id, securityId: neverVested!.id, quantity: 10, institutionValue: 1_000, costBasis: 0 },
+    ]);
+
+    await createGrant(
+      ctx.db,
+      {
+        kind: 'rsu',
+        employer: 'Former Co',
+        name: '2025 RSU',
+        ticker: 'OLD',
+        manualPrice: 100,
+        priceAsOf: TODAY,
+        grantDate: '2025-01-01',
+        grantNumberMask: null,
+        totalShares: 1000,
+        linkedAccountId: brokerage!.id,
+        withholdingMethod: 'sell_to_cover',
+        federalWithholdingRate: 22,
+        stateWithholdingRate: 10.23,
+        status: 'forfeited',
+        documentId: null,
+        notes: null,
+        vests: [
+          { vestDate: '2026-06-15', shares: 500, status: 'vested', vestPrice: 100, sharesWithheld: null, taxWithheld: null },
+          { vestDate: '2026-07-15', shares: 500, status: 'scheduled', vestPrice: null, sharesWithheld: null, taxWithheld: null },
+        ],
+      },
+      async () => null,
+      TODAY,
+      { refresh: 'none' },
+    );
+
+    await createGrant(
+      ctx.db,
+      {
+        kind: 'rsu',
+        employer: 'Never Vested Co',
+        name: '2026 RSU',
+        ticker: 'NONE',
+        manualPrice: 50,
+        priceAsOf: TODAY,
+        grantDate: '2026-01-01',
+        grantNumberMask: null,
+        totalShares: 200,
+        linkedAccountId: brokerage!.id,
+        withholdingMethod: 'sell_to_cover',
+        federalWithholdingRate: 22,
+        stateWithholdingRate: 10.23,
+        status: 'forfeited',
+        documentId: null,
+        notes: null,
+        vests: [{ vestDate: '2026-06-20', shares: 200, status: 'scheduled', vestPrice: null, sharesWithheld: null, taxWithheld: null }],
+      },
+      async () => null,
+      TODAY,
+      { refresh: 'none' },
+    );
+
+    const summary = await getEquitySummary(ctx.db, async () => null, TODAY, { refresh: 'none' });
+    expect(summary.totalUnvestedGross).toBe(0);
+    expect(summary.nextVest).toBeNull();
+    expect(summary.ytdVestedGross).toBe(50_000);
+    expect(summary.remainingThisYearGross).toBe(0);
+
+    await saveTaxSettings(ctx.db, 2026, { ...EMPTY_TAX_SETTINGS, additionalRsuIncome: 15_000 });
+    const plan = await getTaxPlan(ctx.db, 2026, TODAY);
+    expect(plan.detected.rsuVestedYtd).toBe(50_000);
+    expect(plan.detected.rsuScheduledRemaining).toBe(0);
+    expect(plan.income?.rsuVesting).toBe(65_000);
+    expect(plan.detected.rsuZeroBasisTickers).toEqual(['OLD']);
+    expect(plan.harvest[0]).toMatchObject({ ticker: 'OLD', recentVest: '2026-06-15', upcomingVest: null });
+  });
 });
