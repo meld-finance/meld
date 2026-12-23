@@ -552,4 +552,86 @@ describe.skipIf(!testDatabaseUrl)('tax plan (Postgres)', () => {
 
     await expect(deleteRealizedGainsImport(ctx.db, '00000000-0000-0000-0000-000000000000')).rejects.toThrow(/Import not found/);
   });
+
+  it('supports independent per-partner overrides, additional RSUs, pre-tax benefits, and full-year withholding mode', async () => {
+    await ctx.db
+      .update(userProfile)
+      .set({
+        filingStatus: 'married_joint',
+        state: 'CA',
+        annualGrossIncome: 250_000,
+        annualSelfEmploymentIncome: 10_000,
+        partner: { name: 'Jordan', birthYear: 1989, annualGrossIncome: 150_000, annualSelfEmploymentIncome: 5_000 },
+      });
+
+    await saveTaxSettings(ctx.db, 2026, {
+      ...EMPTY_TAX_SETTINGS,
+      yourWagesOverride: 63_251,
+      additionalRsuIncome: 59_797,
+      pretax401k: 9_471,
+      pretaxBenefits: 1_326,
+      federalWithheld: 22_239,
+      stateWithheld: 10_623,
+      withholdingMode: 'ytd_pace',
+    });
+
+    const ytdPlan = await getTaxPlan(ctx.db, 2026, TODAY);
+    expect(ytdPlan.incomeSources).toMatchObject({
+      wages: 'override',
+      includePartner: true,
+      hasPartner: true,
+      partnerName: 'Jordan',
+      yourProfileWages: 250_000,
+      partnerProfileWages: 150_000,
+      resolvedWagesGross: 213_251,
+    });
+    expect(ytdPlan.income?.wages).toBe(213_251 - 9_471 - 1_326);
+    expect(ytdPlan.income?.rsuVesting).toBe(59_797);
+    expect(ytdPlan.income?.pretaxBenefits).toBe(1_326);
+    expect(ytdPlan.calcInputs?.pretaxBenefits).toBe(1_326);
+    expect(ytdPlan.detected.rsuWithholdingGap).toBe(0);
+    expect(ytdPlan.suggestions.map((s) => s.id)).not.toContain('rsu-withholding-gap');
+
+    await saveTaxSettings(ctx.db, 2026, {
+      ...EMPTY_TAX_SETTINGS,
+      yourWagesOverride: 63_251,
+      additionalRsuIncome: 59_797,
+      pretax401k: 9_471,
+      pretaxBenefits: 1_326,
+      federalWithheld: 22_239,
+      stateWithheld: 10_623,
+      withholdingMode: 'full_year',
+    });
+    const fullYearPlan = await getTaxPlan(ctx.db, 2026, TODAY);
+    expect(fullYearPlan.balanceDue!).toBeCloseTo(fullYearPlan.totalTax! - (22_239 + 10_623), 1);
+    expect(fullYearPlan.balanceDue!).toBeGreaterThan(ytdPlan.balanceDue! + 30_000);
+    expect(fullYearPlan.notes.some((n) => n.includes('full-year total'))).toBe(true);
+
+    await saveTaxSettings(ctx.db, 2026, {
+      ...EMPTY_TAX_SETTINGS,
+      yourWagesOverride: 0,
+      partnerSelfEmploymentIncome: 20_000,
+      pretax401k: 0,
+    });
+    const sabbatical = await getTaxPlan(ctx.db, 2026, TODAY);
+    expect(sabbatical.income?.wages).toBe(150_000);
+    expect(sabbatical.income?.selfEmployment).toBe(30_000);
+
+    await ctx.db.update(userProfile).set({ filingStatus: 'married_separate' });
+    const separate = await getTaxPlan(ctx.db, 2026, TODAY);
+    expect(separate.incomeSources.includePartner).toBe(false);
+    expect(separate.incomeSources.hasPartner).toBe(true);
+    expect(separate.income?.wages).toBe(0);
+    expect(separate.income?.selfEmployment).toBe(10_000);
+
+    await ctx.db.update(userProfile).set({ filingStatus: 'married_joint' });
+    await saveTaxSettings(ctx.db, 2026, {
+      ...EMPTY_TAX_SETTINGS,
+      wagesOverride: 300_000,
+      pretax401k: 0,
+    });
+    const legacy = await getTaxPlan(ctx.db, 2026, TODAY);
+    expect(legacy.income?.wages).toBe(300_000);
+    expect(legacy.incomeSources.resolvedWagesGross).toBe(300_000);
+  });
 });

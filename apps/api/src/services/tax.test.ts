@@ -67,10 +67,39 @@ describe('estimateTax', () => {
     expect(e.state).toBeNull();
   });
 
-  it('takes pre-tax 401(k) and HSA money off wages', () => {
-    const e = estimateTax(inputs({ filingStatus: 'married_joint', wagesGross: 200_000, pretax401k: 20_000, hsa: 5_000 }));
-    expect(e.income.wages).toBe(180_000);
-    expect(e.federal.agi).toBe(175_000);
+  it('takes pre-tax 401(k), Section 125 pre-tax benefits, and HSA money off wages and Medicare wages', () => {
+    const e = estimateTax(inputs({ filingStatus: 'married_joint', wagesGross: 200_000, pretax401k: 20_000, pretaxBenefits: 6_000, hsa: 5_000 }));
+    expect(e.income.wages).toBe(174_000);
+    expect(e.income.pretaxBenefits).toBe(6_000);
+    expect(e.federal.agi).toBe(169_000);
+
+    // Additional Medicare Tax (0.9% over $200k single): 401(k) stays subject to Medicare tax, Section 125 benefits do not.
+    const with401kOnly = estimateTax(inputs({ filingStatus: 'single', wagesGross: 220_000, pretax401k: 20_000 }));
+    expect(with401kOnly.federal.additionalMedicareTax).toBe(180);
+    const withBenefits = estimateTax(inputs({ filingStatus: 'single', wagesGross: 220_000, pretax401k: 10_000, pretaxBenefits: 10_000 }));
+    expect(withBenefits.federal.additionalMedicareTax).toBe(90);
+  });
+
+  it('recovers gross W-2 pay from take-home when Section 125 pre-tax benefits are included', () => {
+    const wagesGross = 180_000;
+    const pretax401k = 20_000;
+    const pretaxBenefits = 5_000;
+    const est = estimateTax(inputs({ year: 2026, filingStatus: 'single', state: 'CA', wagesGross, pretax401k, pretaxBenefits }));
+    const ficaWages = wagesGross - pretaxBenefits;
+    const fica = 0.062 * Math.min(ficaWages, 184_500) + 0.0145 * ficaWages + est.federal.additionalMedicareTax;
+    const takeHome = wagesGross - pretax401k - pretaxBenefits - est.total - fica;
+    const recovered = estimateGrossFromTakeHome({
+      annualTakeHome: takeHome,
+      year: 2026,
+      filingStatus: 'single',
+      state: 'CA',
+      stateFlatRate: null,
+      dependents: 0,
+      pretax401k,
+      pretaxBenefits,
+      hsa: 0,
+    });
+    expect(Math.abs(recovered - wagesGross)).toBeLessThanOrEqual(200);
   });
 
   it('stacks long-term gains on ordinary income at 0% then 15%', () => {

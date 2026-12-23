@@ -8,23 +8,25 @@ import {
   type TaxPlan,
   type TaxSettings,
   type TaxSuggestion,
+  type WithholdingMode,
 } from '@meld/shared';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Pressable, StyleSheet, TextInput, useWindowDimensions, View, type TextInputProps } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Segmented } from '@/components/cashflow/segmented';
 import { Chip } from '@/components/chip';
-import { Field, Input, Row } from '@/components/form-fields';
+import { Field, Row } from '@/components/form-fields';
 import { Icon } from '@/components/icon';
-import { WithTip } from '@/components/info-tip';
+import { WithTip, type Tip } from '@/components/info-tip';
 import { InsightCallout, StatTile, TabHeading, TileRow } from '@/components/investments/common';
 import { TaxBracketExplorer } from '@/components/plan/tax-brackets';
 import { RealizedGainsImportModal } from '@/components/plan/realized-gains-import-modal';
 import { BROKER_LABELS, RealizedSalesCard } from '@/components/plan/realized-sales-card';
 import { checklistMeta, HarvestHoldingsList, partitionHarvestCandidates, showsChecklist, TaxChecklist } from '@/components/plan/tax-checklist';
+import { buildTaxInputTips } from '@/components/plan/tax-tips';
 import { useScreenScroll } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
@@ -219,7 +221,14 @@ function TaxPlanView({
                     variant="secondary"
                     size="small"
                     loading={save.isPending}
-                    onPress={() => save.mutate({ ...plan.settings, selfEmploymentIncome: contractorProjected })}
+                    onPress={() =>
+                      save.mutate({
+                        ...plan.settings,
+                        selfEmploymentIncome: contractorProjected,
+                        yourSelfEmploymentIncome: null,
+                        partnerSelfEmploymentIncome: null,
+                      })
+                    }
                   />
                 )}
               </View>
@@ -230,7 +239,7 @@ function TaxPlanView({
             <RealizedSalesCard plan={plan} onUploadCsv={() => setImportOpen(true)} />
           )}
           <TaxInputs
-            key={JSON.stringify(plan.settings)}
+            key={`${plan.incomeSources.includePartner}:${plan.incomeSources.hasPartner}:${JSON.stringify(plan.settings)}`}
             plan={plan}
             open={inputsOpen}
             onToggle={() => setInputsOpen((o) => !o)}
@@ -272,7 +281,13 @@ function TaxPlanView({
                       ? 'positive'
                       : undefined
               }
-              caption={plan.balanceDue === null ? 'Tap to enter withholding' : 'After withholding at this pace'}
+              caption={
+                plan.balanceDue === null
+                  ? 'Tap to enter withholding'
+                  : plan.settings.withholdingMode === 'full_year' || plan.elapsed >= 1
+                    ? 'After entered withholding & estimates'
+                    : 'After withholding at this pace'
+              }
               onPress={plan.balanceDue === null ? () => openSubView('inputs', true) : undefined}
             />
           </TileRow>
@@ -432,7 +447,7 @@ function TaxPlanView({
 
           {view === 'inputs' && (
             <TaxInputs
-              key={JSON.stringify(plan.settings)}
+              key={`${plan.incomeSources.includePartner}:${plan.incomeSources.hasPartner}:${JSON.stringify(plan.settings)}`}
               plan={plan}
               open={true}
               standalone
@@ -631,11 +646,9 @@ function IncomeCard({
   const projected = plan.elapsed < 1;
   const contractorProjected = Math.round(d.projectedContractorDeposits);
   const enteredGross =
-    plan.incomeSources.wages === 'override'
-      ? (plan.settings.wagesOverride ?? 0)
-      : plan.incomeSources.wages === 'profile'
-        ? (plan.incomeSources.profileWages ?? 0)
-        : 0;
+    plan.incomeSources.wages === 'override' || plan.incomeSources.wages === 'profile'
+      ? plan.incomeSources.resolvedWagesGross
+      : 0;
   const showContractorStrip = d.contractorDeposits > 0 && income.selfEmployment === 0;
   const showPaycheckMismatchStrip =
     d.paychecks > 0 &&
@@ -643,16 +656,45 @@ function IncomeCard({
     enteredGross < d.projectedPaychecks &&
     d.estimatedGrossWages > 0;
 
-  const k401Note = income.pretax401k > 0 ? `, less ${formatWholeCurrency(income.pretax401k)} pre-tax 401(k)` : '';
+  const deductionParts = [
+    income.pretax401k > 0 ? `${formatWholeCurrency(income.pretax401k)} pre-tax 401(k)` : null,
+    income.pretaxBenefits > 0 ? `${formatWholeCurrency(income.pretaxBenefits)} pre-tax benefits` : null,
+  ].filter(Boolean);
+  const pretaxNote = deductionParts.length > 0 ? `, less ${deductionParts.join(' & ')}` : '';
+  const partnerLabel = plan.incomeSources.partnerName ?? 'Partner';
+  const hasYouWagesOverride = plan.incomeSources.includePartner && plan.settings.yourWagesOverride !== null;
+  const hasPartnerWagesOverride = plan.incomeSources.includePartner && plan.settings.partnerWagesOverride !== null;
+  const wagesOverridePrefix =
+    hasYouWagesOverride && !hasPartnerWagesOverride && plan.incomeSources.partnerProfileWages !== null
+      ? `${plan.year} override + ${partnerLabel} baseline`
+      : !hasYouWagesOverride && hasPartnerWagesOverride && plan.incomeSources.yourProfileWages !== null
+        ? `Your baseline + ${partnerLabel} ${plan.year} override`
+        : `${plan.year} override`;
   const wagesNote =
     plan.incomeSources.wages === 'estimated'
-      ? `Auto-estimated (~${formatWholeCurrency(d.estimatedGrossWages)} gross from ${formatWholeCurrency(d.paychecks)} net paychecks${k401Note})`
+      ? `Auto-estimated (~${formatWholeCurrency(d.estimatedGrossWages)} gross from ${formatWholeCurrency(d.paychecks)} net paychecks${pretaxNote})`
       : plan.incomeSources.wages === 'override'
-        ? `${plan.year} override (${formatWholeCurrency(plan.settings.wagesOverride ?? 0)} gross${k401Note})`
+        ? `${wagesOverridePrefix} (${formatWholeCurrency(plan.incomeSources.resolvedWagesGross)} gross${pretaxNote})`
         : plan.incomeSources.wages === 'profile'
-          ? `From Income baseline (${formatWholeCurrency(plan.incomeSources.profileWages ?? 0)} gross${k401Note})`
+          ? `From Income baseline (${formatWholeCurrency(plan.incomeSources.profileWages ?? 0)} gross${pretaxNote})`
           : undefined;
   const showWagesRow = income.wages !== 0 || d.paychecks > 0 || plan.incomeSources.wages !== 'none';
+  const equityRsuTotal = d.rsuVestedYtd + d.rsuScheduledRemaining;
+  const additionalRsu = plan.settings.additionalRsuIncome ?? 0;
+  const rsuNote =
+    equityRsuTotal > 0 && additionalRsu > 0
+      ? `${formatWholeCurrency(equityRsuTotal)} from Equity + ${formatWholeCurrency(additionalRsu)} other vested RSUs`
+      : additionalRsu > 0
+        ? `From ${plan.year} tax inputs (not tracked in Equity)`
+        : `${formatWholeCurrency(d.rsuVestedYtd)} vested so far, ${formatWholeCurrency(d.rsuScheduledRemaining)} scheduled · from Equity`;
+  const hasYouSeOverride = plan.incomeSources.includePartner && plan.settings.yourSelfEmploymentIncome !== null;
+  const hasPartnerSeOverride = plan.incomeSources.includePartner && plan.settings.partnerSelfEmploymentIncome !== null;
+  const seOverrideNote =
+    hasYouSeOverride && !hasPartnerSeOverride && plan.incomeSources.partnerProfileSelfEmployment !== null
+      ? `${plan.year} override + ${partnerLabel} baseline`
+      : !hasYouSeOverride && hasPartnerSeOverride && plan.incomeSources.yourProfileSelfEmployment !== null
+        ? `Your baseline + ${partnerLabel} ${plan.year} override`
+        : `${plan.year} override`;
   const lossLimit = plan.filingStatus === 'married_separate' ? 1_500 : 3_000;
   const stCarryIn = plan.settings.capitalLossCarryforward?.shortTerm ?? 0;
   const ltCarryIn = plan.settings.capitalLossCarryforward?.longTerm ?? 0;
@@ -770,15 +812,11 @@ function IncomeCard({
   type IncomeRow = [string, number, string?, boolean?];
   const ordinaryRows: IncomeRow[] = [
     ['Wages', income.wages, wagesNote, showWagesRow],
-    [
-      'RSU vesting',
-      income.rsuVesting,
-      `${formatWholeCurrency(d.rsuVestedYtd)} vested so far, ${formatWholeCurrency(d.rsuScheduledRemaining)} scheduled · from Equity`,
-    ],
+    ['RSU vesting', income.rsuVesting, rsuNote],
     [
       'Self-employment',
       income.selfEmployment,
-      plan.incomeSources.selfEmployment === 'override' ? `${plan.year} override` : 'From Income baseline',
+      plan.incomeSources.selfEmployment === 'override' ? seOverrideNote : 'From Income baseline',
     ],
     ['Interest', income.interest, `${formatWholeCurrency(d.interest)} so far`],
     ['Ordinary dividends', income.ordinaryDividends, `${formatWholeCurrency(d.ordinaryDividends)} so far`],
@@ -903,7 +941,14 @@ function IncomeCard({
               variant="secondary"
               size="small"
               loading={save.isPending}
-              onPress={() => save.mutate({ ...plan.settings, selfEmploymentIncome: contractorProjected })}
+              onPress={() =>
+                save.mutate({
+                  ...plan.settings,
+                  selfEmploymentIncome: contractorProjected,
+                  yourSelfEmploymentIncome: null,
+                  partnerSelfEmploymentIncome: null,
+                })
+              }
             />
           </View>
         </View>
@@ -925,6 +970,8 @@ function IncomeCard({
                 save.mutate({
                   ...plan.settings,
                   wagesOverride: plan.incomeSources.profileWages === null ? null : Math.round(d.estimatedGrossWages),
+                  yourWagesOverride: null,
+                  partnerWagesOverride: null,
                 })
               }
             />
@@ -1046,25 +1093,130 @@ function HarvestCard({ plan }: { plan: TaxPlan }) {
 
 // --- Inputs ------------------------------------------------------------------------
 
-type MoneyField = Exclude<keyof TaxSettings, 'hsaCoverage' | 'coveredByWorkplacePlan' | 'realizedGainsOverride' | 'capitalLossCarryforward'>;
+type MoneyField =
+  | 'yourWages'
+  | 'partnerWages'
+  | 'yourSelfEmployment'
+  | 'partnerSelfEmployment'
+  | 'additionalRsuIncome'
+  | 'otherIncome'
+  | 'pretax401k'
+  | 'pretaxBenefits'
+  | 'hsaContributions'
+  | 'federalWithheld'
+  | 'stateWithheld'
+  | 'federalEstimatedPayments'
+  | 'stateEstimatedPayments'
+  | 'propertyTax'
+  | 'otherItemized'
+  | 'stateFlatRate';
 
-const MONEY_FIELDS: { key: MoneyField; label: string; group: 'earned' | 'pretax' | 'paid' | 'deductions' }[] = [
-  { key: 'wagesOverride', label: 'W-2 cash pay (gross)', group: 'earned' },
-  { key: 'selfEmploymentIncome', label: 'Self-employment profit', group: 'earned' },
-  { key: 'otherIncome', label: 'Other taxable income', group: 'earned' },
-  { key: 'pretax401k', label: 'Pre-tax 401(k), full year', group: 'pretax' },
-  { key: 'hsaContributions', label: 'HSA contributions, full year', group: 'pretax' },
-  { key: 'federalWithheld', label: 'Federal withheld so far', group: 'paid' },
-  { key: 'stateWithheld', label: 'State withheld so far', group: 'paid' },
-  { key: 'federalEstimatedPayments', label: 'Federal estimated payments', group: 'paid' },
-  { key: 'stateEstimatedPayments', label: 'State estimated payments', group: 'paid' },
-  { key: 'propertyTax', label: 'Property tax', group: 'deductions' },
-  { key: 'otherItemized', label: 'Mortgage interest, charity, other itemized', group: 'deductions' },
-  { key: 'stateFlatRate', label: 'Custom state & local rate (%)', group: 'deductions' },
+const ALL_MONEY_FIELDS: MoneyField[] = [
+  'yourWages',
+  'partnerWages',
+  'yourSelfEmployment',
+  'partnerSelfEmployment',
+  'additionalRsuIncome',
+  'otherIncome',
+  'pretax401k',
+  'pretaxBenefits',
+  'hsaContributions',
+  'federalWithheld',
+  'stateWithheld',
+  'federalEstimatedPayments',
+  'stateEstimatedPayments',
+  'propertyTax',
+  'otherItemized',
+  'stateFlatRate',
+];
+
+const WITHHOLDING_OPTIONS: { value: WithholdingMode; label: string }[] = [
+  { value: 'ytd_pace', label: 'YTD pace' },
+  { value: 'full_year', label: 'Full-year / final' },
 ];
 
 const str = (v: number | null) => (v === null ? '' : String(v));
 const num = (s: string) => (s.trim() ? Number(s.replace(/[$,%\s]/g, '').replace('−', '-')) : null);
+
+function TaxInput({ invalid, style, onFocus, onBlur, ...props }: TextInputProps & { invalid?: boolean }) {
+  const theme = useTheme();
+  const [focused, setFocused] = useState(false);
+  return (
+    <TextInput
+      placeholderTextColor={theme.textSecondary}
+      onFocus={(e) => {
+        setFocused(true);
+        onFocus?.(e);
+      }}
+      onBlur={(e) => {
+        setFocused(false);
+        onBlur?.(e);
+      }}
+      style={[
+        styles.taxInput,
+        {
+          color: theme.text,
+          backgroundColor: theme.background,
+          borderColor: invalid ? theme.negative : focused ? theme.tint : theme.border,
+        },
+        style,
+      ]}
+      {...props}
+    />
+  );
+}
+
+function initialTextFor(initial: TaxSettings, includePartner: boolean): Record<MoneyField, string> {
+  return {
+    yourWages: str(includePartner ? initial.yourWagesOverride : (initial.yourWagesOverride ?? initial.wagesOverride)),
+    partnerWages: str(initial.partnerWagesOverride),
+    yourSelfEmployment: str(
+      includePartner ? initial.yourSelfEmploymentIncome : (initial.yourSelfEmploymentIncome ?? initial.selfEmploymentIncome),
+    ),
+    partnerSelfEmployment: str(initial.partnerSelfEmploymentIncome),
+    additionalRsuIncome: str(initial.additionalRsuIncome),
+    otherIncome: str(initial.otherIncome),
+    pretax401k: str(initial.pretax401k),
+    pretaxBenefits: str(initial.pretaxBenefits),
+    hsaContributions: str(initial.hsaContributions),
+    federalWithheld: str(initial.federalWithheld),
+    stateWithheld: str(initial.stateWithheld),
+    federalEstimatedPayments: str(initial.federalEstimatedPayments),
+    stateEstimatedPayments: str(initial.stateEstimatedPayments),
+    propertyTax: str(initial.propertyTax),
+    otherItemized: str(initial.otherItemized),
+    stateFlatRate: str(initial.stateFlatRate),
+  };
+}
+
+function personIncomeStatus({
+  draftWages,
+  profileWages,
+  draftSe,
+  profileSe,
+  invalid,
+}: {
+  draftWages: number | null;
+  profileWages: number | null;
+  draftSe: number | null;
+  profileSe: number | null;
+  invalid: boolean;
+}): { label: string; overridden: boolean } | null {
+  if (invalid) return null;
+  const wagesOverridden = draftWages !== null;
+  const seOverridden = draftSe !== null;
+  const effectiveWages = wagesOverridden ? draftWages : profileWages;
+  const effectiveSe = seOverridden ? draftSe : profileSe;
+  const parts: string[] = [];
+  if (effectiveWages !== null) {
+    parts.push(`${formatWholeCurrency(effectiveWages)} W-2${wagesOverridden ? ' override' : ' baseline'}`);
+  }
+  if (effectiveSe !== null && (seOverridden || effectiveSe > 0)) {
+    parts.push(`${formatWholeCurrency(effectiveSe)} SE${seOverridden ? ' override' : ' baseline'}`);
+  }
+  if (!parts.length) return { label: 'No baseline set', overridden: false };
+  return { label: parts.join(' · '), overridden: wagesOverridden || seOverridden };
+}
 
 function TaxInputs({
   plan,
@@ -1085,22 +1237,31 @@ function TaxInputs({
 }) {
   const theme = useTheme();
   const initial = plan.settings;
+  const src = plan.incomeSources;
+  const includePartner = src.includePartner;
+  const hasPartner = src.hasPartner;
+  const partnerLabel = src.partnerName ?? 'Partner';
+  const tips = buildTaxInputTips(plan.year, includePartner ? partnerLabel : null);
   const save = useSaveTaxSettings(plan.year);
   const deleteImport = useDeleteRealizedGainsImport();
-  const [text, setText] = useState(() => Object.fromEntries(MONEY_FIELDS.map((f) => [f.key, str(initial[f.key])])) as Record<MoneyField, string>);
+
+  const [text, setText] = useState<Record<MoneyField, string>>(() => initialTextFor(initial, includePartner));
+  const [clearLegacyWages, setClearLegacyWages] = useState(false);
+  const [clearLegacySe, setClearLegacySe] = useState(false);
   const [hsaCoverage, setHsaCoverage] = useState(initial.hsaCoverage);
   const [covered, setCovered] = useState(initial.coveredByWorkplacePlan);
+  const [withholdingMode, setWithholdingMode] = useState<WithholdingMode>(initial.withholdingMode);
   const [shortTerm, setShortTerm] = useState(str(initial.realizedGainsOverride?.shortTerm ?? null));
   const [longTerm, setLongTerm] = useState(str(initial.realizedGainsOverride?.longTerm ?? null));
   const [carrySt, setCarrySt] = useState(str(initial.capitalLossCarryforward?.shortTerm ?? null));
   const [carryLt, setCarryLt] = useState(str(initial.capitalLossCarryforward?.longTerm ?? null));
   const [savingAction, setSavingAction] = useState<'submit' | 'detectedWages' | 'clearGains' | null>(null);
 
-  const values = Object.fromEntries(MONEY_FIELDS.map((f) => [f.key, num(text[f.key])])) as Record<MoneyField, number | null>;
+  const values = Object.fromEntries(ALL_MONEY_FIELDS.map((k) => [k, num(text[k])])) as Record<MoneyField, number | null>;
   const invalid = Object.fromEntries(
-    MONEY_FIELDS.map((f) => {
-      const v = values[f.key];
-      return [f.key, v !== null && !(Number.isFinite(v) && v >= 0 && (f.key !== 'stateFlatRate' || v <= 20))];
+    ALL_MONEY_FIELDS.map((k) => {
+      const v = values[k];
+      return [k, v !== null && !(Number.isFinite(v) && v >= 0 && (k !== 'stateFlatRate' || v <= 20))];
     }),
   ) as Record<MoneyField, boolean>;
   const gains = { shortTerm: num(shortTerm), longTerm: num(longTerm) };
@@ -1115,30 +1276,83 @@ function TaxInputs({
   const estimatedAccountsLabel =
     estimatedByAccount.length === 1 ? estimatedByAccount[0]!.label : formatRealizedAccountsSummary(estimatedByAccount);
   const contractorProjected = Math.round(d.projectedContractorDeposits);
+  const equityRsuTotal = d.rsuVestedYtd + d.rsuScheduledRemaining;
+
+  const showLegacyWagesNotice =
+    includePartner &&
+    !clearLegacyWages &&
+    initial.wagesOverride !== null &&
+    values.yourWages === null &&
+    values.partnerWages === null;
+  const showLegacySeNotice =
+    includePartner &&
+    !clearLegacySe &&
+    initial.selfEmploymentIncome !== null &&
+    values.yourSelfEmployment === null &&
+    values.partnerSelfEmployment === null;
+
   const wagesDetected = getDetectedWagesInputState({
     estimatedGrossWages: d.estimatedGrossWages,
     paychecks: d.paychecks,
     projectedPaychecks: d.projectedPaychecks,
-    profileWages: plan.incomeSources.profileWages,
-    savedWagesOverride: plan.settings.wagesOverride,
-    draftWagesOverride: values.wagesOverride,
-    draftInvalid: invalid.wagesOverride,
+    profileWages: src.profileWages,
+    savedWagesOverride: includePartner ? initial.wagesOverride : (initial.yourWagesOverride ?? initial.wagesOverride),
+    draftWagesOverride: includePartner ? null : values.yourWages,
+    draftInvalid: !includePartner && invalid.yourWages,
   });
   const paycheckPace =
     plan.elapsed < 1 ? `~${formatWholeCurrency(Math.round(d.projectedPaychecks))}/yr` : formatWholeCurrency(d.paychecks);
+
+  const partnerDraftCombinedWages =
+    includePartner && !invalid.yourWages && !invalid.partnerWages && (values.yourWages !== null || values.partnerWages !== null)
+      ? (values.yourWages ?? src.yourProfileWages ?? 0) + (values.partnerWages ?? src.partnerProfileWages ?? 0)
+      : null;
+  const partnerDraftBelowPaychecks =
+    partnerDraftCombinedWages !== null && d.paychecks > 0 && partnerDraftCombinedWages < d.projectedPaychecks;
+
+  const youStatus = includePartner
+    ? personIncomeStatus({
+        draftWages: values.yourWages,
+        profileWages: src.yourProfileWages,
+        draftSe: values.yourSelfEmployment,
+        profileSe: src.yourProfileSelfEmployment,
+        invalid: invalid.yourWages || invalid.yourSelfEmployment,
+      })
+    : null;
+  const partnerStatus = includePartner
+    ? personIncomeStatus({
+        draftWages: values.partnerWages,
+        profileWages: src.partnerProfileWages,
+        draftSe: values.partnerSelfEmployment,
+        profileSe: src.partnerProfileSelfEmployment,
+        invalid: invalid.partnerWages || invalid.partnerSelfEmployment,
+      })
+    : null;
+
   const placeholders: Partial<Record<MoneyField, string>> = {
-    wagesOverride:
-      plan.incomeSources.profileWages !== null
-        ? `${formatWholeCurrency(plan.incomeSources.profileWages)} (from Income baseline)`
+    yourWages: includePartner
+      ? src.yourProfileWages !== null
+        ? `${formatWholeCurrency(src.yourProfileWages)} (baseline)`
+        : '$'
+      : src.profileWages !== null
+        ? `${formatWholeCurrency(src.profileWages)} (from Income baseline)`
         : d.estimatedGrossWages > 0
           ? `~${formatWholeCurrency(d.estimatedGrossWages)} (auto-estimated)`
           : '$',
-    selfEmploymentIncome:
-      plan.incomeSources.profileSelfEmployment !== null
-        ? `${formatWholeCurrency(plan.incomeSources.profileSelfEmployment)} (from Income baseline)`
+    partnerWages: src.partnerProfileWages !== null ? `${formatWholeCurrency(src.partnerProfileWages)} (baseline)` : '$',
+    yourSelfEmployment: includePartner
+      ? src.yourProfileSelfEmployment !== null
+        ? `${formatWholeCurrency(src.yourProfileSelfEmployment)} (baseline)`
+        : '$0'
+      : src.profileSelfEmployment !== null
+        ? `${formatWholeCurrency(src.profileSelfEmployment)} (from Income baseline)`
         : '$0',
+    partnerSelfEmployment:
+      src.partnerProfileSelfEmployment !== null ? `${formatWholeCurrency(src.partnerProfileSelfEmployment)} (baseline)` : '$0',
+    additionalRsuIncome: equityRsuTotal > 0 ? `$0 (Equity tracks ${formatWholeCurrency(equityRsuTotal)})` : '$0',
     otherIncome: 'IRA withdrawals, conversions, rent',
     pretax401k: plan.income ? `${formatWholeCurrency(plan.income.pretax401k)} (projected)` : undefined,
+    pretaxBenefits: 'Medical, dental, vision, FSA',
     hsaContributions: d.hsaContributions ? `${formatWholeCurrency(d.hsaContributions)} (so far)` : undefined,
     stateFlatRate:
       plan.state?.method === 'tables'
@@ -1148,11 +1362,72 @@ function TaxInputs({
           : '%',
   };
 
+  function setField(key: MoneyField, value: string) {
+    onSaved(false);
+    setText((all) => ({ ...all, [key]: value }));
+  }
+
   function buildSettings(nextValues: Record<MoneyField, number | null> = values): TaxSettings {
+    let wagesOverride: number | null;
+    let yourWagesOverride: number | null;
+    let partnerWagesOverride: number | null;
+    let selfEmploymentIncome: number | null;
+    let yourSelfEmploymentIncome: number | null;
+    let partnerSelfEmploymentIncome: number | null;
+
+    if (includePartner) {
+      yourWagesOverride = nextValues.yourWages;
+      partnerWagesOverride = nextValues.partnerWages;
+      const keepLegacyWages =
+        !clearLegacyWages && yourWagesOverride === null && partnerWagesOverride === null && initial.wagesOverride !== null;
+      wagesOverride = keepLegacyWages ? initial.wagesOverride : null;
+
+      yourSelfEmploymentIncome = nextValues.yourSelfEmployment;
+      partnerSelfEmploymentIncome = nextValues.partnerSelfEmployment;
+      const keepLegacySe =
+        !clearLegacySe &&
+        yourSelfEmploymentIncome === null &&
+        partnerSelfEmploymentIncome === null &&
+        initial.selfEmploymentIncome !== null;
+      selfEmploymentIncome = keepLegacySe ? initial.selfEmploymentIncome : null;
+    } else if (hasPartner) {
+      wagesOverride = null;
+      yourWagesOverride = nextValues.yourWages;
+      partnerWagesOverride = initial.partnerWagesOverride;
+      selfEmploymentIncome = null;
+      yourSelfEmploymentIncome = nextValues.yourSelfEmployment;
+      partnerSelfEmploymentIncome = initial.partnerSelfEmploymentIncome;
+    } else {
+      wagesOverride = nextValues.yourWages;
+      yourWagesOverride = null;
+      partnerWagesOverride = null;
+      selfEmploymentIncome = nextValues.yourSelfEmployment;
+      yourSelfEmploymentIncome = null;
+      partnerSelfEmploymentIncome = null;
+    }
+
     return {
-      ...nextValues,
+      wagesOverride,
+      yourWagesOverride,
+      partnerWagesOverride,
+      selfEmploymentIncome,
+      yourSelfEmploymentIncome,
+      partnerSelfEmploymentIncome,
+      additionalRsuIncome: nextValues.additionalRsuIncome,
+      otherIncome: nextValues.otherIncome,
+      pretax401k: nextValues.pretax401k,
+      pretaxBenefits: nextValues.pretaxBenefits,
+      hsaContributions: nextValues.hsaContributions,
       hsaCoverage,
       coveredByWorkplacePlan: covered,
+      federalWithheld: nextValues.federalWithheld,
+      stateWithheld: nextValues.stateWithheld,
+      withholdingMode,
+      federalEstimatedPayments: nextValues.federalEstimatedPayments,
+      stateEstimatedPayments: nextValues.stateEstimatedPayments,
+      propertyTax: nextValues.propertyTax,
+      otherItemized: nextValues.otherItemized,
+      stateFlatRate: nextValues.stateFlatRate,
       realizedGainsOverride:
         gains.shortTerm === null && gains.longTerm === null ? null : { shortTerm: gains.shortTerm ?? 0, longTerm: gains.longTerm ?? 0 },
       capitalLossCarryforward:
@@ -1162,16 +1437,32 @@ function TaxInputs({
     };
   }
 
+  const isDirty = !valid || JSON.stringify(buildSettings()) !== JSON.stringify(initial);
+
+  function resetDraft() {
+    onSaved(false);
+    setText(initialTextFor(initial, includePartner));
+    setClearLegacyWages(false);
+    setClearLegacySe(false);
+    setHsaCoverage(initial.hsaCoverage);
+    setCovered(initial.coveredByWorkplacePlan);
+    setWithholdingMode(initial.withholdingMode);
+    setShortTerm(str(initial.realizedGainsOverride?.shortTerm ?? null));
+    setLongTerm(str(initial.realizedGainsOverride?.longTerm ?? null));
+    setCarrySt(str(initial.capitalLossCarryforward?.shortTerm ?? null));
+    setCarryLt(str(initial.capitalLossCarryforward?.longTerm ?? null));
+  }
+
   function applyDetectedWages() {
-    if (wagesDetected.estimatedGross <= 0) return;
+    if (wagesDetected.estimatedGross <= 0 || includePartner) return;
     const nextWages = wagesDetected.overrideValue;
     const nextText = nextWages === null ? '' : String(nextWages);
     onSaved(false);
-    setText((all) => ({ ...all, wagesOverride: nextText }));
-    const otherMoneyInvalid = MONEY_FIELDS.some((f) => f.key !== 'wagesOverride' && invalid[f.key]);
+    setText((all) => ({ ...all, yourWages: nextText }));
+    const otherMoneyInvalid = ALL_MONEY_FIELDS.some((k) => k !== 'yourWages' && invalid[k]);
     if (!otherMoneyInvalid && !invalidGains && !invalidCarry) {
       setSavingAction('detectedWages');
-      save.mutate(buildSettings({ ...values, wagesOverride: nextWages }), {
+      save.mutate(buildSettings({ ...values, yourWages: nextWages }), {
         onSuccess: () => onSaved(true),
         onSettled: () => setSavingAction(null),
       });
@@ -1188,227 +1479,469 @@ function TaxInputs({
     });
   }
 
-  const fields = (group: 'earned' | 'pretax' | 'paid' | 'deductions') => (
-    <Row>
-      {MONEY_FIELDS.filter((f) => f.group === group).map((f) => (
-        <Field key={f.key} label={f.label} invalid={invalid[f.key]} flex>
-          <Input
-            value={text[f.key]}
-            onChangeText={(v) => {
-              onSaved(false);
-              setText((all) => ({ ...all, [f.key]: v }));
-            }}
-            placeholder={placeholders[f.key] ?? (f.key === 'stateFlatRate' ? '%' : '$')}
-            keyboardType="decimal-pad"
-            inputMode="decimal"
-          />
-          {f.key === 'wagesOverride' && wagesDetected.estimatedGross > 0 && (
-            <View style={styles.fieldMeta}>
-              {wagesDetected.belowDetectedPaychecks && (
-                <ThemedText type="small" themeColor="warning">
-                  {values.wagesOverride === 0
-                    ? `$0 sets W-2 wages to $0 — below detected net paychecks (${paycheckPace}).`
-                    : `Below detected net paychecks (${paycheckPace}).`}
-                </ThemedText>
-              )}
-              {wagesDetected.usingDetected ? (
-                <ThemedText type="small" themeColor="textSecondary">
-                  {wagesDetected.usingMode === 'auto'
-                    ? `Using auto-estimated gross (~${formatWholeCurrency(wagesDetected.estimatedGross)}) from paychecks.`
-                    : wagesDetected.usingMode === 'pinned' && plan.incomeSources.profileWages !== null
-                      ? `Using detected gross (~${formatWholeCurrency(wagesDetected.estimatedGross)}). Leave blank for Income baseline (${formatWholeCurrency(plan.incomeSources.profileWages)}).`
-                      : wagesDetected.usingMode === 'pinned'
-                        ? `Using detected gross (~${formatWholeCurrency(wagesDetected.estimatedGross)}). Leave blank to auto-update from paychecks.`
-                        : `Matches detected gross (~${formatWholeCurrency(wagesDetected.estimatedGross)}) from paychecks.`}
-                </ThemedText>
-              ) : (
-                <View style={styles.fieldActions}>
-                  <Button
-                    label={`Use detected gross (~${formatWholeCurrency(wagesDetected.estimatedGross)})`}
-                    variant="secondary"
-                    size="small"
-                    loading={save.isPending && savingAction === 'detectedWages'}
-                    onPress={applyDetectedWages}
-                    style={styles.fieldButton}
-                  />
-                </View>
-              )}
-            </View>
-          )}
-          {f.key === 'selfEmploymentIncome' && d.contractorDeposits > 0 && (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                onSaved(false);
-                setText((all) => ({ ...all, selfEmploymentIncome: String(contractorProjected) }));
-              }}>
-              <ThemedText type="small" themeColor="tint">
-                Fill detected ({formatWholeCurrency(contractorProjected)})
+  const renderMoneyField = (
+    key: MoneyField,
+    label: string,
+    opts?: { tip?: Tip; contractorFill?: boolean; detectedWages?: boolean; wide?: boolean },
+  ) => (
+    <View key={key} style={opts?.wide ? styles.wideFieldWrap : styles.fieldWrap}>
+      <Field label={label} invalid={invalid[key]} flex tip={opts?.tip}>
+        <TaxInput
+          value={text[key]}
+          onChangeText={(v) => setField(key, v)}
+          placeholder={placeholders[key] ?? (key === 'stateFlatRate' ? '%' : '$')}
+          invalid={invalid[key]}
+          keyboardType="decimal-pad"
+          inputMode="decimal"
+        />
+        {opts?.detectedWages && wagesDetected.estimatedGross > 0 && (
+          <View style={styles.fieldMeta}>
+            {wagesDetected.belowDetectedPaychecks && (
+              <ThemedText type="small" themeColor="warning">
+                {values.yourWages === 0
+                  ? `$0 sets W-2 wages to $0 — below detected net paychecks (${paycheckPace}).`
+                  : `Below detected net paychecks (${paycheckPace}).`}
               </ThemedText>
-            </Pressable>
-          )}
-        </Field>
-      ))}
-    </Row>
+            )}
+            {wagesDetected.usingDetected ? (
+              <ThemedText type="small" themeColor="textSecondary">
+                {wagesDetected.usingMode === 'auto'
+                  ? `Using auto-estimated gross (~${formatWholeCurrency(wagesDetected.estimatedGross)}) from paychecks.`
+                  : wagesDetected.usingMode === 'pinned' && src.profileWages !== null
+                    ? `Using detected gross (~${formatWholeCurrency(wagesDetected.estimatedGross)}). Leave blank for Income baseline (${formatWholeCurrency(src.profileWages)}).`
+                    : wagesDetected.usingMode === 'pinned'
+                      ? `Using detected gross (~${formatWholeCurrency(wagesDetected.estimatedGross)}). Leave blank to auto-update from paychecks.`
+                      : `Matches detected gross (~${formatWholeCurrency(wagesDetected.estimatedGross)}) from paychecks.`}
+              </ThemedText>
+            ) : (
+              <View style={styles.fieldActions}>
+                <Button
+                  label={`Use detected gross (~${formatWholeCurrency(wagesDetected.estimatedGross)})`}
+                  variant="secondary"
+                  size="small"
+                  loading={save.isPending && savingAction === 'detectedWages'}
+                  onPress={applyDetectedWages}
+                  style={styles.fieldButton}
+                />
+              </View>
+            )}
+          </View>
+        )}
+        {opts?.contractorFill && d.contractorDeposits > 0 && (
+          <Pressable accessibilityRole="button" onPress={() => setField(key, String(contractorProjected))}>
+            <ThemedText type="small" themeColor="tint">
+              Fill detected ({formatWholeCurrency(contractorProjected)})
+            </ThemedText>
+          </Pressable>
+        )}
+      </Field>
+    </View>
   );
 
+  const withholdingIsFullYear = withholdingMode === 'full_year' || plan.elapsed >= 1;
   const expanded = standalone || open;
 
   return (
     <Card
       title={`Tax inputs for ${plan.year}`}
-      subtitle="Overrides for this tax year and inputs Meld can’t see in your accounts. Leave blank to use your Profile or auto-detected figures."
+      subtitle="Per-year overrides and paystub details Meld can’t see in synced accounts. Leave any field blank to use your Income baseline or auto-detected figures."
       action={!standalone && onToggle ? <Button label={open ? 'Hide' : 'Edit'} variant="secondary" size="small" onPress={onToggle} /> : undefined}>
       {expanded && (
-        <>
-          <ThemedText type="smallBold">Income and pre-tax savings</ThemedText>
-          {fields('earned')}
-          {fields('pretax')}
-          <Row>
-            <Field label="HSA coverage" flex>
-              <View style={styles.chips}>
-                <Chip label="Self-only" selected={hsaCoverage === 'self'} onPress={() => setHsaCoverage(hsaCoverage === 'self' ? null : 'self')} />
-                <Chip label="Family" selected={hsaCoverage === 'family'} onPress={() => setHsaCoverage(hsaCoverage === 'family' ? null : 'family')} />
+        <View style={styles.inputsForm}>
+          <View style={styles.inputSection}>
+            <View style={styles.sectionTitleBlock}>
+              <ThemedText type="smallBold">Earned & other income</ThemedText>
+              {includePartner && (
+                <ThemedText type="small" themeColor="textSecondary">
+                  Override either partner for {plan.year} without changing the other’s Cash Flow → Income baseline.
+                </ThemedText>
+              )}
+            </View>
+            {includePartner ? (
+              <View style={styles.partnerGroups}>
+                {(showLegacyWagesNotice || showLegacySeNotice) && (
+                  <View style={[styles.depositStrip, { backgroundColor: theme.background, borderColor: theme.border }]}>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      Using a combined{' '}
+                      {[
+                        showLegacyWagesNotice ? `${formatWholeCurrency(initial.wagesOverride!)} W-2` : null,
+                        showLegacySeNotice ? `${formatWholeCurrency(initial.selfEmploymentIncome!)} self-employment` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' and ')}{' '}
+                      override. Enter individual amounts below to split it, or clear it to fall back to your Income baselines.
+                    </ThemedText>
+                    <View style={styles.buttons}>
+                      <Button
+                        label="Clear combined override"
+                        variant="secondary"
+                        size="small"
+                        onPress={() => {
+                          onSaved(false);
+                          if (showLegacyWagesNotice) setClearLegacyWages(true);
+                          if (showLegacySeNotice) setClearLegacySe(true);
+                        }}
+                      />
+                    </View>
+                  </View>
+                )}
+
+                <View style={styles.personGroup}>
+                  <View style={styles.personHeader}>
+                    <ThemedText type="smallBold">You</ThemedText>
+                    {youStatus && (
+                      <ThemedText
+                        type="small"
+                        themeColor={youStatus.overridden ? 'tint' : 'textSecondary'}
+                        style={styles.personStatus}>
+                        {youStatus.label}
+                      </ThemedText>
+                    )}
+                  </View>
+                  <Row>
+                    {renderMoneyField('yourWages', 'W-2 cash pay (gross)', { tip: tips.yourWages })}
+                    {renderMoneyField('yourSelfEmployment', 'Self-employment profit', {
+                      tip: tips.yourSelfEmployment,
+                      contractorFill: true,
+                    })}
+                  </Row>
+                </View>
+
+                <View style={[styles.personGroup, styles.personGroupSpaced, { borderTopColor: theme.border }]}>
+                  <View style={styles.personHeader}>
+                    <ThemedText type="smallBold">{partnerLabel}</ThemedText>
+                    {partnerStatus && (
+                      <ThemedText
+                        type="small"
+                        themeColor={partnerStatus.overridden ? 'tint' : 'textSecondary'}
+                        style={styles.personStatus}>
+                        {partnerStatus.label}
+                      </ThemedText>
+                    )}
+                  </View>
+                  <Row>
+                    {renderMoneyField('partnerWages', 'W-2 cash pay (gross)', { tip: tips.partnerWages })}
+                    {renderMoneyField('partnerSelfEmployment', 'Self-employment profit', { tip: tips.partnerSelfEmployment })}
+                  </Row>
+                </View>
+
+                {partnerDraftBelowPaychecks && (
+                  <ThemedText type="small" themeColor="warning">
+                    Combined W-2 gross ({formatWholeCurrency(partnerDraftCombinedWages!)}) is below detected net paychecks ({paycheckPace}).
+                  </ThemedText>
+                )}
+
+                <View style={[styles.personGroup, styles.personGroupSpaced, { borderTopColor: theme.border }]}>
+                  <ThemedText type="smallBold">Equity & other household income</ThemedText>
+                  <Row>
+                    {renderMoneyField('additionalRsuIncome', 'Other vested RSUs (not in Equity)', { tip: tips.additionalRsu })}
+                    {renderMoneyField('otherIncome', 'Other taxable income', { tip: tips.otherIncome })}
+                  </Row>
+                </View>
               </View>
-            </Field>
-            <Field label="Workplace retirement plan" flex>
-              <View style={styles.chips}>
-                <Chip label="Covered" selected={covered === true} onPress={() => setCovered(covered === true ? null : true)} />
-                <Chip label="Not covered" selected={covered === false} onPress={() => setCovered(covered === false ? null : false)} />
-              </View>
-            </Field>
-          </Row>
-          <ThemedText type="smallBold">Paid so far</ThemedText>
-          {fields('paid')}
-          <ThemedText type="smallBold">Deductions</ThemedText>
-          {fields('deductions')}
-          <WithTip
-            tip={{
-              title: 'Realized gains & losses',
-              body: 'Upload a YTD Realized Gain/Loss CSV from your broker (Fidelity, Schwab, Vanguard, E*TRADE) to verify individual sales while estimating any remaining ones—or enter your YTD net short-term (≤1 yr) and long-term (>1 yr) totals below to override everything.\n\nMeld’s fallback uses average cost because Plaid doesn’t provide individual tax lots.',
-            }}>
-            <ThemedText type="smallBold">Realized gains from your broker</ThemedText>
-          </WithTip>
-          <ThemedText type="small" themeColor="textSecondary">
-            {d.verifiedSales > 0
-              ? `Using ${plural(d.verifiedSales, 'CSV-verified sale')}${
-                  d.estimatedSales > 0
-                    ? ` and ${plural(d.estimatedSales, 'average-cost sale')}${estimatedAccountsLabel ? ` in ${estimatedAccountsLabel}` : ''}`
-                    : ''
-                } (${signed(d.realizedShortTerm)} ST, ${signed(d.realizedLongTerm)} LT). Entering manual totals below overrides everything.`
-              : `Replaces Meld’s average-cost estimate${estimatedAccountsLabel ? ` in ${estimatedAccountsLabel}` : ''} of ${signed(d.realizedShortTerm)} short-term and ${signed(d.realizedLongTerm)} long-term. Upload a CSV to verify per-sale lots, or enter totals below (losses are negative).`}
-          </ThemedText>
-          <View style={styles.buttons}>
-            <Button label="Upload broker CSV" variant="secondary" size="small" onPress={onUploadCsv} />
-            {plan.settings.realizedGainsOverride !== null && plan.realizedImports.length > 0 && (
-              <Button
-                label="Clear manual override"
-                variant="secondary"
-                size="small"
-                loading={save.isPending && savingAction === 'clearGains'}
-                onPress={() => {
-                  onSaved(false);
-                  setShortTerm('');
-                  setLongTerm('');
-                  setSavingAction('clearGains');
-                  save.mutate(
-                    { ...plan.settings, realizedGainsOverride: null },
-                    { onSuccess: () => onSaved(true), onSettled: () => setSavingAction(null) },
-                  );
-                }}
-              />
+            ) : (
+              <>
+                <Row>
+                  {renderMoneyField('yourWages', hasPartner ? 'Your W-2 cash pay (gross)' : 'W-2 cash pay (gross)', {
+                    tip: tips.yourWages,
+                    detectedWages: true,
+                  })}
+                  {renderMoneyField('yourSelfEmployment', hasPartner ? 'Your self-employment profit' : 'Self-employment profit', {
+                    tip: tips.yourSelfEmployment,
+                    contractorFill: true,
+                  })}
+                </Row>
+                <Row>
+                  {renderMoneyField('additionalRsuIncome', 'Other vested RSUs (not in Equity)', { tip: tips.additionalRsu })}
+                  {renderMoneyField('otherIncome', 'Other taxable income', { tip: tips.otherIncome })}
+                </Row>
+              </>
             )}
           </View>
-          {plan.realizedImports.length > 0 && (
-            <View style={[styles.csvList, { backgroundColor: theme.background, borderColor: theme.border }]}>
-              {plan.realizedImports.map((imp) => (
-                <View key={imp.id} style={styles.csvRow}>
-                  <ThemedText type="small" themeColor="textSecondary" style={styles.csvLabel} numberOfLines={1}>
-                    <ThemedText type="smallBold">{BROKER_LABELS[imp.broker]}</ThemedText> · {imp.filename} ({plural(imp.lotCount, 'lot')})
-                  </ThemedText>
-                  <Button
-                    label="Remove"
-                    variant="danger"
-                    size="small"
-                    loading={deleteImport.isPending}
-                    onPress={() => deleteImport.mutate(imp.id)}
-                  />
-                </View>
-              ))}
-            </View>
-          )}
-          <Row>
-            <Field label="Short-term" invalid={gains.shortTerm !== null && !Number.isFinite(gains.shortTerm)} flex>
-              <Input
-                value={shortTerm}
-                onChangeText={(v) => {
-                  onSaved(false);
-                  setShortTerm(v);
-                }}
-                placeholder="$"
-                keyboardType="numbers-and-punctuation"
-                inputMode="decimal"
-              />
-            </Field>
-            <Field label="Long-term" invalid={gains.longTerm !== null && !Number.isFinite(gains.longTerm)} flex>
-              <Input
-                value={longTerm}
-                onChangeText={(v) => {
-                  onSaved(false);
-                  setLongTerm(v);
-                }}
-                placeholder="$"
-                keyboardType="numbers-and-punctuation"
-                inputMode="decimal"
-              />
-            </Field>
-          </Row>
-          <WithTip
-            tip={{
-              title: 'Prior-year loss carryforward',
-              body: `From your ${plan.year - 1} Schedule D Capital Loss Carryover Worksheet, enter unused short-term and long-term losses as positive numbers.\n\nIn ${plan.year}, short-term carryforwards net against short-term gains first and long-term carryforwards net against long-term gains first—and only cross-net if one side ends positive and the other negative.`,
-            }}>
-            <ThemedText type="smallBold">Prior-year capital loss carryforward</ThemedText>
-          </WithTip>
-          <ThemedText type="small" themeColor="textSecondary">
-            Unused capital losses from your {plan.year - 1} Schedule D, entered as positive dollar amounts. Applied before current-year netting.
-          </ThemedText>
-          <Row>
-            <Field label="Short-term carryforward" invalid={carry.shortTerm !== null && !(Number.isFinite(carry.shortTerm) && carry.shortTerm >= 0)} flex>
-              <Input
-                value={carrySt}
-                onChangeText={(v) => {
-                  onSaved(false);
-                  setCarrySt(v);
-                }}
-                placeholder="$0"
-                keyboardType="decimal-pad"
-                inputMode="decimal"
-              />
-            </Field>
-            <Field label="Long-term carryforward" invalid={carry.longTerm !== null && !(Number.isFinite(carry.longTerm) && carry.longTerm >= 0)} flex>
-              <Input
-                value={carryLt}
-                onChangeText={(v) => {
-                  onSaved(false);
-                  setCarryLt(v);
-                }}
-                placeholder="$0"
-                keyboardType="decimal-pad"
-                inputMode="decimal"
-              />
-            </Field>
-          </Row>
-          {save.isError && <ThemedText themeColor="negative">{save.error.message}</ThemedText>}
-          <View style={styles.buttons}>
-            <Button label="Save and update estimate" disabled={!valid} loading={save.isPending && savingAction === 'submit'} onPress={submit} />
-            {saved && (
+
+          <View style={[styles.inputSection, styles.inputSectionBordered, { borderTopColor: theme.border }]}>
+            <View style={styles.sectionTitleBlock}>
+              <ThemedText type="smallBold">Pre-tax savings & benefits</ThemedText>
               <ThemedText type="small" themeColor="textSecondary">
-                Saved.
+                Full-year pre-tax payroll deferrals and coverage settings across your household.
+              </ThemedText>
+            </View>
+            <Row>
+              {renderMoneyField('pretax401k', 'Pre-tax 401(k), full year', { tip: tips.pretax401k, wide: true })}
+              {renderMoneyField('pretaxBenefits', 'Pre-tax benefits (medical, FSA)', { tip: tips.pretaxBenefits, wide: true })}
+              {renderMoneyField('hsaContributions', 'HSA contributions, full year', { tip: tips.hsaContributions, wide: true })}
+            </Row>
+            <Row>
+              <View style={styles.fieldWrap}>
+                <Field label="HSA coverage" flex>
+                  <View style={styles.chips}>
+                    <Chip
+                      label="Self-only"
+                      selected={hsaCoverage === 'self'}
+                      onPress={() => {
+                        onSaved(false);
+                        setHsaCoverage(hsaCoverage === 'self' ? null : 'self');
+                      }}
+                    />
+                    <Chip
+                      label="Family"
+                      selected={hsaCoverage === 'family'}
+                      onPress={() => {
+                        onSaved(false);
+                        setHsaCoverage(hsaCoverage === 'family' ? null : 'family');
+                      }}
+                    />
+                  </View>
+                </Field>
+              </View>
+              <View style={styles.fieldWrap}>
+                <Field label="Workplace retirement plan" flex>
+                  <View style={styles.chips}>
+                    <Chip
+                      label="Covered"
+                      selected={covered === true}
+                      onPress={() => {
+                        onSaved(false);
+                        setCovered(covered === true ? null : true);
+                      }}
+                    />
+                    <Chip
+                      label="Not covered"
+                      selected={covered === false}
+                      onPress={() => {
+                        onSaved(false);
+                        setCovered(covered === false ? null : false);
+                      }}
+                    />
+                  </View>
+                </Field>
+              </View>
+            </Row>
+          </View>
+
+          <View style={[styles.inputSection, styles.inputSectionBordered, { borderTopColor: theme.border }]}>
+            <View style={styles.sectionTitleBlock}>
+              <ThemedText type="smallBold">Taxes paid</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                Income tax withheld from paystubs or W-2s (excluding FICA and state disability) plus quarterly estimated payments.
+              </ThemedText>
+            </View>
+            {plan.elapsed < 1 && (
+              <View style={styles.withholdingBasisRow}>
+                <Field label="Withholding basis" tip={tips.withholdingMode}>
+                  <View style={styles.segmentedWrap}>
+                    <Segmented<WithholdingMode>
+                      size="small"
+                      options={WITHHOLDING_OPTIONS}
+                      value={withholdingMode}
+                      onChange={(next) => {
+                        onSaved(false);
+                        setWithholdingMode(next);
+                      }}
+                    />
+                  </View>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    {withholdingMode === 'full_year'
+                      ? `Uses your entered withholding as the final ${plan.year} total without annualizing.`
+                      : `Projects entered withholding to year-end from the share of ${plan.year} elapsed.`}
+                  </ThemedText>
+                </Field>
+              </View>
+            )}
+            <Row>
+              {renderMoneyField('federalWithheld', withholdingIsFullYear ? 'Federal withheld (full year)' : 'Federal withheld so far', {
+                tip: tips.federalWithheld,
+              })}
+              {renderMoneyField('stateWithheld', withholdingIsFullYear ? 'State withheld (full year)' : 'State withheld so far', {
+                tip: tips.stateWithheld,
+              })}
+            </Row>
+            <Row>
+              {renderMoneyField('federalEstimatedPayments', 'Federal estimated payments', { tip: tips.estimatedPayments })}
+              {renderMoneyField('stateEstimatedPayments', 'State estimated payments', { tip: tips.estimatedPayments })}
+            </Row>
+          </View>
+
+          <View style={[styles.inputSection, styles.inputSectionBordered, { borderTopColor: theme.border }]}>
+            <View style={styles.sectionTitleBlock}>
+              <ThemedText type="smallBold">Deductions & state rate</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                Meld automatically picks whichever is larger: your itemized total or the standard deduction.
+              </ThemedText>
+            </View>
+            <Row>
+              {renderMoneyField('propertyTax', 'Property tax', { tip: tips.propertyTax, wide: true })}
+              {renderMoneyField('otherItemized', 'Mortgage interest, charity, other', { tip: tips.otherItemized, wide: true })}
+              {renderMoneyField('stateFlatRate', 'Custom state & local rate (%)', { tip: tips.stateFlatRate, wide: true })}
+            </Row>
+          </View>
+
+          <View style={[styles.inputSection, styles.inputSectionBordered, { borderTopColor: theme.border }]}>
+            <View style={styles.sectionTitleBlock}>
+              <WithTip
+                tip={{
+                  title: 'Realized gains & losses',
+                  body: 'Upload a YTD Realized Gain/Loss CSV from your broker (Fidelity, Schwab, Vanguard, E*TRADE) to verify individual sales while estimating any remaining ones—or enter your YTD net short-term (≤1 yr) and long-term (>1 yr) totals below to override everything.\n\nMeld’s fallback uses average cost because Plaid doesn’t provide individual tax lots.',
+                }}>
+                <ThemedText type="smallBold">Realized gains from your broker</ThemedText>
+              </WithTip>
+              <ThemedText type="small" themeColor="textSecondary">
+                {d.verifiedSales > 0
+                  ? `Using ${plural(d.verifiedSales, 'CSV-verified sale')}${
+                      d.estimatedSales > 0
+                        ? ` and ${plural(d.estimatedSales, 'average-cost sale')}${estimatedAccountsLabel ? ` in ${estimatedAccountsLabel}` : ''}`
+                        : ''
+                    } (${signed(d.realizedShortTerm)} ST, ${signed(d.realizedLongTerm)} LT). Entering manual totals below overrides everything.`
+                  : `Replaces Meld’s average-cost estimate${estimatedAccountsLabel ? ` in ${estimatedAccountsLabel}` : ''} of ${signed(d.realizedShortTerm)} short-term and ${signed(d.realizedLongTerm)} long-term. Upload a CSV to verify per-sale lots, or enter totals below (losses are negative).`}
+              </ThemedText>
+            </View>
+            <View style={styles.buttons}>
+              <Button label="Upload broker CSV" variant="secondary" size="small" onPress={onUploadCsv} />
+              {plan.settings.realizedGainsOverride !== null && plan.realizedImports.length > 0 && (
+                <Button
+                  label="Clear manual override"
+                  variant="secondary"
+                  size="small"
+                  loading={save.isPending && savingAction === 'clearGains'}
+                  onPress={() => {
+                    onSaved(false);
+                    setShortTerm('');
+                    setLongTerm('');
+                    setSavingAction('clearGains');
+                    save.mutate(
+                      { ...plan.settings, realizedGainsOverride: null },
+                      { onSuccess: () => onSaved(true), onSettled: () => setSavingAction(null) },
+                    );
+                  }}
+                />
+              )}
+            </View>
+            {plan.realizedImports.length > 0 && (
+              <View style={[styles.csvList, { backgroundColor: theme.background, borderColor: theme.border }]}>
+                {plan.realizedImports.map((imp) => (
+                  <View key={imp.id} style={styles.csvRow}>
+                    <ThemedText type="small" themeColor="textSecondary" style={styles.csvLabel} numberOfLines={1}>
+                      <ThemedText type="smallBold">{BROKER_LABELS[imp.broker]}</ThemedText> · {imp.filename} ({plural(imp.lotCount, 'lot')})
+                    </ThemedText>
+                    <Button
+                      label="Remove"
+                      variant="danger"
+                      size="small"
+                      loading={deleteImport.isPending}
+                      onPress={() => deleteImport.mutate(imp.id)}
+                    />
+                  </View>
+                ))}
+              </View>
+            )}
+            <Row>
+              <View style={styles.fieldWrap}>
+                <Field label="Short-term" invalid={gains.shortTerm !== null && !Number.isFinite(gains.shortTerm)} flex>
+                  <TaxInput
+                    value={shortTerm}
+                    onChangeText={(v) => {
+                      onSaved(false);
+                      setShortTerm(v);
+                    }}
+                    invalid={gains.shortTerm !== null && !Number.isFinite(gains.shortTerm)}
+                    placeholder="$"
+                    keyboardType="numbers-and-punctuation"
+                    inputMode="decimal"
+                  />
+                </Field>
+              </View>
+              <View style={styles.fieldWrap}>
+                <Field label="Long-term" invalid={gains.longTerm !== null && !Number.isFinite(gains.longTerm)} flex>
+                  <TaxInput
+                    value={longTerm}
+                    onChangeText={(v) => {
+                      onSaved(false);
+                      setLongTerm(v);
+                    }}
+                    invalid={gains.longTerm !== null && !Number.isFinite(gains.longTerm)}
+                    placeholder="$"
+                    keyboardType="numbers-and-punctuation"
+                    inputMode="decimal"
+                  />
+                </Field>
+              </View>
+            </Row>
+          </View>
+
+          <View style={[styles.inputSection, styles.inputSectionBordered, { borderTopColor: theme.border }]}>
+            <View style={styles.sectionTitleBlock}>
+              <WithTip
+                tip={{
+                  title: 'Prior-year loss carryforward',
+                  body: `From your ${plan.year - 1} Schedule D Capital Loss Carryover Worksheet, enter unused short-term and long-term losses as positive numbers.\n\nIn ${plan.year}, short-term carryforwards net against short-term gains first and long-term carryforwards net against long-term gains first—and only cross-net if one side ends positive and the other negative.`,
+                }}>
+                <ThemedText type="smallBold">Prior-year capital loss carryforward</ThemedText>
+              </WithTip>
+              <ThemedText type="small" themeColor="textSecondary">
+                Unused capital losses from your {plan.year - 1} Schedule D, entered as positive dollar amounts. Applied before current-year netting.
+              </ThemedText>
+            </View>
+            <Row>
+              <View style={styles.fieldWrap}>
+                <Field
+                  label="Short-term carryforward"
+                  invalid={carry.shortTerm !== null && !(Number.isFinite(carry.shortTerm) && carry.shortTerm >= 0)}
+                  flex>
+                  <TaxInput
+                    value={carrySt}
+                    onChangeText={(v) => {
+                      onSaved(false);
+                      setCarrySt(v);
+                    }}
+                    invalid={carry.shortTerm !== null && !(Number.isFinite(carry.shortTerm) && carry.shortTerm >= 0)}
+                    placeholder="$0"
+                    keyboardType="decimal-pad"
+                    inputMode="decimal"
+                  />
+                </Field>
+              </View>
+              <View style={styles.fieldWrap}>
+                <Field
+                  label="Long-term carryforward"
+                  invalid={carry.longTerm !== null && !(Number.isFinite(carry.longTerm) && carry.longTerm >= 0)}
+                  flex>
+                  <TaxInput
+                    value={carryLt}
+                    onChangeText={(v) => {
+                      onSaved(false);
+                      setCarryLt(v);
+                    }}
+                    invalid={carry.longTerm !== null && !(Number.isFinite(carry.longTerm) && carry.longTerm >= 0)}
+                    placeholder="$0"
+                    keyboardType="decimal-pad"
+                    inputMode="decimal"
+                  />
+                </Field>
+              </View>
+            </Row>
+          </View>
+
+          {save.isError && <ThemedText themeColor="negative">{save.error.message}</ThemedText>}
+          <View style={[styles.inputsFooter, { borderTopColor: theme.border }]}>
+            <Button
+              label="Save and update estimate"
+              disabled={!valid}
+              loading={save.isPending && savingAction === 'submit'}
+              onPress={submit}
+            />
+            {isDirty && <Button label="Reset" variant="secondary" onPress={resetDraft} />}
+            {isDirty && valid && (
+              <ThemedText type="small" themeColor="textSecondary">
+                Unsaved changes
+              </ThemedText>
+            )}
+            {saved && !isDirty && (
+              <ThemedText type="small" themeColor="positive">
+                Saved
               </ThemedText>
             )}
           </View>
-        </>
+        </View>
       )}
     </Card>
   );
@@ -1544,6 +2077,35 @@ const styles = StyleSheet.create({
   unclearIcon: { width: 32, height: 32, borderRadius: Spacing.two, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
   unclearBody: { flex: 1, minWidth: 0, gap: Spacing.two },
   depositStrip: { gap: Spacing.two, padding: Spacing.three, borderRadius: Spacing.three, borderWidth: 1 },
+  inputsForm: { gap: Spacing.four },
+  inputSection: { gap: Spacing.two + Spacing.half },
+  inputSectionBordered: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: Spacing.four },
+  sectionTitleBlock: { gap: Spacing.half },
+  partnerGroups: { gap: Spacing.three },
+  personGroup: { gap: Spacing.two },
+  personGroupSpaced: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: Spacing.three },
+  personHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: Spacing.two },
+  personStatus: { fontVariant: ['tabular-nums'] },
+  fieldWrap: { flex: 1, minWidth: 200 },
+  wideFieldWrap: { flex: 1, minWidth: 210 },
+  taxInput: {
+    borderWidth: 1,
+    borderRadius: Spacing.two,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+    minHeight: 38,
+    fontVariant: ['tabular-nums'],
+  },
+  withholdingBasisRow: { gap: Spacing.one },
+  segmentedWrap: { alignSelf: 'flex-start' },
+  inputsFooter: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: Spacing.three,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: Spacing.three,
+  },
   csvList: { gap: Spacing.two, padding: Spacing.two + 2, borderRadius: Spacing.two, borderWidth: 1 },
   csvRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
   csvLabel: { flex: 1, minWidth: 0 },

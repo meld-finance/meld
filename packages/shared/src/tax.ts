@@ -4,27 +4,45 @@ import { FilingStatus } from './profile';
 
 const amount = z.number().nonnegative().nullable();
 
+export const WithholdingMode = z.enum(['ytd_pace', 'full_year']);
+export type WithholdingMode = z.infer<typeof WithholdingMode>;
+
 /**
  * What a tax estimate needs that Meld can't see in synced accounts, for one tax year. Every field is
  * optional; null means "use what Meld detected" where there's something to detect, else nothing.
  */
 export const TaxSettings = z.object({
-  /** Per-year override for gross W-2 cash wages (salary & bonus, before 401(k)/HSA, excluding RSUs); null uses Profile W-2 or auto-estimates from detected paychecks. */
+  /** Per-year override for gross W-2 cash wages (salary & bonus, before 401(k)/HSA/Sec 125 benefits, excluding RSUs); single/separate override, or legacy combined override when per-partner overrides are null. */
   wagesOverride: amount.default(null),
-  /** Per-year override for net self-employment (1099) profit (added on top of W-2 wages); null uses Profile self-employment profit or $0. */
+  /** Per-year override for your own gross W-2 cash wages when filing with a partner (partner still falls back to their Profile baseline if left null). */
+  yourWagesOverride: amount.default(null),
+  /** Per-year override for your partner's gross W-2 cash wages (your pay still falls back to your Profile baseline if left null). */
+  partnerWagesOverride: amount.default(null),
+  /** Per-year override for net self-employment (1099) profit (added on top of W-2 wages); single/separate override, or legacy combined override when per-partner overrides are null. */
   selfEmploymentIncome: amount,
+  /** Per-year override for your own net self-employment profit when filing with a partner. */
+  yourSelfEmploymentIncome: amount.default(null),
+  /** Per-year override for your partner's net self-employment profit. */
+  partnerSelfEmploymentIncome: amount.default(null),
+  /** Additional W-2 RSU vest income for the year not tracked in Accounts → Investments → Equity (e.g., from a former employer's paystub or W-2). */
+  additionalRsuIncome: amount.default(null),
   /** Taxable income not in gross pay or synced accounts: IRA distributions, Roth conversions, rental profit. */
   otherIncome: amount,
   /** Pre-tax 401(k)/403(b) deferrals for the whole year, both spouses. */
   pretax401k: amount,
+  /** Annual Section 125 pre-tax payroll benefits (medical, dental, vision premiums, healthcare/dependent-care FSA, commuter). Excluded from federal/state taxable wages and Medicare wages. */
+  pretaxBenefits: amount.default(null),
   /** HSA contributions for the whole year, payroll and direct. */
   hsaContributions: amount,
   hsaCoverage: z.enum(['self', 'family']).nullable(),
   /** Whether you (or, filing jointly, either of you) can contribute to a workplace retirement plan. */
   coveredByWorkplacePlan: z.boolean().nullable(),
-  /** Withheld so far this year, from pay stubs. */
+  /** Withheld federal income tax (YTD pace or full-year total, per withholdingMode). */
   federalWithheld: amount,
+  /** Withheld state income tax (YTD pace or full-year total, per withholdingMode). */
   stateWithheld: amount,
+  /** Whether entered federal/state withholding is YTD on ongoing paychecks (projected to year-end) or already the full-year / final total. */
+  withholdingMode: WithholdingMode.default('ytd_pace'),
   /** Estimated tax payments made for the year. */
   federalEstimatedPayments: amount,
   stateEstimatedPayments: amount,
@@ -55,6 +73,7 @@ export const TaxCalcInputs = z.object({
   selfEmployment: z.number(),
   otherIncome: z.number(),
   pretax401k: z.number(),
+  pretaxBenefits: z.number().default(0),
   hsa: z.number(),
   iraDeduction: z.number(),
   selfEmployedRetirement: z.number(),
@@ -73,14 +92,21 @@ export type TaxCalcInputs = z.infer<typeof TaxCalcInputs>;
 
 export const EMPTY_TAX_SETTINGS: TaxSettings = {
   wagesOverride: null,
+  yourWagesOverride: null,
+  partnerWagesOverride: null,
   selfEmploymentIncome: null,
+  yourSelfEmploymentIncome: null,
+  partnerSelfEmploymentIncome: null,
+  additionalRsuIncome: null,
   otherIncome: null,
   pretax401k: null,
+  pretaxBenefits: null,
   hsaContributions: null,
   hsaCoverage: null,
   coveredByWorkplacePlan: null,
   federalWithheld: null,
   stateWithheld: null,
+  withholdingMode: 'ytd_pace',
   federalEstimatedPayments: null,
   stateEstimatedPayments: null,
   propertyTax: null,
@@ -117,8 +143,9 @@ export const TaxIncome = z.object({
   /** Long-term portion of capital loss carrying forward to next year. */
   longTermLossCarryforwardOut: z.number().default(0),
   other: z.number(),
-  /** Pre-tax retirement and HSA money that never shows up in taxable income. */
+  /** Pre-tax retirement, Section 125 benefits, and HSA money that never shows up in taxable income. */
   pretax401k: z.number(),
+  pretaxBenefits: z.number().default(0),
   hsa: z.number(),
 });
 export type TaxIncome = z.infer<typeof TaxIncome>;
@@ -457,6 +484,14 @@ export const TaxPlan = z.object({
     selfEmployment: SelfEmploymentSource,
     profileWages: z.number().nullable(),
     profileSelfEmployment: z.number().nullable(),
+    includePartner: z.boolean().default(false),
+    hasPartner: z.boolean().default(false),
+    partnerName: z.string().nullable().default(null),
+    yourProfileWages: z.number().nullable().default(null),
+    partnerProfileWages: z.number().nullable().default(null),
+    yourProfileSelfEmployment: z.number().nullable().default(null),
+    partnerProfileSelfEmployment: z.number().nullable().default(null),
+    resolvedWagesGross: z.number().default(0),
   }),
   /** Visible investment accounts whose Plaid subtype is unclear and not yet overridden. */
   unclearAccounts: z
