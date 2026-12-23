@@ -47,18 +47,19 @@ function maybeRevokeLocalPreview(previewUrl: string | undefined) {
 /** Manages draft attachments on a chat composer: picking/dropping/pasting, uploading, removing, and cleanup. */
 export function useChatAttachments(): ChatAttachmentsController {
   const [items, setItems] = useState<ComposerAttachment[]>([]);
+  const [preparingCount, setPreparingCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const itemsRef = useRef<ComposerAttachment[]>([]);
   const removedRef = useRef(new Set<string>());
   const registeredPreviewsRef = useRef(new Set<string>());
   const unmountedRef = useRef(false);
 
+  // Update itemsRef synchronously so unmount cleanup immediately after consumeReady()/clearAndDiscard()
+  // never sees stale items when React unmounts the composer before flushing setItems.
   const syncItems = useCallback((updater: (prev: ComposerAttachment[]) => ComposerAttachment[]) => {
-    setItems((prev) => {
-      const next = updater(prev);
-      itemsRef.current = next;
-      return next;
-    });
+    const next = updater(itemsRef.current);
+    itemsRef.current = next;
+    setItems(next);
   }, []);
 
   useEffect(() => {
@@ -82,6 +83,10 @@ export function useChatAttachments(): ChatAttachmentsController {
   const enqueuePicked = useCallback(
     (picked: PickedChatFile[]) => {
       if (!picked.length) return;
+      if (unmountedRef.current) {
+        for (const p of picked) maybeRevokeLocalPreview(p.previewUrl);
+        return;
+      }
       const available = MAX_CHAT_ATTACHMENTS - itemsRef.current.length;
       if (available <= 0) {
         for (const p of picked) maybeRevokeLocalPreview(p.previewUrl);
@@ -158,20 +163,35 @@ export function useChatAttachments(): ChatAttachmentsController {
   const pickFiles = useCallback(async () => {
     try {
       const picked = await pickChatFiles();
+      if (unmountedRef.current) {
+        for (const p of picked) maybeRevokeLocalPreview(p.previewUrl);
+        return;
+      }
       enqueuePicked(picked);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not open file picker.');
+      if (!unmountedRef.current) {
+        setError(err instanceof Error ? err.message : 'Could not open file picker.');
+      }
     }
   }, [enqueuePicked]);
 
   const addWebFiles = useCallback(
     async (files: File[], pasted = false) => {
       if (!files.length) return;
+      setPreparingCount((c) => c + 1);
       try {
         const picked = await prepareWebFiles(files, pasted);
+        if (unmountedRef.current) {
+          for (const p of picked) maybeRevokeLocalPreview(p.previewUrl);
+          return;
+        }
         enqueuePicked(picked);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Could not prepare attachment.');
+        if (!unmountedRef.current) {
+          setError(err instanceof Error ? err.message : 'Could not prepare attachment.');
+        }
+      } finally {
+        if (!unmountedRef.current) setPreparingCount((c) => Math.max(0, c - 1));
       }
     },
     [enqueuePicked],
@@ -196,13 +216,15 @@ export function useChatAttachments(): ChatAttachmentsController {
     const ready = itemsRef.current
       .filter((item): item is ComposerAttachment & { id: string } => item.status === 'ready' && item.id !== null)
       .map(({ id, filename, mimeType, sizeBytes }) => ({ id, filename, mimeType, sizeBytes }));
-    syncItems((prev) => prev.filter((item) => item.status !== 'ready'));
+    syncItems((prev) => prev.filter((item) => !(item.status === 'ready' && item.id !== null)));
     setError(null);
     return ready;
   }, [syncItems]);
 
   const clearAndDiscard = useCallback(() => {
-    for (const item of itemsRef.current) {
+    const current = itemsRef.current;
+    syncItems(() => []);
+    for (const item of current) {
       removedRef.current.add(item.localId);
       if (item.id) {
         void discardChatAttachment(item.id).catch(() => {});
@@ -210,13 +232,12 @@ export function useChatAttachments(): ChatAttachmentsController {
         maybeRevokeLocalPreview(item.previewUrl);
       }
     }
-    syncItems(() => []);
     setError(null);
   }, [syncItems]);
 
   const clearError = useCallback(() => setError(null), []);
 
-  const isUploading = items.some((i) => i.status === 'uploading');
+  const isUploading = preparingCount > 0 || items.some((i) => i.status === 'uploading');
   const hasReady = items.some((i) => i.status === 'ready' && i.id !== null);
   const canAddMore = items.length < MAX_CHAT_ATTACHMENTS;
 
