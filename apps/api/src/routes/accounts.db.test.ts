@@ -94,7 +94,7 @@ describe.skipIf(!testDatabaseUrl)('account subtype overrides (Postgres)', () => 
       {
         accountId: invId,
         securityId: sec!.id,
-        date: `${year}-03-01`,
+        date: `${year}-01-01`,
         name: 'Payroll contribution',
         type: 'cash',
         subtype: 'contribution',
@@ -103,7 +103,7 @@ describe.skipIf(!testDatabaseUrl)('account subtype overrides (Postgres)', () => 
       {
         accountId: invId,
         securityId: sec!.id,
-        date: `${year}-03-15`,
+        date: `${year}-01-01`,
         name: 'Dividend',
         type: 'cash',
         subtype: 'dividend',
